@@ -47,6 +47,22 @@ jobs:
           java-version: 21
           cache: gradle
 
+      # bnd's Maven repositories download into ~/.m2/repository, which
+      # setup-java's gradle cache does not cover. Kept between runs, so not
+      # every job fetches everything from Maven Central again (which
+      # rate-limits runners, HTTP 429). Our own artifacts are left out: the
+      # build writes them there fresh (-maven-release: local).
+      - name: Cache the local Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/eclipse/fennec/services
+          key: m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gradle.properties', 'cnf/build.bnd', 'cnf/ext/*.mvn', 'cnf/ext/*.bnd') }}
+          restore-keys: |
+            m2-${{ runner.os }}-${{ github.job }}-
+            m2-${{ runner.os }}-
+
       - name: Gradle build
         run: ./gradlew build
 
@@ -98,6 +114,22 @@ jobs:
           distribution: "temurin"
           java-version: 21
           cache: gradle
+
+      # bnd's Maven repositories download into ~/.m2/repository, which
+      # setup-java's gradle cache does not cover. Kept between runs, so not
+      # every job fetches everything from Maven Central again (which
+      # rate-limits runners, HTTP 429). Our own artifacts are left out: the
+      # build writes them there fresh (-maven-release: local).
+      - name: Cache the local Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/eclipse/fennec/services
+          key: m2-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gradle.properties', 'cnf/build.bnd', 'cnf/ext/*.mvn', 'cnf/ext/*.bnd') }}
+          restore-keys: |
+            m2-${{ runner.os }}-${{ github.job }}-
+            m2-${{ runner.os }}-
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

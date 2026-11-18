@@ -5,9 +5,12 @@ Bundle-Description: \
 	against (-buildpath) and what a launch runs (-runbundles): \
 	\
 	  enableFennecServicesClient    the SDK: publish, look up, invoke \
+	  enableFennecServicesRsa       Remote Service Admin on the registry \
 	  enableFennecServicesSecurity  bearer tokens: supply and verify \
 	  enableFennecServicesMqtt      the MQTT transport: call, hear, serve \
+	  enableFennecServicesRsaMqtt   Remote Service Admin over MQTT \
 	  enableFennecServicesAmqp      the AMQP transport: call, serve \
+	  enableFennecServicesRsaAmqp   Remote Service Admin over AMQP \
 	  enableFennecServicesM2T       the m2t templates and services.ecore, \
 	                                to generate Java from a contract \
 	\
@@ -28,13 +31,12 @@ Bundle-Description: \
 	library/m2t/templates=../org.eclipse.fennec.services.m2t/templates,\
 	library/m2t/model/services.ecore=../org.eclipse.fennec.services.model/model/services.ecore
 
-# No RSA libraries for now (#261): the RSA bundles are not released to
-# Maven Central, and a library that named them would hand a downstream
-# launch stale or missing snapshots. enableFennecServicesRsa, …RsaMqtt and
-# …RsaAmqp come back from the git history together with the bundles.
 Provide-Capability: \
 	bnd.library;bnd.library=enableFennecServicesClient;path=library/client,\
+	bnd.library;bnd.library=enableFennecServicesRsa;path=library/rsa,\
 	bnd.library;bnd.library=enableFennecServicesSecurity;path=library/security,\
 	bnd.library;bnd.library=enableFennecServicesMqtt;path=library/mqtt,\
+	bnd.library;bnd.library=enableFennecServicesRsaMqtt;path=library/rsaMqtt,\
 	bnd.library;bnd.library=enableFennecServicesAmqp;path=library/amqp,\
+	bnd.library;bnd.library=enableFennecServicesRsaAmqp;path=library/rsaAmqp,\
 	bnd.library;bnd.library=enableFennecServicesM2T;path=library/m2t

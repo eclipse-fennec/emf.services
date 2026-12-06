@@ -13,10 +13,14 @@
 
 package org.eclipse.fennec.services.broker.rest.internal;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.models.ModelDocument;
 import org.eclipse.fennec.services.models.ModelSource;
@@ -68,6 +72,12 @@ import jakarta.ws.rs.core.Response;
  * model of a whole protocol is easily several megabytes, more than the
  * 1 MiB backstop of the registry's own traffic. Zero or nothing keeps
  * that backstop; a larger body is refused with 413.
+ *
+ * <p>The model is held in memory while it is stored, so a large limit is
+ * bounded twice (#333): the configuration cannot ask for more than
+ * {@link #CEILING}, and only one upload at a time may grow past the
+ * backstop — another one gets 503 with {@code Retry-After} instead of a
+ * second large buffer. Bodies within the backstop are never held back.
  */
 @RequireHttpWhiteboard
 @RequireJakartarsWhiteboard
@@ -83,6 +93,20 @@ public class ModelsResource {
 
 	/** The header that carries a model's fingerprint, beside the Ecore. */
 	static final String FINGERPRINT_HEADER = "X-Fennec-Model-Fingerprint";
+
+	private static final Logger LOG = Logger.getLogger(ModelsResource.class.getName());
+
+	/** The most {@code models.max.bytes} may ask for: 64 MiB. */
+	static final long CEILING = 64L * 1024 * 1024;
+
+	/** Seconds a caller turned away for a concurrent large upload is told to wait. */
+	static final int RETRY_AFTER_SECONDS = 5;
+
+	/**
+	 * The one upload that may grow past the backstop. Static, because the
+	 * resource is a prototype — the whiteboard makes one per request.
+	 */
+	static final Semaphore LARGE_UPLOAD = new Semaphore(1);
 
 	@Reference(target = "(" + ModelSource.PROPERTY + "=embedded)")
 	ModelStore store;
@@ -102,7 +126,13 @@ public class ModelsResource {
 
 	@Activate
 	void activate(Config config) {
-		maxBytes = WireBody.effective(config.models_max_bytes());
+		long requested = WireBody.effective(config.models_max_bytes());
+		if (requested > CEILING) {
+			LOG.warning("[DDSR] models.max.bytes asks for " + requested + " bytes, more than the ceiling of "
+					+ CEILING + "; PUT /models reads at most " + CEILING);
+			requested = CEILING;
+		}
+		maxBytes = requested;
 	}
 
 	@PUT
@@ -114,12 +144,31 @@ public class ModelsResource {
 			return refused;
 		}
 		ModelDocument kept;
+		boolean large = false;
 		try {
-			kept = store.store(WireBody.readFully(entityStream, maxBytes));
+			// The backstop's worth first, as every other body: most models
+			// end there and never touch the one large slot.
+			byte[] head = entityStream.readNBytes(WireBody.MAX_BYTES + 1);
+			InputStream body = new ByteArrayInputStream(head);
+			if (head.length > WireBody.MAX_BYTES && maxBytes > WireBody.MAX_BYTES) {
+				if (!LARGE_UPLOAD.tryAcquire()) {
+					return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+							.header("Retry-After", RETRY_AFTER_SECONDS)
+							.entity("another large model is being stored; try again")
+							.build();
+				}
+				large = true;
+				body = new SequenceInputStream(body, entityStream);
+			}
+			kept = store.store(WireBody.readFully(body, maxBytes));
 		} catch (XmiCodecException refusal) {
 			throw XmiHttpErrors.toHttp(refusal);
 		} catch (IllegalArgumentException unreadable) {
 			return Response.status(Response.Status.BAD_REQUEST).entity(unreadable.getMessage()).build();
+		} finally {
+			if (large) {
+				LARGE_UPLOAD.release();
+			}
 		}
 		return Response.created(URI.create("models?nsURI=" + kept.nsURI() + "&fingerprint=" + kept.fingerprint()))
 				.header(FINGERPRINT_HEADER, kept.fingerprint())

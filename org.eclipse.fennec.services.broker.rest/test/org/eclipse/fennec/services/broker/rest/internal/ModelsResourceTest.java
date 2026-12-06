@@ -126,6 +126,44 @@ class ModelsResourceTest {
 						refused -> assertThat(refused.getResponse().getStatus()).isEqualTo(413));
 	}
 
+	@Test
+	void theConfigurationCannotAskForMoreThanTheCeiling() {
+		ModelsResource resource = resource();
+		resource.activate(limit(2 * ModelsResource.CEILING));
+
+		assertThat(resource.maxBytes).isEqualTo(ModelsResource.CEILING);
+	}
+
+	@Test
+	void aSecondLargeUploadIsTurnedAwayWhileOneIsBeingStored() throws Exception {
+		ModelsResource resource = resource();
+		resource.activate(limit(3 * WireBody.MAX_BYTES));
+		assertThat(ModelsResource.LARGE_UPLOAD.tryAcquire()).as("the test holds the one large slot").isTrue();
+		try {
+			Response busy = resource.put(new ByteArrayInputStream(model(2 * WireBody.MAX_BYTES)));
+			assertThat(busy.getStatus()).isEqualTo(503);
+			assertThat(busy.getHeaderString("Retry-After")).isEqualTo(String.valueOf(ModelsResource.RETRY_AFTER_SECONDS));
+
+			Response small = resource.put(new ByteArrayInputStream(model(WireBody.MAX_BYTES)));
+			assertThat(small.getStatus()).as("a model within the backstop never waits for the slot").isEqualTo(201);
+		} finally {
+			ModelsResource.LARGE_UPLOAD.release();
+		}
+	}
+
+	@Test
+	void theLargeSlotIsFreeAgainAfterAnUploadWhateverItsOutcome() throws Exception {
+		ModelsResource resource = resource();
+		resource.activate(limit(3 * WireBody.MAX_BYTES));
+
+		assertThat(resource.put(new ByteArrayInputStream(model(2 * WireBody.MAX_BYTES))).getStatus()).isEqualTo(201);
+		assertThat(ModelsResource.LARGE_UPLOAD.availablePermits()).as("after a stored model").isEqualTo(1);
+
+		assertThatThrownBy(() -> resource.put(new ByteArrayInputStream(model(3 * WireBody.MAX_BYTES + 1))))
+				.isInstanceOf(WebApplicationException.class);
+		assertThat(ModelsResource.LARGE_UPLOAD.availablePermits()).as("after a refused model").isEqualTo(1);
+	}
+
 	/** A synthetic model the fake store accepts, padded to exactly {@code size} bytes. */
 	private static byte[] model(int size) {
 		byte[] head = "ecore:http://example.org/large/1.0#".getBytes(StandardCharsets.UTF_8);

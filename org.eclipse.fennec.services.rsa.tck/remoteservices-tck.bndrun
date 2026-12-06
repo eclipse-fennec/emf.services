@@ -131,8 +131,8 @@ runbundles.files: ${uniq;\
 	${repo;org.apache.felix.http.servlet-api;[6.1.0,6.1.1)},\
 	${repo;org.apache.felix.scr;[2.3.0,2.3.1)},\
 	${repo;org.apache.servicemix.bundles.junit;[4.13.2,4.13.3)},\
-	${repo;org.eclipse.emf.common;[2.46.0,2.46.1)},\
-	${repo;org.eclipse.emf.ecore;[2.43.0,2.43.1)},\
+	${repo;org.eclipse.emf.common;[2.47.0,2.47.1)},\
+	${repo;org.eclipse.emf.ecore;[2.44.0,2.44.1)},\
 	${repo;org.eclipse.emf.ecore.xmi;[2.41.0,2.41.1)},\
 	${repo;org.eclipse.fennec.emf.osgi.component.minimal;[1.1.0,1.1.1)},\
 	${repo;org.eclipse.fennec.emf.osgi.eobject.registry;[1.1.0,1.1.1)},\

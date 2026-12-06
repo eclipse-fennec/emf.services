@@ -27,7 +27,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  *
  * <pre>
  * "org.eclipse.fennec.services.client.rest.apikey~petstore": {
- *   "host": "http://petstore:8080", "scheme": "api_key", "key": "$[env:PETSTORE_KEY]" }
+ *   "host": "http://petstore:8080", "scheme": "api_key", ".key": "$[env:PETSTORE_KEY]" }
  * </pre>
  *
  * The REST invoker asks every such supplier when an endpoint's flavor offers
@@ -56,7 +56,7 @@ public final class ConfiguredApiKey implements ApiKeySupplier {
 		String scheme() default ANY;
 
 		@AttributeDefinition(name = "Key", type = AttributeType.PASSWORD, description = "The key itself")
-		String key();
+		String _key();
 	}
 
 	private final String host;
@@ -65,7 +65,7 @@ public final class ConfiguredApiKey implements ApiKeySupplier {
 
 	@Activate
 	public ConfiguredApiKey(Config config) {
-		this(config.host(), config.scheme(), config.key());
+		this(config.host(), config.scheme(), config._key());
 	}
 
 	ConfiguredApiKey(String host, String scheme, String key) {

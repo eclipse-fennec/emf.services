@@ -108,7 +108,7 @@ The concrete schemes:
 
   ```json
   "org.eclipse.fennec.services.client.rest.apikey~petstore": {
-    "host": "http://petstore:8080", "scheme": "api_key", "key": "$[env:PETSTORE_KEY]" }
+    "host": "http://petstore:8080", "scheme": "api_key", ".key": "$[env:PETSTORE_KEY]" }
   ```
 
   in TypeScript the REST plugin's `apiKeys: (host, scheme) => key`. The
@@ -742,6 +742,27 @@ The podman harness proves it in scenario Q: a second mosquitto with
 serving `BindingProbe` over `ssl://`, the TypeScript probe calling it
 with its certificate, no connection without one, and a third
 certificate that subscribes to every reply receiving none.
+
+## 7e. Secrets in configurations
+
+Declarative Services copies every configuration property whose name
+does not start with a dot into the service properties of the component
+(OSGi Compendium 112.6), and every bundle that may see the service
+reference reads them. `AttributeType.PASSWORD` only changes how a
+metatype UI shows the field. Every secret a Fennec Services
+configuration takes is therefore a private property:
+
+| PID | Secrets |
+| --- | --- |
+| `…provider.messaging.connection`, `…client.messaging.invoker`, `…broker.mqtt`, `…client.mqtt` | `.password`, `.tls.keystore.password`, `.tls.truststore.password` |
+| `…client.rest` | `.tls.keystore.password`, `.tls.truststore.password` |
+| `…client.rest.apikey` | `.key` |
+| `…security.oauth` | `.client.secret` |
+| `…rsa.provider`, `…rsa.consumer` | `.client.secret`, `.tls.keystore.password`, `.tls.truststore.password` |
+
+The RSA role writes the private names into the configurations it
+derives, and `MessagingLink` hands them to Gecko Messaging as private
+properties as well. The public spellings are not read any more.
 
 ## 8. Decisions taken, decisions open
 

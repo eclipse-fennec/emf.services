@@ -106,7 +106,7 @@ public final class MqttEventTransport implements EventSink {
 
 		@AttributeDefinition(name = "Password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of that user.")
-		String password() default "";
+		String _password() default "";
 
 		@AttributeDefinition(name = "Event source",
 				description = "The CloudEvents 'source' attribute of every event this transport"
@@ -140,7 +140,7 @@ public final class MqttEventTransport implements EventSink {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store", required = false,
 				description = "The authorities whose MQTT broker certificate this node believes (PKCS12). "
@@ -149,7 +149,7 @@ public final class MqttEventTransport implements EventSink {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 	}
 
 	@Reference
@@ -195,9 +195,9 @@ public final class MqttEventTransport implements EventSink {
 		// user the MQTT broker's ACL names (SECURITY.md §7d).
 		this.link = MessagingLink.open(context, new LinkSettings(instanceName(properties), config.broker_url(),
 				LinkSettings.clientId(context, config.client_id(), CLIENT_ROLE), config.tls_keystore(),
-				config.tls_keystore_password(),
-				config.tls_truststore(), config.tls_truststore_password())
-				.as(config.username(), config.password()).speaking(config.mqtt_version())
+				config._tls_keystore_password(),
+				config.tls_truststore(), config._tls_truststore_password())
+				.as(config.username(), config._password()).speaking(config.mqtt_version())
 				.reconnecting(new Reconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())));
 		// Registered with the first connection, not before: a sink that is
 		// offered before it can deliver is a sink the broker counts on for

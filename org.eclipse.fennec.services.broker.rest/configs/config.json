@@ -78,11 +78,11 @@
 		"reconnect.max.attempts": "$[env:DDSR_AMQP_RECONNECT_MAX_ATTEMPTS;default=-1]",
 		"reconnect.max.delay.seconds": "$[env:DDSR_AMQP_RECONNECT_MAX_DELAY_SECONDS;default=-1]",
 		"username": "$[env:DDSR_AMQP_USERNAME;default=]",
-		"password": "$[env:DDSR_AMQP_PASSWORD;default=]",
+		".password": "$[env:DDSR_AMQP_PASSWORD;default=]",
 		"tls.keystore": "$[env:DDSR_AMQP_TLS_KEYSTORE;default=]",
-		"tls.keystore.password": "$[env:DDSR_AMQP_TLS_KEYSTORE_PASSWORD;default=]",
+		".tls.keystore.password": "$[env:DDSR_AMQP_TLS_KEYSTORE_PASSWORD;default=]",
 		"tls.truststore": "$[env:DDSR_AMQP_TLS_TRUSTSTORE;default=]",
-		"tls.truststore.password": "$[env:DDSR_AMQP_TLS_TRUSTSTORE_PASSWORD;default=]"
+		".tls.truststore.password": "$[env:DDSR_AMQP_TLS_TRUSTSTORE_PASSWORD;default=]"
 	},
 	"org.eclipse.fennec.services.broker.mqtt~mqtt":
 	{
@@ -95,11 +95,11 @@
 		"reconnect.max.delay.seconds": "$[env:DDSR_MQTT_RECONNECT_MAX_DELAY_SECONDS;default=-1]",
 		"mqtt.version": "$[env:DDSR_MQTT_VERSION;default=3]",
 		"username": "$[env:DDSR_MQTT_USERNAME;default=]",
-		"password": "$[env:DDSR_MQTT_PASSWORD;default=]",
+		".password": "$[env:DDSR_MQTT_PASSWORD;default=]",
 		"tls.keystore": "$[env:DDSR_MQTT_TLS_KEYSTORE;default=]",
-		"tls.keystore.password": "$[env:DDSR_MQTT_TLS_KEYSTORE_PASSWORD;default=]",
+		".tls.keystore.password": "$[env:DDSR_MQTT_TLS_KEYSTORE_PASSWORD;default=]",
 		"tls.truststore": "$[env:DDSR_MQTT_TLS_TRUSTSTORE;default=]",
-		"tls.truststore.password": "$[env:DDSR_MQTT_TLS_TRUSTSTORE_PASSWORD;default=]"
+		".tls.truststore.password": "$[env:DDSR_MQTT_TLS_TRUSTSTORE_PASSWORD;default=]"
 	},
 	"org.eclipse.fennec.services.provider.rest~brokerCatalog":
 	{

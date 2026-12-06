@@ -157,9 +157,9 @@ public final class Derivation {
 		// token, while calls to providers keep theirs.
 		if (identity.hasTls()) {
 			rest.put("tls.keystore", identity.keyStore());
-			rest.put("tls.keystore.password", identity.keyStorePassword());
+			rest.put(".tls.keystore.password", identity.keyStorePassword());
 			rest.put("tls.truststore", identity.trustStore());
-			rest.put("tls.truststore.password", identity.trustStorePassword());
+			rest.put(".tls.truststore.password", identity.trustStorePassword());
 		}
 		// Which token supplier the transport binds, as the targets of its
 		// two references — the supplier's own property, so the transport
@@ -264,7 +264,7 @@ public final class Derivation {
 			plan.add(DerivedConfiguration.of(OAUTH_PID, Map.of(
 					"token.uri", identity.tokenUri(),
 					"client.id", identity.clientId(),
-					"client.secret", identity.clientSecret(),
+					".client.secret", identity.clientSecret(),
 					"scope", identity.scope())));
 		}
 		if (serves && identity.verifies()) {
@@ -389,9 +389,9 @@ public final class Derivation {
 		}
 		return Map.of(
 				"tls.keystore", identity.keyStore(),
-				"tls.keystore.password", identity.keyStorePassword(),
+				".tls.keystore.password", identity.keyStorePassword(),
 				"tls.truststore", identity.trustStore(),
-				"tls.truststore.password", identity.trustStorePassword());
+				".tls.truststore.password", identity.trustStorePassword());
 	}
 
 	/**

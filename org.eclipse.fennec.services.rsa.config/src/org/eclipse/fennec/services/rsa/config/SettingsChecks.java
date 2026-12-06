@@ -72,7 +72,7 @@ final class SettingsChecks {
 		if (identity.callsWithToken()) {
 			checkUrl(problems, "token.uri", identity.tokenUri());
 			if (identity.clientId().isBlank() || identity.clientSecret().isBlank()) {
-				problems.add("token.uri is set, so client.id and client.secret are needed as well");
+				problems.add("token.uri is set, so client.id and .client.secret are needed as well");
 			}
 		}
 		if (serves && identity.verifies()) {

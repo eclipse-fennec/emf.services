@@ -160,7 +160,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		@AttributeDefinition(name = "Password", type = AttributeType.PASSWORD, required = false,
 				description = "The user's password.")
-		String password() default "";
+		String _password() default "";
 
 		@AttributeDefinition(name = "TLS key store", required = false,
 				description = "The certificate and key this node shows brokers announced with a TLS URL "
@@ -170,7 +170,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store", required = false,
 				description = "The authorities whose broker certificates this node believes (PKCS12). "
@@ -179,7 +179,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 
 		@AttributeDefinition(name = "Largest answer", required = false,
 				description = "How many bytes the document of an answer may have. Zero leaves the default "
@@ -248,7 +248,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		// arrive under that name, and a broker that takes the CN as the
 		// user can let only it read them (SECURITY.md §7d, §8). Without
 		// one, the runtime's own id keeps two runtimes' answers apart.
-		String name = TlsContexts.commonName(config.tls_keystore(), config.tls_keystore_password(), "PKCS12");
+		String name = TlsContexts.commonName(config.tls_keystore(), config._tls_keystore_password(), "PKCS12");
 		this.consumer = name != null ? name : uuid == null ? ClientOrigin.ANONYMOUS : uuid;
 	}
 
@@ -631,9 +631,9 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		String id = UUID.randomUUID().toString().substring(0, 8);
 		MessagingLink link = MessagingLink.open(context,
 				new LinkSettings("fennec.services.invoker." + id, route.broker(), "ddsr-consumer-" + id,
-						config.tls_keystore(), config.tls_keystore_password(),
-						config.tls_truststore(), config.tls_truststore_password())
-						.onExchange(route.exchange()).as(config.username(), config.password())
+						config.tls_keystore(), config._tls_keystore_password(),
+						config.tls_truststore(), config._tls_truststore_password())
+						.onExchange(route.exchange()).as(config.username(), config._password())
 						.carrying(config.max_body_bytes()).speaking(config.mqtt_version())
 				.reconnecting(new Reconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())));
 		// Gave up on its broker (#297): one dead link is not a dead invoker

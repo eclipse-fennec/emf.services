@@ -144,7 +144,7 @@ public final class RestTransport {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS key store type", required = false, description = "PKCS12 or JKS.")
 		String tls_keystore_type() default "PKCS12";
@@ -156,7 +156,7 @@ public final class RestTransport {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store type", required = false, description = "PKCS12 or JKS.")
 		String tls_truststore_type() default "PKCS12";
@@ -314,8 +314,8 @@ public final class RestTransport {
 		// event stream and the providers. The certificate is the node's
 		// identity, not the broker's audience, so unlike the broker's
 		// token it may go wherever the node calls.
-		SSLContext tls = TlsContexts.of(config.tls_keystore(), config.tls_keystore_password(),
-				config.tls_keystore_type(), config.tls_truststore(), config.tls_truststore_password(),
+		SSLContext tls = TlsContexts.of(config.tls_keystore(), config._tls_keystore_password(),
+				config.tls_keystore_type(), config.tls_truststore(), config._tls_truststore_password(),
 				config.tls_truststore_type());
 		if (tls != null) {
 			clientBuilder.sslContext(tls);
@@ -344,8 +344,8 @@ public final class RestTransport {
 
 	/** What decides the TLS context, for telling a changed configuration from a repeated one. */
 	private static List<String> tlsOf(Config config) {
-		return List.of(config.tls_keystore(), config.tls_keystore_password(), config.tls_keystore_type(),
-				config.tls_truststore(), config.tls_truststore_password(), config.tls_truststore_type());
+		return List.of(config.tls_keystore(), config._tls_keystore_password(), config.tls_keystore_type(),
+				config.tls_truststore(), config._tls_truststore_password(), config.tls_truststore_type());
 	}
 
 	/**

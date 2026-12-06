@@ -197,6 +197,15 @@ BROKER_PID=$LAST_PID
 wait_for_url "$BROKER_URL/catalog" 60
 wait_for_broker_contracts
 echo "broker up (pid $BROKER_PID)"
+# #321: the broker launch carries the OCL engine, so the validation gate is
+# armed before the broker takes anything in - including its own contracts,
+# which it announces right after start. A broker that published in the
+# window before the engine's delegate arrived logged this once.
+if grep -q "invariants are NOT checked" "$WORK/broker.log"; then
+  echo "BROKER UNCHECKED: it took documents in before the OCL delegate was there (#321)"
+  exit 1
+fi
+echo "  ✓ invariants-armed: the broker checked the model's invariants from its first publish on"
 if secured; then
   # The other half of the proof: secured means a caller without a token is
   # turned away, not merely that a caller with one gets in.

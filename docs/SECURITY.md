@@ -327,7 +327,14 @@ Two things the gate knows about the broker it guards:
   violated at ERROR. The gate asks for the delegate first and, when it
   is missing, warns once and lets the document through. The broker
   launches carry the engine as a runrequire; a runtime without it
-  checks nothing, honestly, instead of refusing everything.
+  checks nothing, honestly, instead of refusing everything. Since #321
+  that is a runtime that says so: the broker component binds the
+  engine's validation delegate (`invariants.target`) and is not
+  activated before it is there, so a launch with the engine never
+  takes a document in during the start-up window, its own contracts
+  included. A launch without the engine sets
+  `invariants.cardinality.minimum=0` in the broker's core
+  configuration; the image always carries the engine.
 - **A proxy into a payload model is no defect.** A contract types its
   parameters with `eType` from the payload model, which the broker does
   not have (#100). EMF's own every-proxy-resolves check is therefore

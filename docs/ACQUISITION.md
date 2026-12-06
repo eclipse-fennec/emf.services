@@ -208,8 +208,8 @@ publish and modify — is checked against the model's armed invariants
 `CODE_CATALOG_ENTRY_INVALID` or `CODE_IMPL_INVALID` (422 over REST)
 when one is violated. See [Security](SECURITY.md) §7 for the two things
 the gate knows about the broker: a runtime without the OCL engine warns
-once and checks nothing, and a proxy into a payload model is not a
-defect.
+once and checks nothing (only when it says so, #321; with the engine the
+broker waits for it), and a proxy into a payload model is not a defect.
 
 ## 8. The registration as a materialised fact — the missing model references
 

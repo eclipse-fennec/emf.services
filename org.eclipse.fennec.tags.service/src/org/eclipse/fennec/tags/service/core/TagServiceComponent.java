@@ -21,6 +21,7 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.fennec.emf.osgi.constants.EMFNamespaces;
 import org.eclipse.fennec.tags.EffectiveTag;
 import org.eclipse.fennec.tags.MatchMode;
 import org.eclipse.fennec.tags.RequestedTag;
@@ -31,6 +32,7 @@ import org.eclipse.fennec.tags.TagsPackage;
 import org.eclipse.fennec.tags.service.TagService;
 import org.eclipse.fennec.tags.service.TagSubjects;
 import org.eclipse.fennec.tags.service.store.XmiTagStore;
+import org.osgi.service.condition.Condition;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -48,15 +50,20 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  * <p>Waits for the Fennec OCL engine: a tag's path is derived in OCL, and
  * EMF binds that derivation when a tag object is created — loading the
  * registry before the engine is registered would leave every tag without
- * a path for good. The factory is therefore a mandatory, static
- * reference, and it is put into EMF's global registry here as well, in
- * case the EMF whiteboard has not done so yet.
+ * a path for good. So the component waits, mandatory and static, for
+ * emf.osgi's delegates condition to list the OCL setting delegate
+ * (emf.osgi#146): it appears only once the factory is in EMF's registry.
+ * Which delegate it waits for is the configuration's
+ * ({@code ocl.target}).
  *
  * <p>Sources of targets come and go: a dynamic, multiple reference, with
  * methods, as the rule for optional collaborators says.
  */
 @Component(service = TagService.class, configurationPid = "org.eclipse.fennec.tags.service",
-		configurationPolicy = ConfigurationPolicy.REQUIRE)
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
+		property = "ocl.target=" + TagServiceComponent.OCL,
+		// Bound for its presence only, never injected.
+		reference = @Reference(name = "ocl", service = Condition.class))
 @Designate(ocd = TagServiceComponent.Config.class)
 public final class TagServiceComponent implements TagService {
 
@@ -64,6 +71,10 @@ public final class TagServiceComponent implements TagService {
 
 	/** The delegate URI tags.ecore names — the Fennec OCL engine. */
 	static final String OCL_DELEGATE = "http://www.eclipse.org/fennec/m2x/ocl/1.0";
+
+	/** The default target of the {@code ocl} reference: the delegates condition, listing the OCL setting delegate. */
+	static final String OCL = "(&(" + Condition.CONDITION_ID + "=" + EMFNamespaces.DELEGATES_CONDITION_ID + ")("
+			+ EMFNamespaces.EMF_SETTING_DELEGATE + "=" + OCL_DELEGATE + "))";
 
 	@ObjectClassDefinition(name = "Fennec tag service", description = "The tag overlay and where it keeps its tags.")
 	public @interface Config {
@@ -78,10 +89,7 @@ public final class TagServiceComponent implements TagService {
 	private volatile TagServiceImpl service;
 
 	@Activate
-	public TagServiceComponent(Config config,
-			@Reference(target = "(emf.configuratorName=" + OCL_DELEGATE + ")")
-			EStructuralFeature.Internal.SettingDelegate.Factory ocl) {
-		EStructuralFeature.Internal.SettingDelegate.Factory.Registry.INSTANCE.putIfAbsent(OCL_DELEGATE, ocl);
+	public TagServiceComponent(Config config) {
 		// A tag object created before the engine was there bound "no
 		// derivation" to the feature; forget that before anything loads.
 		((EStructuralFeature.Internal) TagsPackage.Literals.TAG__PATH).setSettingDelegate(null);

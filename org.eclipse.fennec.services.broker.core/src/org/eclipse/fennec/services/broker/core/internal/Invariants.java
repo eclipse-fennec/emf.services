@@ -50,10 +50,10 @@ import org.eclipse.fennec.services.util.ServicesValidator;
  * structural checks the generated validator does on its own still run
  * on the way, only the OCL ones do not. That is an honest "not
  * checked", which is the most a broker without an engine can offer.
- * Only a launch that says so gets there: the broker component waits for
- * the delegate unless {@code invariants.cardinality.minimum=0} (#321), so
- * a launch that carries the engine never takes a document in the window
- * before the engine's delegate arrives.
+ * The broker component itself never gets there (#321): it waits for
+ * emf.osgi's delegates condition to list this delegate, which happens
+ * only once the delegate is in EMF's registry. The "not checked" path is for a broker embedded without the
+ * component, e.g. a plain Java program or a unit test.
  *
  * <p>Only severity ERROR refuses. A WARNING from a constraint is
  * reported in the log and the document is taken.

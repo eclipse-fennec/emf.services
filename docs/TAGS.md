@@ -355,7 +355,8 @@ implementations plug in:
 The service needs the Fennec OCL engine, because a tag's path is
 derived in OCL; the broker launch has it. EMF binds the derivation when
 a tag object is created, so the engine has to be registered before the
-first registry is loaded.
+first registry is loaded: the component waits for emf.osgi's delegates
+condition to list the OCL setting delegate (`ocl.target`).
 
 ## Model Atlas
 

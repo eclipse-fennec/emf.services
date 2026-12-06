@@ -106,7 +106,7 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 		@AttributeDefinition(name = "Password", type = AttributeType.PASSWORD, required = false,
 				description = "The user's password.")
-		String password() default "";
+		String _password() default "";
 
 		@AttributeDefinition(name = "TLS key store", required = false,
 				description = "The certificate and key this node shows brokers announced with a TLS URL "
@@ -116,7 +116,7 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store", required = false,
 				description = "The authorities whose broker certificates this node believes (PKCS12). "
@@ -125,7 +125,7 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 
 		@AttributeDefinition(name = "Largest call", required = false,
 				description = "How many bytes the document of a call may have. Zero leaves the default of "
@@ -370,9 +370,9 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 				try {
 					connection = new Connection(key, MessagingLink.open(context,
 							new LinkSettings("fennec.services.provider." + id, url, "ddsr-provider-" + id,
-									who.tls_keystore(), who.tls_keystore_password(), who.tls_truststore(),
-									who.tls_truststore_password())
-									.onExchange(exchange).as(who.username(), who.password())
+									who.tls_keystore(), who._tls_keystore_password(), who.tls_truststore(),
+									who._tls_truststore_password())
+									.onExchange(exchange).as(who.username(), who._password())
 									.carrying(who.max_body_bytes()).speaking(who.mqtt_version())
 				.reconnecting(new Reconnect(who.reconnect_max_attempts(), who.reconnect_max_delay_seconds()))));
 				} catch (RuntimeException unreachable) {

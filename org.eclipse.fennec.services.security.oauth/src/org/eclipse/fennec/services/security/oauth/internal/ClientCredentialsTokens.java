@@ -85,7 +85,7 @@ public class ClientCredentialsTokens implements TokenSupplier {
 
 		@AttributeDefinition(name = "Client secret", type = AttributeType.PASSWORD,
 				description = "The client's secret. Never logged.")
-		String client_secret() default "";
+		String _client_secret() default "";
 
 		@AttributeDefinition(name = "Scope",
 				description = "Space-separated scopes to ask for; empty asks for the client's defaults.")
@@ -138,13 +138,13 @@ public class ClientCredentialsTokens implements TokenSupplier {
 
 	/** Package-visible so a test can configure without a framework. */
 	void configure(Config config) {
-		if (config.client_id().isBlank() || config.client_secret().isBlank()) {
+		if (config.client_id().isBlank() || config._client_secret().isBlank()) {
 			throw new IllegalArgumentException("token endpoint " + config.token_uri()
-					+ " is configured, but client.id and client.secret are needed as well");
+					+ " is configured, but client.id and .client.secret are needed as well");
 		}
 		this.tokenUri = URI.create(config.token_uri());
 		this.authorization = "Basic " + Base64.getEncoder().encodeToString(
-				(form(config.client_id()) + ":" + form(config.client_secret())).getBytes(StandardCharsets.UTF_8));
+				(form(config.client_id()) + ":" + form(config._client_secret())).getBytes(StandardCharsets.UTF_8));
 		this.scope = config.scope().trim();
 	}
 

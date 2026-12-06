@@ -107,7 +107,7 @@ public final class MqttEventTransport implements EventSource {
 
 		@AttributeDefinition(name = "Password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of that user.")
-		String password() default "";
+		String _password() default "";
 
 		@AttributeDefinition(name = "Client id", required = false,
 				description = "MQTT client identifier of this consumer. Empty: ddsr-consumer- and the first "
@@ -125,7 +125,7 @@ public final class MqttEventTransport implements EventSource {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store", required = false,
 				description = "The authorities whose MQTT broker certificate this node believes (PKCS12). "
@@ -134,7 +134,7 @@ public final class MqttEventTransport implements EventSource {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 	}
 
 	@Reference(target = "(emf.name=services)")
@@ -159,9 +159,9 @@ public final class MqttEventTransport implements EventSource {
 		// user the MQTT broker's ACL names (SECURITY.md §7d).
 		this.link = MessagingLink.open(context, new LinkSettings(INSTANCE, config.broker_url(),
 				LinkSettings.clientId(context, config.client_id(), CLIENT_ROLE), config.tls_keystore(),
-				config.tls_keystore_password(),
-				config.tls_truststore(), config.tls_truststore_password())
-				.as(config.username(), config.password()).speaking(config.mqtt_version())
+				config._tls_keystore_password(),
+				config.tls_truststore(), config._tls_truststore_password())
+				.as(config.username(), config._password()).speaking(config.mqtt_version())
 				.reconnecting(new Reconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())));
 		Channels channels = Channels.of(config.broker_url());
 		this.source = new MqttEventSource(this::subscribe, rsObjects, config.topic_prefix(), channels);

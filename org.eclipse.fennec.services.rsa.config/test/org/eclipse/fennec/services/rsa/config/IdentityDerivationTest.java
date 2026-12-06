@@ -44,7 +44,7 @@ class IdentityDerivationTest {
 		assertThat(byLabel(Derivation.forProvider(provider(IDENTITY, "")), Derivation.OAUTH_PID).properties())
 				.containsEntry("token.uri", REALM + "/protocol/openid-connect/token")
 				.containsEntry("client.id", "rsa-example")
-				.containsEntry("client.secret", "rsa-example-secret");
+				.containsEntry(".client.secret", "rsa-example-secret");
 	}
 
 	@Test
@@ -97,7 +97,7 @@ class IdentityDerivationTest {
 		NodeIdentity noAudience = new NodeIdentity("", "", "", "", REALM, REALM + "/certs", List.of(), "", "");
 
 		assertThat(SettingsChecks.problems(provider(noSecret, ""), true))
-				.anyMatch(problem -> problem.contains("client.secret"));
+				.anyMatch(problem -> problem.contains(".client.secret"));
 		assertThat(SettingsChecks.problems(provider(noAudience, ""), true))
 				.anyMatch(problem -> problem.contains("audiences"));
 		assertThat(SettingsChecks.problems(provider(IDENTITY, ""), true)).isEmpty();
@@ -116,7 +116,7 @@ class IdentityDerivationTest {
 		assertThat(byLabel(plan, Derivation.CLIENT_REST_PID).properties())
 				.containsEntry("broker.url", "http://broker:8887/ddsr/rest")
 				.containsEntry("tls.keystore", "/tls/rsa-example.p12")
-				.containsEntry("tls.keystore.password", "changeit")
+				.containsEntry(".tls.keystore.password", "changeit")
 				.containsEntry("tls.truststore", "/tls/truststore.p12")
 				.as("by certificate the broker is shown no token, the providers still are")
 				.containsEntry("broker.tokens.target", "(fennec.tokens=none)")

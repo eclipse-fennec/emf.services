@@ -119,7 +119,7 @@ class MqttEventTransportConfigurationTest {
 			}
 
 			@Override
-			public String password() {
+			public String _password() {
 				return "";
 			}
 
@@ -139,7 +139,7 @@ class MqttEventTransportConfigurationTest {
 			}
 
 			@Override
-			public String tls_keystore_password() {
+			public String _tls_keystore_password() {
 				return "";
 			}
 
@@ -149,7 +149,7 @@ class MqttEventTransportConfigurationTest {
 			}
 
 			@Override
-			public String tls_truststore_password() {
+			public String _tls_truststore_password() {
 				return "";
 			}
 		};

@@ -380,7 +380,7 @@ the environment:
 "org.eclipse.fennec.services.security.oauth": {
   "token.uri": "$[env:DDSR_OAUTH_TOKEN_URI;default=]",
   "client.id": "$[env:DDSR_OAUTH_CLIENT_ID;default=]",
-  "client.secret": "$[env:DDSR_OAUTH_CLIENT_SECRET;default=]",
+  ".client.secret": "$[env:DDSR_OAUTH_CLIENT_SECRET;default=]",
   "scope": "$[env:DDSR_OAUTH_SCOPE;default=]"
 }
 ```
@@ -447,9 +447,9 @@ it believes, on its own PID:
 "org.eclipse.fennec.services.client.rest": {
   "broker.url": "$[env:DDSR_BROKER_URL;default=https://localhost:8443/ddsr/rest]",
   "tls.keystore": "$[env:DDSR_TLS_KEYSTORE;default=]",
-  "tls.keystore.password": "$[env:DDSR_TLS_KEYSTORE_PASSWORD;default=]",
+  ".tls.keystore.password": "$[env:DDSR_TLS_KEYSTORE_PASSWORD;default=]",
   "tls.truststore": "$[env:DDSR_TLS_TRUSTSTORE;default=]",
-  "tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
+  ".tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
 }
 ```
 

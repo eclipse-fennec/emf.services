@@ -199,7 +199,7 @@ public class RsaProvider extends NodeConfiguration {
 
 		@AttributeDefinition(name = "Client secret", type = AttributeType.PASSWORD,
 				description = "The client's secret.")
-		String client_secret() default "";
+		String _client_secret() default "";
 
 		@AttributeDefinition(name = "Scope",
 				description = "Space-separated scopes to ask for; empty asks for the client's defaults.")
@@ -239,7 +239,7 @@ public class RsaProvider extends NodeConfiguration {
 
 		@AttributeDefinition(name = "TLS key store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the key store and of its key.")
-		String tls_keystore_password() default "";
+		String _tls_keystore_password() default "";
 
 		@AttributeDefinition(name = "TLS trust store", required = false,
 				description = "The authorities whose server certificates this node believes. Empty: the JVM's.")
@@ -247,7 +247,7 @@ public class RsaProvider extends NodeConfiguration {
 
 		@AttributeDefinition(name = "TLS trust store password", type = AttributeType.PASSWORD, required = false,
 				description = "The password of the trust store.")
-		String tls_truststore_password() default "";
+		String _tls_truststore_password() default "";
 
 	}
 
@@ -291,10 +291,10 @@ public class RsaProvider extends NodeConfiguration {
 				config.policy(), config.import_policy(), config.provider_heartbeat_seconds(),
 				config.session_interval_seconds(), config.consumer_id(), config.mqtt_url(),
 				config.topic_prefix(), config.distribution_flavor(), config.discovery_flavor(),
-				new NodeIdentity(config.token_uri(), config.client_id(), config.client_secret(), config.scope(),
+				new NodeIdentity(config.token_uri(), config.client_id(), config._client_secret(), config.scope(),
 						config.issuer(), config.jwks_uri(), List.of(config.audiences()), config.scope_claim(),
-						config.subject_claim(), config.tls_keystore(), config.tls_keystore_password(),
-						config.tls_truststore(), config.tls_truststore_password(),
+						config.subject_claim(), config.tls_keystore(), config._tls_keystore_password(),
+						config.tls_truststore(), config._tls_truststore_password(),
 						"certificate".equals(config.broker_authentication().strip())))
 				.withAmqpUrl(config.amqp_url()).withEncoding(config.encoding())
 				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(config.mqtt_version())

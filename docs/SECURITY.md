@@ -108,7 +108,7 @@ The concrete schemes:
 
   ```json
   "org.eclipse.fennec.services.client.rest.apikey~petstore": {
-    "host": "http://petstore:8080", "scheme": "api_key", "key": "$[env:PETSTORE_KEY]" }
+    "host": "http://petstore:8080", "scheme": "api_key", ".key": "$[env:PETSTORE_KEY]" }
   ```
 
   in TypeScript the REST plugin's `apiKeys: (host, scheme) => key`. The
@@ -548,9 +548,23 @@ Because the documents now demand authentication, the broker's
 self-published flavors name how it is proven: in mode bearer the issuer
 its verifier accepts, in mode none a `ConnectionScheme` — the model's
 statement that this node checks nothing per call. The contracts, and
-their sd1, are the same in both modes. The TypeScript broker stubs
-(`@ddsr/stubs`) are regenerated from a catalog that carries the same
-requirements.
+their sd1, are the same in both modes. A connection scheme cannot check
+the roles those contracts name, which is what `scopesNeedAPerCallScheme`
+refuses of any provider; for the open broker it is the documented state.
+So in mode none the broker's self-publisher announces through a publish
+that waives that one invariant, and only for a document every flavor of
+which is behind `CONNECTION` schemes alone. Every other invariant still
+holds, and every other publisher is held to all of them (#320). That
+publish is no API: it is package-private in a private package of
+broker.core, where the self-publisher lives, and served on no transport.
+What remains is the documents the self-publisher announces: they come
+as `BrokerApiDocument` services, the broker's own four from broker.rest,
+so a bundle in the same framework that registers one gets the waiver
+too. It can only announce endpoints on the broker itself — the
+self-publisher sets host, base path and scheme from its own
+configuration. The TypeScript
+broker stubs (`@ddsr/stubs`) are regenerated from a catalog that carries
+the same requirements.
 
 A deployment gives its clients the roles they need, and points the
 broker's verifier at where they are: `DDSR_JWT_SCOPE_CLAIM=realm_access.roles`
@@ -728,6 +742,27 @@ The podman harness proves it in scenario Q: a second mosquitto with
 serving `BindingProbe` over `ssl://`, the TypeScript probe calling it
 with its certificate, no connection without one, and a third
 certificate that subscribes to every reply receiving none.
+
+## 7e. Secrets in configurations
+
+Declarative Services copies every configuration property whose name
+does not start with a dot into the service properties of the component
+(OSGi Compendium 112.6), and every bundle that may see the service
+reference reads them. `AttributeType.PASSWORD` only changes how a
+metatype UI shows the field. Every secret a Fennec Services
+configuration takes is therefore a private property:
+
+| PID | Secrets |
+| --- | --- |
+| `…provider.messaging.connection`, `…client.messaging.invoker`, `…broker.mqtt`, `…client.mqtt` | `.password`, `.tls.keystore.password`, `.tls.truststore.password` |
+| `…client.rest` | `.tls.keystore.password`, `.tls.truststore.password` |
+| `…client.rest.apikey` | `.key` |
+| `…security.oauth` | `.client.secret` |
+| `…rsa.provider`, `…rsa.consumer` | `.client.secret`, `.tls.keystore.password`, `.tls.truststore.password` |
+
+The RSA role writes the private names into the configurations it
+derives, and `MessagingLink` hands them to Gecko Messaging as private
+properties as well. The public spellings are not read any more.
 
 ## 8. Decisions taken, decisions open
 

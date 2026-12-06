@@ -328,13 +328,14 @@ Two things the gate knows about the broker it guards:
   is missing, warns once and lets the document through. The broker
   launches carry the engine as a runrequire; a runtime without it
   checks nothing, honestly, instead of refusing everything. Since #321
-  that is a runtime that says so: the broker component binds the
-  engine's validation delegate (`invariants.target`) and is not
-  activated before it is there, so a launch with the engine never
+  that is a runtime that says so: the broker component waits for
+  emf.osgi's delegates condition to list the engine's validation
+  delegate (`invariants.target`, emf.osgi#146), which it does only once
+  the delegate is in EMF's registry, so a launch with the engine never
   takes a document in during the start-up window, its own contracts
-  included. A launch without the engine sets
-  `invariants.cardinality.minimum=0` in the broker's core
-  configuration; the image always carries the engine.
+  included. The engine is therefore required in every broker launch;
+  the "not checked" path is left only for a broker embedded without
+  the component.
 - **A proxy into a payload model is no defect.** A contract types its
   parameters with `eType` from the payload model, which the broker does
   not have (#100). EMF's own every-proxy-resolves check is therefore

@@ -22,8 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.emf.ecore.EValidator;
-import org.eclipse.fennec.services.models.ModelSource;
+import org.eclipse.fennec.emf.osgi.constants.EMFNamespaces;
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
@@ -42,19 +41,20 @@ import org.eclipse.fennec.services.broker.core.DdsrBroker;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.EventSink;
 import org.eclipse.fennec.services.broker.core.LookupBackend;
+import org.eclipse.fennec.services.common.FrameworkShutdown;
+import org.eclipse.fennec.services.models.ModelSource;
 import org.eclipse.fennec.services.runtime.BrokerRuntime;
 import org.eclipse.fennec.services.runtime.BrokerRuntimeDTO;
 import org.eclipse.fennec.services.runtime.ChangeCountPublisher;
 import org.eclipse.fennec.services.runtime.LinkState;
 import org.eclipse.fennec.services.runtime.LinkStates;
-import org.eclipse.fennec.services.common.FrameworkShutdown;
 import org.osgi.framework.BundleContext;
+import org.osgi.service.condition.Condition;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
-import org.osgi.service.component.annotations.ReferencePolicyOption;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -88,15 +88,25 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 				// store unless the configuration names another source.
 				"models.target=(" + ModelSource.PROPERTY + "=embedded)",
 				// The validation gate's engine (#321): the broker does not
-				// start before the OCL delegate is there, so nothing is
-				// taken in unchecked during start-up. A launch without the
-				// engine says so with invariants.cardinality.minimum=0.
-				"invariants.target=(emf.configuratorName=" + Invariants.OCL_DELEGATE + ")",
-				"invariants.cardinality.minimum:Integer=1" },
+				// start before emf.osgi says the OCL delegate is in EMF's
+				// registry, so nothing is taken in unchecked during start-up.
+				"invariants.target=" + DdsrBrokerComponent.INVARIANTS },
+		// Bound for its presence only, never injected (#321): the
+		// delegates condition of emf.osgi (emf.osgi#146) names the
+		// validation delegates it has put into EMF's registry; the gate
+		// asks that registry.
+		reference = @Reference(name = "invariants", service = Condition.class),
 		configurationPid = "org.eclipse.fennec.services.broker.core",
 		immediate = true)
 @Designate(ocd = DdsrBrokerComponent.Config.class)
 public final class DdsrBrokerComponent implements DdsrBroker {
+
+	/**
+	 * The default target of the {@code invariants} reference: emf.osgi's
+	 * delegates condition, once it lists the m2x OCL validation delegate.
+	 */
+	static final String INVARIANTS = "(&(" + Condition.CONDITION_ID + "=" + EMFNamespaces.DELEGATES_CONDITION_ID
+			+ ")(" + EMFNamespaces.EMF_VALIDATION_DELEGATE + "=" + Invariants.OCL_DELEGATE + "))";
 
 	private static final Logger LOG = Logger.getLogger(DdsrBrokerComponent.class.getName());
 
@@ -183,41 +193,21 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 				+ "megabyte.", required = false)
 		long models_max_bytes() default 0;
 
-		@AttributeDefinition(name = "Invariants: engine", description = "Filter selecting the OCL validation "
-				+ "delegate the validation gate asks; the broker waits for it before it takes anything in.",
-				required = false)
-		String invariants_target() default "(emf.configuratorName=" + Invariants.OCL_DELEGATE + ")";
-
-		@AttributeDefinition(name = "Invariants: required", description = "1 (the default): the broker waits "
-				+ "for the OCL engine. 0: a launch without the engine, whose broker takes documents with the "
-				+ "model's invariants NOT checked and says so in the log.", required = false)
-		int invariants_cardinality_minimum() default 1;
+		@AttributeDefinition(name = "Invariants: engine", description = "Filter on emf.osgi's delegates "
+				+ "condition: the broker waits until it lists the validation delegate the gate asks, before it "
+				+ "takes anything in.", required = false)
+		String invariants_target() default INVARIANTS;
 	}
 
 	/**
 	 * The index behind every lookup. Mandatory and static, because the
 	 * broker is built around the one it was activated with: a backend
-	 * swapped underneath it would be bound here and never asked. Greedy,
-	 * because this is the one case greediness is for — a default that is
-	 * always there and a better one that may be installed later; the
-	 * broker is then rebuilt on it and indexes its registrations again.
+	 * swapped underneath it would be bound here and never asked. Which
+	 * one, when there is more than one, is the configuration's
+	 * ({@code broker.backend.target}).
 	 */
-	@Reference(name = "broker.backend", policyOption = ReferencePolicyOption.GREEDY)
+	@Reference(name = "broker.backend")
 	private LookupBackend lookup;
-
-	/**
-	 * The engine of the validation gate (#321). Unary and static, with a
-	 * minimum cardinality of one from the component's own properties: the
-	 * broker is not activated before the delegate is there, so its result
-	 * no longer depends on whether emf.osgi's whiteboard put the delegate
-	 * into EMF's registry before the first publish. Optional only for a
-	 * launch that states {@code invariants.cardinality.minimum=0} — the
-	 * honest "not checked" of a runtime without the engine (#7). Greedy, so
-	 * such a broker takes an engine that arrives later.
-	 */
-	@Reference(name = "invariants", cardinality = ReferenceCardinality.OPTIONAL,
-			policyOption = ReferencePolicyOption.GREEDY)
-	private EValidator.ValidationDelegate invariants;
 
 	/** Where payload models come from (#256); which one is the configuration's (models.target). */
 	@Reference(name = "models")
@@ -321,13 +311,6 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 			// without running a single @Deactivate, so the final snapshot
 			// and every subscriber close are skipped.
 			this.cleanShutdown = FrameworkShutdown.installFor(context);
-			// The delegate this component was activated with goes into the
-			// registry the gate asks before anything can be published; the
-			// whiteboard of emf.osgi puts the same object there on its own
-			// thread, and removes it again when the engine goes.
-			if (invariants != null) {
-				EValidator.ValidationDelegate.Registry.INSTANCE.putIfAbsent(Invariants.OCL_DELEGATE, invariants);
-			}
 			// Everything below this line is behaviour, so none of it is
 			// decided here: the component turns a configuration into
 			// settings and hands them over. A broker embedded in a plain

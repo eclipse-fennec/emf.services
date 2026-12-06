@@ -16,6 +16,8 @@ Bundle-Description: \
 -buildpath: \
 	org.osgi.framework;version=latest,\
 	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.condition;version=latest,\
+	org.eclipse.fennec.emf.osgi.api;version=latest,\
 	org.osgi.service.metatype.annotations;version=latest,\
 	org.eclipse.fennec.tags.model;version=snapshot
 

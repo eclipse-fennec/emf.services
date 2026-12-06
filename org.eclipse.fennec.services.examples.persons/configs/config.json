@@ -5,9 +5,9 @@
     "broker.tokens.target": "(fennec.tokens=$[env:DDSR_BROKER_TOKENS;default=$[env:DDSR_TOKENS;default=none]])",
     "provider.tokens.target": "(fennec.tokens=$[env:DDSR_TOKENS;default=none])",
     "tls.keystore": "$[env:DDSR_TLS_KEYSTORE;default=]",
-    "tls.keystore.password": "$[env:DDSR_TLS_KEYSTORE_PASSWORD;default=]",
+    ".tls.keystore.password": "$[env:DDSR_TLS_KEYSTORE_PASSWORD;default=]",
     "tls.truststore": "$[env:DDSR_TLS_TRUSTSTORE;default=]",
-    "tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
+    ".tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
   },
   "org.eclipse.fennec.services.client": {
     "supported.flavors": "REST",
@@ -17,7 +17,7 @@
   "org.eclipse.fennec.services.security.oauth": {
     "token.uri": "$[env:DDSR_OAUTH_TOKEN_URI;default=]",
     "client.id": "$[env:DDSR_OAUTH_CLIENT_ID;default=]",
-    "client.secret": "$[env:DDSR_OAUTH_CLIENT_SECRET;default=]",
+    ".client.secret": "$[env:DDSR_OAUTH_CLIENT_SECRET;default=]",
     "scope": "$[env:DDSR_OAUTH_SCOPE;default=]"
   }
 }

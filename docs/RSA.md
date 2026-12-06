@@ -273,7 +273,7 @@ credentials, and for a serving node the issuer it accepts:
   "...": "as above",
   "token.uri": "https://idp.example.com/realms/fennec/protocol/openid-connect/token",
   "client.id": "my-node",
-  "client.secret": "…",
+  ".client.secret": "…",
   "scope": "ddsr-broker",
   "issuer": "https://idp.example.com/realms/fennec",
   "jwks.uri": "https://idp.example.com/realms/fennec/protocol/openid-connect/certs",
@@ -299,9 +299,9 @@ the broker with it while calls to providers keep their tokens:
   "broker.url": "https://registry.example.com:8443/ddsr/rest",
   "broker.authentication": "certificate",
   "tls.keystore": "/etc/fennec/tls/my-node.p12",
-  "tls.keystore.password": "…",
+  ".tls.keystore.password": "…",
   "tls.truststore": "/etc/fennec/tls/truststore.p12",
-  "tls.truststore.password": "…"
+  ".tls.truststore.password": "…"
 }
 ```
 

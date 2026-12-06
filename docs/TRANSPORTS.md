@@ -226,7 +226,7 @@ kept the name it had when events travelled over MQTT only)
 | --- | --- |
 | `broker.url` | `tcp://localhost:1883`; `amqp://localhost:5672` for AMQP |
 | `topic.prefix` | `ddsr/events` — must match the broker side. Written the MQTT way on either protocol; the transport spells it `ddsr.events` on AMQP |
-| `username`, `password` | empty — for a messaging broker that asks for them; never in the URL |
+| `username`, `.password` | empty — for a messaging broker that asks for them; never in the URL |
 | `client.id` | empty — the node is then `ddsr-consumer-` and the first eight characters of its framework's UUID |
 | `qos` | `0` |
 
@@ -267,7 +267,7 @@ the node is to a broker:
 | `reply.timeout.seconds` | `10` |
 | `connect.timeout.seconds` | `30` — how long a call waits for the connection to the messaging broker; the first call to a broker opens it, and that is waited for on its own before the reply timeout starts (#286) |
 | `max.body.bytes` | `0` — an answer's document up to 1 MiB |
-| `username`, `password` | empty — the broker's default user |
+| `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL (`ssl://`, `amqps://`) |
 
 A user and a password are stated here and never in a broker URL: the
@@ -341,7 +341,7 @@ the connection's to say:
 
 | Property | Default |
 | --- | --- |
-| `username`, `password` | empty — the broker's default user |
+| `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL |
 | `max.body.bytes` | `0` — a call's document up to 1 MiB |
 
@@ -510,7 +510,7 @@ and wakes the one whose URL is set. Each has a connection of its own.
 | --- | --- |
 | `broker.url` | `tcp://localhost:1883`; `amqp://…` for AMQP; empty publishes nothing |
 | `topic.prefix` | `ddsr/events` — on AMQP the routing key prefix `ddsr.events` on `amq.topic` |
-| `username`, `password` | empty |
+| `username`, `.password` | empty |
 | `client.id` | empty — `ddsr-broker-` and the first eight characters of the framework's UUID, so two brokers on one MQTT broker never share one |
 | `qos` | `0` |
 

@@ -214,7 +214,7 @@ class ClientCredentialsTokensTest {
 			}
 
 			@Override
-			public String client_secret() {
+			public String _client_secret() {
 				return secret;
 			}
 

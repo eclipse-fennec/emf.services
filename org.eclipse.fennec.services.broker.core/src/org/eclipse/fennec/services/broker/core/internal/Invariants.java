@@ -50,6 +50,10 @@ import org.eclipse.fennec.services.util.ServicesValidator;
  * structural checks the generated validator does on its own still run
  * on the way, only the OCL ones do not. That is an honest "not
  * checked", which is the most a broker without an engine can offer.
+ * Only a launch that says so gets there: the broker component waits for
+ * the delegate unless {@code invariants.cardinality.minimum=0} (#321), so
+ * a launch that carries the engine never takes a document in the window
+ * before the engine's delegate arrives.
  *
  * <p>Only severity ERROR refuses. A WARNING from a constraint is
  * reported in the log and the document is taken.

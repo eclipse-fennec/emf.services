@@ -10,7 +10,7 @@ jakarta.xml.bind:jakarta.xml.bind-api:4.0.2
 jakarta.json:jakarta.json-api:2.1.3
 
 # Google Protocol Buffers (EMF <-> Protobuf utility). The jar ships OSGi metadata.
-com.google.protobuf:protobuf-java:4.35.1
+com.google.protobuf:protobuf-java:4.36.2
 
 # OSGi-fied grpc: the gecko wrap bundles (io.grpc.core merges api/core/stub/protobuf/
 # protobuf-lite/util — io.grpc is a split package upstream; io.grpc.netty is the unshaded

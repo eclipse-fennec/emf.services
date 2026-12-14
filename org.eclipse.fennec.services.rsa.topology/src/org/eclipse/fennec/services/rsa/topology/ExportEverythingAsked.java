@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +23,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -68,6 +70,15 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * components that runtime satisfies. Exporting there waited for itself
  * until it timed out. One thread, too, and not a pool: the claims below
  * stay simple when only one thread ever reads and writes them.
+ *
+ * <p>An export that fails is asked again on its own, after a pause that
+ * doubles from one second up to thirty (#338). Most failures at that
+ * point say only that something is not up yet — a broker whose token
+ * issuer is still starting answers 401, one that is restarting 503, one
+ * that is not there refuses the connection — and none of them changes
+ * the service, so waiting for a change of the service waited for a
+ * restart. A refusal that stays is asked about every thirty seconds; the
+ * admin says why each time, which is the signal it should be.
  */
 @Designate(ocd = TopologyPolicy.class)
 @Component(immediate = true, configurationPid = TopologyPolicy.PID,
@@ -97,6 +108,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	void removeAdmin(RemoteServiceAdmin admin) {
 		admins.remove(admin);
 		spokenByAdmin.remove(admin);
+		exporter.execute(() -> failures.keySet().removeIf(asked -> asked.admin() == admin));
 	}
 
 	/**
@@ -132,12 +144,32 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	private record Asked(RemoteServiceAdmin admin, ServiceReference<Object> reference) {
 	}
 
-	/** The one thread every export, update and claim runs on. */
-	private final ExecutorService exporter = Executors.newSingleThreadExecutor(task -> {
+	/**
+	 * How often each failed question has failed in a row, and so which
+	 * retry is the current one. A retry that finds another count here was
+	 * overtaken — by a change of the service, by a success, by the policy
+	 * applied anew — and does nothing. Read and written on
+	 * {@link #exporter} only.
+	 */
+	private final Map<Asked, Integer> failures = new HashMap<>();
+
+	/** The pause before the first retry; doubled for each one after it. */
+	long firstRetryMillis = TimeUnit.SECONDS.toMillis(1);
+
+	/** The longest pause between two retries. */
+	long longestRetryMillis = TimeUnit.SECONDS.toMillis(30);
+
+	/** The one thread every export, update, retry and claim runs on. */
+	private final ScheduledThreadPoolExecutor exporter = new ScheduledThreadPoolExecutor(1, task -> {
 		Thread thread = new Thread(task, "fennec-rsa-topology-export");
 		thread.setDaemon(true);
 		return thread;
 	});
+
+	{
+		// A retry still waiting when the component goes is dropped, not run.
+		exporter.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+	}
 
 	private ServiceTracker<Object, Collection<ExportRegistration>> tracker;
 
@@ -188,7 +220,10 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		}
 		exported.values().forEach(ExportEverythingAsked::close);
 		exported.clear();
-		exporter.execute(alreadyAsked::clear);
+		exporter.execute(() -> {
+			alreadyAsked.clear();
+			failures.clear();
+		});
 	}
 
 	/**
@@ -224,9 +259,11 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			LOG.info("[DDSR] exported " + reference);
 		} else if (failed) {
 			// The admin already said why. What is left to say is that
-			// this is not the end: the service is asked about again when
-			// it changes, and another admin arriving is asked as well.
-			LOG.info("[DDSR] nothing exports " + reference + " — the export failed, and it waits for a change");
+			// this is not the end: it is asked again on its own, and when
+			// the service changes, and another admin arriving is asked as
+			// well.
+			LOG.info("[DDSR] nothing exports " + reference + " — the export failed, and it is tried again in "
+					+ TimeUnit.MILLISECONDS.toSeconds(retryDelay(1)) + " s");
 		} else {
 			// No admin speaks the configuration type this service asked
 			// for. It stays tracked all the same, because an admin is a
@@ -320,6 +357,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			// One service that cannot be exported must not stop the
 			// others, and the reason has to be visible.
 			LOG.log(Level.WARNING, "[DDSR] exporting " + reference + " failed", failure);
+			retryLater(asked, registrations);
 			return false;
 		}
 		boolean failed = false;
@@ -337,10 +375,11 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		// A failure keeps its claim, the way a declined configuration type
 		// does. Giving it back would have the next event in the queue ask
 		// again at once — a service registering while an admin arrives
-		// then failed twice. What asks again is a change to the service,
-		// which drops the claims of a service nothing exports, and that
-		// is now reached: a failure is no longer in the collection, so it
-		// no longer looks exported (#164).
+		// then failed twice. What asks again is the retry, after a pause
+		// (#338), or a change to the service, which drops the claims of a
+		// service nothing exports, and that is now reached: a failure is
+		// no longer in the collection, so it no longer looks exported
+		// (#164).
 		if (!stillTracked(reference, registrations)) {
 			// The service left, or the policy was applied anew, while the
 			// admin was exporting it. Nothing will close this later. The
@@ -349,8 +388,57 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			// task queued in between export the same service again.
 			close(registrations);
 			registrations.clear();
+			return !failed;
+		}
+		if (failed) {
+			retryLater(asked, registrations);
+		} else {
+			failures.remove(asked);
 		}
 		return !failed;
+	}
+
+	/**
+	 * Asks the same admin about the same service again, later.
+	 *
+	 * <p>The claim stays until then, so nothing else asks in between; the
+	 * retry gives it back and asks itself. It runs only while it is still
+	 * the current one: a change of the service, which asks anew at once,
+	 * or the service, the admin or the policy going, all leave it with
+	 * nothing to do.
+	 */
+	private void retryLater(Asked asked, Collection<ExportRegistration> registrations) {
+		int attempt = failures.merge(asked, 1, Integer::sum);
+		long delay = retryDelay(attempt);
+		if (attempt > 1) {
+			LOG.fine(() -> "[DDSR] exporting " + asked.reference() + " failed " + attempt
+					+ " times in a row — tried again in " + TimeUnit.MILLISECONDS.toSeconds(delay) + " s");
+		}
+		try {
+			exporter.schedule(() -> retry(asked, registrations, attempt), delay, TimeUnit.MILLISECONDS);
+		} catch (RejectedExecutionException shutDown) {
+			// The component is going; nothing is retried after it.
+		}
+	}
+
+	private void retry(Asked asked, Collection<ExportRegistration> registrations, int attempt) {
+		if (!Integer.valueOf(attempt).equals(failures.get(asked)) || !admins.contains(asked.admin())
+				|| !stillTracked(asked.reference(), registrations)) {
+			return;
+		}
+		alreadyAsked.remove(asked);
+		if (exportThrough(asked.admin(), asked.reference(), registrations) && !registrations.isEmpty()) {
+			LOG.info("[DDSR] exported " + asked.reference() + " — on attempt " + (attempt + 1));
+		}
+	}
+
+	/** The pause before retry number {@code attempt}: doubled each time, capped. */
+	long retryDelay(int attempt) {
+		long delay = firstRetryMillis;
+		for (int i = 1; i < attempt && delay < longestRetryMillis; i++) {
+			delay *= 2;
+		}
+		return Math.min(delay, longestRetryMillis);
 	}
 
 	@Override
@@ -375,6 +463,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			// a configuration after the service is registered. Without
 			// this, it was never exported at all and nothing said why.
 			alreadyAsked.removeIf(asked -> asked.reference().equals(reference));
+			failures.keySet().removeIf(asked -> asked.reference().equals(reference));
 			for (RemoteServiceAdmin admin : admins) {
 				exportThrough(admin, reference, registrations);
 			}
@@ -404,7 +493,10 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		// it still waiting there finds it untracked and closes its own.
 		exported.remove(reference, registrations);
 		close(registrations);
-		exporter.execute(() -> alreadyAsked.removeIf(asked -> asked.reference().equals(reference)));
+		exporter.execute(() -> {
+			alreadyAsked.removeIf(asked -> asked.reference().equals(reference));
+			failures.keySet().removeIf(asked -> asked.reference().equals(reference));
+		});
 		LOG.info("[DDSR] withdrew " + reference);
 	}
 

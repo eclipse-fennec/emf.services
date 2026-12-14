@@ -325,7 +325,9 @@ publish body but as a cross-document `href` onto the broker URL:
 
 The publisher puts `paymentApi` into a `Resource` with the URI
 `<brokerUrl>/catalog/<name>` — EMF then emits the cross-refs as hrefs
-by itself. The broker recognises EMF proxies (`eIsProxy()`), reads the
+by itself. (The SDK's announcements — `ContractAnnouncement` and the
+RSA discovery — append `?fingerprint=sd1:…`, so the href names one of
+several coexisting contracts of that name, #301/#338.) The broker recognises EMF proxies (`eIsProxy()`), reads the
 catalog name out of the URI path and the operation index out of the
 fragment (`//@operations.N`) **without an HTTP fetch**, and rewires
 onto the live catalog entries.

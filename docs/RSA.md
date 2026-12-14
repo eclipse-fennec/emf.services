@@ -458,8 +458,21 @@ the one an export waits for: the REST admin comes up on the Jakarta
 REST whiteboard's update thread, and serving a contract waits until
 that whiteboard has deployed it. Exporting there waited for itself
 (#164). An export that fails does not count as taken: its registration
-is closed, and the service is asked about again when it changes or
-another admin arrives.
+is closed, and the same admin is asked again on its own (#338) — after
+one second, doubling up to thirty, until it works, the service or the
+admin goes, or the service changes (which asks anew at once). The
+failures that matter here are passing ones: a broker whose token
+issuer is not up yet answers 401, a restarting one 503, an absent one
+refuses the connection, and none of them changes the service. A
+refusal that stays is asked about every thirty seconds, and the admin
+logs why each time.
+
+An exported contract is announced against the catalog entry it is,
+not against its name: the announcement refers to it as
+`<broker>/catalog/{name}?fingerprint=sd1:…`, as `ContractAnnouncement`
+does. After the interface gained an operation, the broker holds the
+old and the new contract side by side, and a bare name was refused as
+ambiguous (203) until the broker's state was thrown away (#338).
 
 ## Where imported proxies live
 

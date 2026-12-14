@@ -22,6 +22,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.Registration;
 import org.osgi.service.component.ComponentServiceObjects;
@@ -36,8 +37,8 @@ import org.osgi.service.component.ComponentServiceObjects;
  * <li>A contract is referenced, not contained, by the implementation
  *     that offers it. To write that reference the serialiser needs the
  *     contract to be <em>in a resource</em> — parked under its catalog
- *     URL, so the body says "the contract at that address" instead of
- *     carrying a second copy of it. A contract in no resource fails the
+ *     URL with its sd1 fingerprint, so the body says "the contract at
+ *     that address" instead of carrying a second copy of it. A contract in no resource fails the
  *     publish with "the object is not contained in a resource", which
  *     says nothing about what to do.</li>
  * <li>Putting an object into a resource takes it out of the one it was
@@ -74,7 +75,12 @@ public final class Announcements {
 			ServiceImplementation published = (ServiceImplementation) copier.copy(implementation);
 			copier.copyReferences();
 
-			String entryUrl = brokerUrl.replaceFirst("/+$", "") + "/catalog/" + contract.getName();
+			// Named exactly, not by name alone: once the interface has
+			// changed, the old and the new contract coexist in the
+			// catalog, and a bare name is ambiguous there (203, #338) —
+			// the same address ContractAnnouncement writes (#301).
+			String entryUrl = brokerUrl.replaceFirst("/+$", "") + "/catalog/" + contract.getName()
+					+ "?fingerprint=" + URI.encodeQuery(ContractAddressing.fingerprint(contract), false);
 			resourceSet.createResource(URI.createURI(entryUrl)).getContents().add(parked);
 
 			ServiceProvider provider = ServicesFactory.eINSTANCE.createServiceProvider();

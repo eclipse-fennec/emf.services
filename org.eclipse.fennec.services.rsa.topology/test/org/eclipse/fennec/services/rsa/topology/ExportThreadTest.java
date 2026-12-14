@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
@@ -195,6 +196,72 @@ class ExportThreadTest {
 		topology.settle();
 
 		assertThat(registrations).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("a failed export is tried again on its own, with a growing pause, until it works (#338)")
+	void aFailedExportIsRetriedOnItsOwn() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		topology.firstRetryMillis = 10;
+		topology.longestRetryMillis = 40;
+		ScriptedAdmin admin = new ScriptedAdmin();
+		// The broker's token issuer is not up yet: the first three answers are 401.
+		AtomicInteger refusals = new AtomicInteger(3);
+		admin.answer = () -> refusals.getAndDecrement() > 0
+				? new Registration(new IllegalStateException("the broker refused a payload model (401)"))
+				: new Registration(null);
+		topology.addAdmin(admin, REST);
+
+		ServiceReference<Object> asked = Fakes.serviceReference();
+		Collection<ExportRegistration> registrations = topology.addingService(asked);
+
+		awaitUntil(() -> !registrations.isEmpty());
+		topology.settle();
+		assertThat(admin.exportCalls.get()).as("three refusals, then the export").isEqualTo(4);
+		assertThat(registrations).hasSize(1);
+
+		Thread.sleep(200);
+		topology.settle();
+		assertThat(admin.exportCalls.get()).as("an export that worked is not asked again").isEqualTo(4);
+	}
+
+	@Test
+	@DisplayName("the pause before a retry doubles and stops at the longest")
+	void thePauseDoublesUpToTheLongest() {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		assertThat(topology.retryDelay(1)).isEqualTo(1_000);
+		assertThat(topology.retryDelay(2)).isEqualTo(2_000);
+		assertThat(topology.retryDelay(5)).isEqualTo(16_000);
+		assertThat(topology.retryDelay(6)).isEqualTo(30_000);
+		assertThat(topology.retryDelay(1_000)).isEqualTo(30_000);
+	}
+
+	@Test
+	@DisplayName("a retry still waiting when the service leaves asks nothing")
+	void aRetryForAServiceThatLeftAsksNothing() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		topology.firstRetryMillis = 50;
+		ScriptedAdmin admin = new ScriptedAdmin();
+		admin.answer = () -> new Registration(new IllegalStateException("503"));
+		topology.addAdmin(admin, REST);
+
+		ServiceReference<Object> asked = Fakes.serviceReference();
+		Collection<ExportRegistration> registrations = topology.addingService(asked);
+		topology.settle();
+		topology.removedService(asked, registrations);
+
+		Thread.sleep(300);
+		topology.settle();
+		assertThat(admin.exportCalls.get()).isEqualTo(1);
+	}
+
+	/** Waits up to five seconds for something the export thread does later. */
+	private static void awaitUntil(BooleanSupplier condition) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (!condition.getAsBoolean()) {
+			assertThat(System.nanoTime()).as("waited five seconds").isLessThan(deadline);
+			Thread.sleep(10);
+		}
 	}
 
 	@Test

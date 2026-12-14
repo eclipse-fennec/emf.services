@@ -25,6 +25,8 @@ import { RestEventSource } from '../events/rest-event-source.js';
 import type { DdsrEventSource } from '../events/event-source.js';
 import type { CallTracer } from '@ddsr/telemetry';
 import type { TokenSupplier } from './bearer-token.js';
+import { LocalCalls } from '../local/local-calls.js';
+import { sharedLocalEndpoints } from '../local/local-endpoints.js';
 
 export interface DdsrClientOptions {
   /** Broker base URL, e.g. http://localhost:8887/ddsr/rest */
@@ -97,6 +99,14 @@ export interface DdsrClientOptions {
    * also builds a flavor plugin can wear one identity in both (#125).
    */
   originRuntimeId?: string;
+  /**
+   * Calls to services this runtime serves itself (#341): an implementation
+   * published with `serves` is called in-process by every client that
+   * shares its endpoints. By default the endpoints of this realm, traced
+   * with `tracer`, without an identity — a guarded operation then still
+   * goes over the wire. `false` switches it off.
+   */
+  local?: LocalCalls | false;
 }
 
 /**
@@ -182,11 +192,12 @@ export class DdsrClientImpl implements DdsrClient {
       () => consumerRef?.refreshFromSnapshot()
     );
     const supportedFlavors = plugins.map(p => p.flavorKind);
+    const local = options.local === false ? undefined : options.local ?? new LocalCalls({ tracer: options.tracer });
     const consumer = new DdsrConsumerImpl(
-      broker, plugins, supportedFlavors, listeners, consumerId, options.greedyRebind ?? false);
+      broker, plugins, supportedFlavors, listeners, consumerId, options.greedyRebind ?? false, local);
     consumerRef = consumer;
 
-    const provider = new DdsrProviderImpl(broker);
+    const provider = new DdsrProviderImpl(broker, local?.endpoints ?? sharedLocalEndpoints());
     const catalog = new DdsrCatalogImpl(broker);
     const client = new DdsrClientImpl(options.brokerUrl, provider, consumer, catalog);
     client.broker = broker;

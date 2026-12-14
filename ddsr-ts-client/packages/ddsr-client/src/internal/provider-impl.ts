@@ -20,7 +20,8 @@ import type {
   ServiceReference,
 } from '@ddsr/model';
 import { DDSRFactory } from '@ddsr/model';
-import type { DdsrProvider } from '../api/ddsr-provider.js';
+import type { DdsrProvider, PublishOptions } from '../api/ddsr-provider.js';
+import { LocalEndpoints, newLocalKey, sharedLocalEndpoints, stampLocal, type LocalEndpoint } from '../local/local-endpoints.js';
 import type { Registration } from '../api/registration.js';
 import { DdsrClientError } from '../api/errors.js';
 import { BrokerHttp, isError } from './broker-http.js';
@@ -44,9 +45,11 @@ import { propertyValue } from '../properties.js';
 export class DdsrProviderImpl implements DdsrProvider {
   private readonly broker: BrokerHttp;
   private readonly registrations = new Map<string, RegistrationImpl>();
+  private readonly endpoints: LocalEndpoints;
 
-  constructor(broker: BrokerHttp) {
+  constructor(broker: BrokerHttp, endpoints: LocalEndpoints = sharedLocalEndpoints()) {
     this.broker = broker;
+    this.endpoints = endpoints;
   }
 
   /** What this provider published and has not withdrawn, for the runtime snapshot (#167). */
@@ -56,7 +59,8 @@ export class DdsrProviderImpl implements DdsrProvider {
 
   async publish(
     provider: ServiceProvider,
-    implementation: ServiceImplementation
+    implementation: ServiceImplementation,
+    options: PublishOptions = {}
   ): Promise<Registration> {
     const implementations = toArray<ServiceImplementation>(provider.implementations);
     if (!implementations.includes(implementation)) {
@@ -73,10 +77,31 @@ export class DdsrProviderImpl implements DdsrProvider {
     if (stubs.length === 0) {
       throw new DdsrClientError('implementation references no ServiceInterface');
     }
-    const published = await this.publishInternal(provider, implementation, stubs);
+    // #341: what this runtime serves is offered under a fresh key before
+    // the broker hears of it, so the key is on the implementation every
+    // consumer finds; nobody knows the key before that.
+    const endpoint: LocalEndpoint | undefined = options.serves
+      ? { key: newLocalKey(), service: options.serves }
+      : undefined;
+    if (endpoint) {
+      stampLocal(implementation, endpoint.key);
+      this.endpoints.add(endpoint);
+    }
+    let published: { reference: ServiceReference; diagnostic: Diagnostic };
+    try {
+      published = await this.publishInternal(provider, implementation, stubs);
+    } catch (failure) {
+      if (endpoint) this.endpoints.remove(endpoint);
+      throw failure;
+    }
+    // Withdrawn at the broker first, then no longer offered here — the
+    // order a network endpoint keeps too (FR-P3).
     const registration = new RegistrationImpl(
       this.broker, provider, implementation, stubs, published.reference, published.diagnostic,
-      r => this.registrations.delete(r.reference.id ?? ''));
+      r => {
+        this.registrations.delete(r.reference.id ?? '');
+        if (endpoint) this.endpoints.remove(endpoint);
+      });
     this.registrations.set(published.reference.id ?? '', registration);
     return registration;
   }

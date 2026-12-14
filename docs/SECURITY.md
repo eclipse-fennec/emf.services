@@ -248,7 +248,9 @@ not the check (#340): the client's LOCAL flavor holds the operation's
 requirement against the principal the node would arrive with —
 `CallerIdentity`, i.e. its own token for the provider's audience,
 verified by its own verifier — and does not call locally where it
-cannot. See [Client components](CLIENT_COMPONENTS.md).
+cannot. The TypeScript client does the same (#341), with
+`callerIdentity(tokens, verifier)` as the identity. See
+[Client components](CLIENT_COMPONENTS.md).
 
 Over MQTT the messaging broker is the enforcement point
 (`ConnectionScheme`): identity on the connection, ACL on the topic

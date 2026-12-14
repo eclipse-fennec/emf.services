@@ -23,6 +23,7 @@ import type {
 import type { DdsrConsumer } from '../api/ddsr-consumer.js';
 import type { ServiceLocator } from '../api/service-locator.js';
 import type { FlavorPlugin } from '../api/flavor-plugin.js';
+import type { LocalCalls } from '../local/local-calls.js';
 import type { DdsrServiceListener } from '../api/service-listener.js';
 import { ServiceLocatorImpl } from '../proxy/service-locator-impl.js';
 import type { LocatorTracking, ResolvedRegistration } from '../proxy/service-locator-impl.js';
@@ -50,6 +51,8 @@ export class DdsrConsumerImpl implements DdsrConsumer {
   readonly listeners: ServiceListenerRegistry;
   /** UPDATE_POLICY.md §3: rebind to the successor on UPGRADE_AVAILABLE instead of waiting for the retire. */
   private readonly greedyRebind: boolean;
+  /** Calls to services this runtime serves itself (#341); none when switched off. */
+  private readonly local: LocalCalls | undefined;
   /** Tracked locators by the reference id they are bound to (#57). */
   private readonly trackedByReference = new Map<string, Set<ServiceLocatorImpl>>();
   /** Interfaces for which the internal tracking listener is registered. */
@@ -62,7 +65,8 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     supportedFlavors: string[],
     listeners: ServiceListenerRegistry,
     consumerId?: string,
-    greedyRebind = false
+    greedyRebind = false,
+    local?: LocalCalls
   ) {
     this.broker = broker;
     this.flavorPlugins = flavorPlugins;
@@ -70,6 +74,7 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     this.listeners = listeners;
     this.consumerId = consumerId;
     this.greedyRebind = greedyRebind;
+    this.local = local;
   }
 
   /**
@@ -313,7 +318,7 @@ export class DdsrConsumerImpl implements DdsrConsumer {
       if (interfaceNames.length === 0 && serviceInterface.name) interfaceNames.push(serviceInterface.name);
       this.listeners.noteReference(reference.id, interfaceNames);
       return new ServiceLocatorImpl(
-        reference, impl, serviceInterface, toArray<ServiceFlavor>(impl.flavors), this.flavorPlugins, tracking);
+        reference, impl, serviceInterface, toArray<ServiceFlavor>(impl.flavors), this.flavorPlugins, tracking, this.local);
     };
     for (const root of roots) {
       if (eClassName(root) !== 'LocalServiceRegistry') continue;

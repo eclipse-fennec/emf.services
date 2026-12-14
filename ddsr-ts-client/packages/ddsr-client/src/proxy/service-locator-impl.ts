@@ -17,6 +17,7 @@ import type {
   ServiceInterface,
   ServiceFlavor,
   RestFlavor,
+  ServiceOperation,
 } from '@ddsr/model';
 import { FlavorKind } from '@ddsr/model';
 import type { ServiceLocator } from '../api/service-locator.js';
@@ -26,6 +27,7 @@ import { DdsrServiceUnavailableError, DdsrTransportError } from '../api/errors.j
 import type { ServiceEvent, ServiceProvider } from '@ddsr/model';
 import { toArray } from '../internal/emf-util.js';
 import { invokeOperation } from './invocation-handler.js';
+import type { LocalCalls } from '../local/local-calls.js';
 
 /**
  * Concrete ServiceLocator. Holds all the metadata needed for invocation
@@ -55,6 +57,7 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
   private _flavors: ServiceFlavor[];
   private readonly _plugins: FlavorPlugin[];
   private readonly tracking: LocatorTracking | undefined;
+  private readonly local: LocalCalls | undefined;
   private _state: LocatorState = 'LIVE';
 
   constructor(
@@ -63,7 +66,8 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
     serviceInterface: ServiceInterface,
     flavors: ServiceFlavor[],
     plugins: FlavorPlugin[],
-    tracking?: LocatorTracking
+    tracking?: LocatorTracking,
+    local?: LocalCalls
   ) {
     this.reference = reference;
     this.implementation = implementation;
@@ -71,6 +75,7 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
     this._flavors = flavors;
     this._plugins = plugins;
     this.tracking = tracking;
+    this.local = local;
   }
 
   get state(): LocatorState {
@@ -170,6 +175,12 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
   }
 
   private invokeBound(operationName: string, params: Record<string, unknown>): Promise<unknown> {
+    // #341: a service this runtime serves itself is called here, before
+    // any flavor the implementation announces.
+    const operation = toArray<ServiceOperation>(this.serviceInterface.operations).find(op => op.name === operationName);
+    if (operation && this.local?.reaches(this.implementation, this._flavors, operation)) {
+      return this.local.invoke(this.implementation, this._flavors, operation, params);
+    }
     return invokeOperation(operationName, params, this.serviceInterface, this._flavors, this._plugins);
   }
 }

@@ -11,7 +11,8 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-export { DdsrClientService, FlavorPluginService, remoteServiceId } from './contracts.js';
+export { DdsrClientService, FlavorPluginService, LocalEndpointService, remoteServiceId } from './contracts.js';
+export { serveLocally, publishLocalEndpoint, bindLocalEndpoints } from './local-wiring.js';
 export { publishClient, publishFlavorPlugin, flavorPluginsFrom, bindFlavorPlugins } from './registry-wiring.js';
 export type { FlavorSink } from './registry-wiring.js';
 export { mirrorRemoteServices } from './remote-mirror.js';

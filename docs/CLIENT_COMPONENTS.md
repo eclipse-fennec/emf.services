@@ -182,6 +182,38 @@ and the same proxy keeps working.
 Promises and streams are handed through. A `BROADCAST` operation called
 locally asks the service once per local receiver, not once for all.
 
+**The TypeScript twin (#341).** A Node runtime can serve a contract and
+consume it too — several TSM modules in one process. `@ddsr/client`
+does the same there, with the same property on the wire:
+
+- *Serving.* `provider.publish(provider, implementation, { serves })`
+  stamps a fresh `fennec.local` key on the implementation and offers
+  `serves` — the object `restDispatcher` or `operationHandlers` is given
+  — under it in a `LocalEndpoints`; after the withdrawal it is no longer
+  offered. A TSM module says it with `serveLocally(registry,
+  implementation, service)` from `@ddsr/tsm` instead: the endpoint is a
+  TSM service (`ddsr.local`) and goes with the module, and
+  `bindLocalEndpoints(registry, endpoints)` keeps a client's endpoints in
+  step with the registry.
+- *Calling.* `LocalCalls` is asked by the locator before any flavor
+  plugin. The client builds one by default over the endpoints of the
+  realm (`sharedLocalEndpoints()`, kept on `globalThis`, so two copies
+  of the package in one process still meet), traced with the client's
+  `tracer`; `DdsrClientOptions.local` takes your own, `false` switches
+  it off. `LOCAL` is never one of the flavors the consumer announces.
+- *What is not skipped.* As in Java: the role check against a
+  `CallerIdentity` — `callerIdentity(tokens, verifier)`, the runtime's
+  own token for the scheme's audience checked by its own verifier, 401
+  and 403 as `DdsrClientError` — and without one a guarded operation
+  goes over the wire; a `calling` and a `serving` span sharing one
+  context; model objects copied in and out; a declared error as
+  `DdsrServiceError`; streams as `AsyncIterable`; an endpoint gone
+  during the call as `DdsrTransportError`, so the locator rebinds.
+  TypeScript hands the implementation no call principal, so there is
+  none to set.
+
+The host harness proves it in scenario LT (`local-probe.ts`).
+
 ## A node that does not come up
 
 Everything above shows as an unsatisfied reference, which is the

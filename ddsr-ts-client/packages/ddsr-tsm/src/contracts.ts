@@ -12,7 +12,7 @@
  ********************************************************************/
 
 import { serviceId } from '@eclipse-daanse/tsm';
-import type { DdsrClient, FlavorPlugin } from '@ddsr/client';
+import type { DdsrClient, FlavorPlugin, LocalEndpoint } from '@ddsr/client';
 
 /**
  * The names DDSR services carry inside a TSM registry.
@@ -28,6 +28,8 @@ import type { DdsrClient, FlavorPlugin } from '@ddsr/client';
  */
 export const DdsrClientService = serviceId<DdsrClient>('ddsr.client');
 export const FlavorPluginService = serviceId<FlavorPlugin>('ddsr.flavor');
+/** A service this runtime serves itself, called in-process under its `fennec.local` key (#341). */
+export const LocalEndpointService = serviceId<LocalEndpoint>('ddsr.local');
 
 /** The id a remote ServiceInterface is mirrored under, unless one is given. */
 export function remoteServiceId(interfaceName: string): string {

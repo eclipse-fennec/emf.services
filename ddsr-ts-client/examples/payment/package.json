@@ -20,7 +20,10 @@
     "mqtt": "^5.15.2",
     "@ddsr/telemetry-otel": "workspace:*",
     "@ddsr/tags-model": "workspace:*",
-    "@ddsr/tags-stubs": "workspace:*"
+    "@ddsr/tags-stubs": "workspace:*",
+    "@ddsr/tsm": "workspace:*",
+    "@ddsr/telemetry": "workspace:*",
+    "@eclipse-daanse/tsm": "0.1.0-next.1"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

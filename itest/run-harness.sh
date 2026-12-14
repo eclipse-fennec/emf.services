@@ -33,6 +33,10 @@
 #             nothing behind it, looked up (none), served later, refused
 #             removal while implemented, withdrawn (contract stays, a
 #             call fails as unavailable), removed.
+# Scenario LT: a TypeScript runtime calls what it serves itself (#341):
+#             offered through a TSM registry, called in-process (traced
+#             as LOCAL, the HTTP endpoint untouched), over the wire again
+#             once the endpoint leaves the registry.
 #
 # Runs everything as host processes; see containers/ for the
 # containerized variant. Secured by default (SECURITY.md §7a): the broker
@@ -435,6 +439,19 @@ if ! (cd "$TS/examples/payment" && export_client contract-first-ts \
 fi
 grep -E '  [✓✗]' "$WORK/contract-first.log"
 echo "Scenario V OK"
+# =========================================================== Scenario LT
+# A runtime that serves a contract and consumes it calls itself directly
+# (#341): the implementation carries fennec.local, the call stays in the
+# process — with its spans — and leaves it again when the endpoint goes.
+log "Scenario LT: a TypeScript runtime calls what it serves itself"
+require_port_free 9094
+if ! (cd "$TS/examples/payment" && export_client local-ts \
+  && BROKER_URL="$BROKER_URL" SERVICE_URL="http://localhost:9094/local" \
+     corepack pnpm exec tsx local-probe.ts) >"$WORK/local-probe.log" 2>&1; then
+  echo "SCENARIO LT FAILED"; cat "$WORK/local-probe.log"; exit 1
+fi
+grep -E '  [✓✗]' "$WORK/local-probe.log"
+echo "Scenario LT OK"
 # ============================================================ Scenario F
 # A second instance of the SAME (name, version) on another port while a TS
 # consumer holds a tracked locator and a lease (#58, #57, #55): the SDK's

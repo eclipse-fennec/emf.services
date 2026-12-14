@@ -43,6 +43,12 @@ broker. Requirements and decisions:
   listener hears `UNREGISTERING`, a call fails with
   `DdsrServiceUnavailableError` — and removes the contract. Its client
   `contract-first-ts` holds all three broker roles.
+- **LT (host only) — a TypeScript runtime calls itself (#341):**
+  `local-probe.ts` serves `PaymentLocal` over HTTP and offers it in a
+  TSM registry, publishes it and calls it: in-process (spans say
+  `LOCAL`, the HTTP endpoint counts no request), then over REST once
+  the endpoint left the registry. Its client `local-ts` holds all three
+  broker roles.
 - **T (host only, secured) — a TypeScript provider holds the roles:**
   `ledger-ts.ts` serves a guarded contract with a WebCrypto verifier;
   401 without a token, 403 without the role, 200 with it, and a broker

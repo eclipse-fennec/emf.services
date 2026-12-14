@@ -28,8 +28,19 @@ export interface DdsrProvider {
    *
    * @throws on ERROR diagnostics (e.g. interface not in catalog)
    */
-  publish(provider: ServiceProvider, implementation: ServiceImplementation): Promise<Registration>;
+  publish(provider: ServiceProvider, implementation: ServiceImplementation, options?: PublishOptions): Promise<Registration>;
 
   /** Look up a previously returned Registration by its reference id. */
   registrationOf(referenceId: string): Registration | undefined;
+}
+
+export interface PublishOptions {
+  /**
+   * The object that serves the implementation in this runtime — what
+   * `restDispatcher` or `operationHandlers` is given. With it, the
+   * implementation carries a fresh `fennec.local` key and a consumer in
+   * this runtime calls the object directly instead of over a transport
+   * (#341); after the withdrawal it is no longer offered.
+   */
+  serves?: object;
 }

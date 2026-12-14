@@ -13,7 +13,7 @@
 
 export type { FlavorPlugin } from './api/flavor-plugin.js';
 export type { DdsrClient } from './api/ddsr-client.js';
-export type { DdsrProvider } from './api/ddsr-provider.js';
+export type { DdsrProvider, PublishOptions } from './api/ddsr-provider.js';
 export type { DdsrConsumer } from './api/ddsr-consumer.js';
 export type { DdsrCatalog, CatalogEntryOptions } from './api/ddsr-catalog.js';
 export { registerModel, knowsModel, pinModels, ensureModels } from './models/payload-models.js';
@@ -71,6 +71,12 @@ export { fingerprint, canonicalForm, FINGERPRINT_SCHEME } from './fingerprint/se
 export { implementationFingerprint, implementationCanonicalForm, IMPL_FINGERPRINT_SCHEME } from './fingerprint/service-implementation-fingerprint.js';
 export type { PropertyValue } from './properties.js';
 export { eClassName, toArray, asRoots, firstOfClass } from './internal/emf-util.js';
+export {
+  LOCAL_PROPERTY, LocalEndpoints, sharedLocalEndpoints, newLocalKey, stampLocal, localKeyOf,
+} from './local/local-endpoints.js';
+export type { LocalEndpoint } from './local/local-endpoints.js';
+export { LocalCalls, LOCAL_FLAVOR, callerIdentity } from './local/local-calls.js';
+export type { CallerIdentity, LocalCallsOptions } from './local/local-calls.js';
 export { tlsFetch } from './tls/tls-fetch.js';
 export type { TlsOptions } from './tls/tls-fetch.js';
 export { createCertificateVerifier, CertificateRejectedError } from './tls/certificate-verifier.js';

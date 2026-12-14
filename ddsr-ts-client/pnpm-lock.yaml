@@ -39,12 +39,21 @@ importers:
       '@ddsr/tags-stubs':
         specifier: workspace:*
         version: link:../../packages/ddsr-tags-stubs
+      '@ddsr/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/ddsr-telemetry
       '@ddsr/telemetry-otel':
         specifier: workspace:*
         version: link:../../packages/ddsr-telemetry-otel
       '@ddsr/transport-mqtt':
         specifier: workspace:*
         version: link:../../packages/ddsr-transport-mqtt
+      '@ddsr/tsm':
+        specifier: workspace:*
+        version: link:../../packages/ddsr-tsm
+      '@eclipse-daanse/tsm':
+        specifier: 0.1.0-next.1
+        version: 0.1.0-next.1
       '@emfts/core':
         specifier: 0.3.0-next.4
         version: 0.3.0-next.4(sax@1.6.0)

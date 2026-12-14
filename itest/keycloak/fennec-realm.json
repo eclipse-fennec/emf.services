@@ -429,6 +429,27 @@
       ]
     },
     {
+      "clientId": "local-ts",
+      "name": "local-ts",
+      "description": "the TypeScript local-call probe (#341): serves a contract and calls it in-process",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "local-ts-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [
+        "ddsr-broker"
+      ]
+    },
+    {
       "clientId": "tags-viewer",
       "name": "tags-viewer",
       "description": "an end consumer that sees the registry through the tag facade only (W)",
@@ -658,6 +679,16 @@
       "username": "service-account-contract-first-ts",
       "enabled": true,
       "serviceAccountClientId": "contract-first-ts",
+      "realmRoles": [
+        "service-provider",
+        "service-consumer",
+        "service-admin"
+      ]
+    },
+    {
+      "username": "service-account-local-ts",
+      "enabled": true,
+      "serviceAccountClientId": "local-ts",
       "realmRoles": [
         "service-provider",
         "service-consumer",

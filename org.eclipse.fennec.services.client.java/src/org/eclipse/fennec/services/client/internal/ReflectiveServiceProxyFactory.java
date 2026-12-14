@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -47,12 +48,17 @@ import org.eclipse.fennec.services.client.ServiceInvoker;
 import org.eclipse.fennec.services.client.ServiceLocator;
 import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.eclipse.fennec.services.client.TrackedServiceLocator;
+import org.eclipse.fennec.services.common.CallerIdentity;
 import org.eclipse.fennec.services.common.DeclaredErrors;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
+import org.eclipse.fennec.services.invocation.LocalEndpoint;
+import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
 /**
@@ -81,8 +87,57 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	@Reference
 	InvokerProvider invokers;
 
+	private final AtomicReference<CallerIdentity> identity = new AtomicReference<>();
+
+	private final AtomicReference<CallTracer> tracer = new AtomicReference<>();
+
+	/** The LOCAL flavor (#340): services this framework serves, called without a transport. */
+	private final LocalServiceInvoker local = new LocalServiceInvoker(identity::get, tracer::get);
+
 	/**
-	 * The invoker for a service, by the flavors it announces — in the
+	 * Every service this framework serves itself, as they come and go: a
+	 * whiteboard, because whether a locator points here is asked per call.
+	 */
+	@Reference(name = "local", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	void addLocal(LocalEndpoint endpoint, Map<String, Object> properties) {
+		local.add(keyOf(properties), endpoint);
+	}
+
+	void removeLocal(LocalEndpoint endpoint, Map<String, Object> properties) {
+		local.remove(keyOf(properties), endpoint);
+	}
+
+	private static String keyOf(Map<String, Object> properties) {
+		Object key = properties.get(LocalEndpoint.PROPERTY);
+		return key == null ? null : String.valueOf(key);
+	}
+
+	/**
+	 * Who this node is when it calls a service it serves itself. Optional:
+	 * an open node has none, and then only operations that demand no
+	 * caller are called locally.
+	 */
+	@Reference(name = "identity", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+	void setIdentity(CallerIdentity identity) {
+		this.identity.set(identity);
+	}
+
+	void unsetIdentity(CallerIdentity identity) {
+		this.identity.compareAndSet(identity, null);
+	}
+
+	@Reference(name = "tracer", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+	void setTracer(CallTracer tracer) {
+		this.tracer.set(tracer);
+	}
+
+	void unsetTracer(CallTracer tracer) {
+		this.tracer.compareAndSet(tracer, null);
+	}
+
+	/**
+	 * The invoker for a service: LOCAL when this framework serves it, else
+	 * by the flavors it announces — in the
 	 * order it announces them, because that order is the provider's own
 	 * statement about what it prefers. A lookup already filtered by what
 	 * this consumer said it speaks, so anything still listed here is
@@ -92,6 +147,10 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	 * that can carry it (#251).
 	 */
 	private ServiceInvoker invokerFor(ServiceLocator locator, boolean streams) {
+		// Served right here: no transport at all, and the same check (#340).
+		if (local.reaches(locator)) {
+			return local;
+		}
 		ServiceImplementation implementation = locator.implementation();
 		List<String> announced = new ArrayList<>();
 		if (implementation != null) {

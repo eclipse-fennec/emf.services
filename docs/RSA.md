@@ -467,6 +467,12 @@ refuses the connection, and none of them changes the service. A
 refusal that stays is asked about every thirty seconds, and the admin
 logs why each time.
 
+An exported service also gets a key of its own (`fennec.local`) and a
+`LocalEndpoint` in its framework: a DDSR client there calls it directly
+instead of over its transport, with the same role check and one trace
+(#340, see [Client components](CLIENT_COMPONENTS.md)). RSA's own import
+side does not need this — it already does not import its own exports.
+
 An exported contract is announced against the catalog entry it is,
 not against its name: the announcement refers to it as
 `<broker>/catalog/{name}?fingerprint=sd1:…`, as `ContractAnnouncement`

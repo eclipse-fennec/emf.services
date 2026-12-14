@@ -37,6 +37,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
@@ -244,6 +245,9 @@ public class GenericRestDistribution extends Application {
 	/** The implementation, kept in use between calls. */
 	private HeldImplementation held;
 
+	/** This contract as consumers in this framework call it (#340). */
+	private ServiceRegistration<LocalEndpoint> local;
+
 	private ResourceSet publishedFrom;
 
 	private Config config;
@@ -358,6 +362,10 @@ public class GenericRestDistribution extends Application {
 				resourceSets,
 				CallTracer.deferred(tracer::get), enforce, config.max_body_bytes());
 		LOG.info("[DDSR] serving " + contract + " generically at " + flavor.getBasePath());
+		// A consumer in this framework calls it without the network (#340):
+		// a key of its own on what is announced, and the same lookup the
+		// dispatcher makes behind it.
+		this.local = serveLocally(context, implementation, holding, config.service_filter(), self);
 
 		String pid = String.valueOf(componentContext.getProperties().get(Constants.SERVICE_PID));
 		// Under the same monitor reconsider takes: a binding on another
@@ -528,6 +536,14 @@ public class GenericRestDistribution extends Application {
 				application = null;
 			}
 		}
+		if (local != null) {
+			try {
+				local.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the framework is on its way out and took it already
+			}
+			local = null;
+		}
 		if (held != null) {
 			// After the application is gone: no call is on its way to the
 			// implementation any more.
@@ -540,6 +556,37 @@ public class GenericRestDistribution extends Application {
 		}
 	}
 
+
+	/**
+	 * Offers the served contract to consumers in this framework (#340): the
+	 * implementation gets a key of its own, and a {@link LocalEndpoint}
+	 * under that key finds the service as the dispatcher does — per call,
+	 * an instance per call where it is prototype-scoped.
+	 */
+	private static ServiceRegistration<LocalEndpoint> serveLocally(BundleContext context,
+			ServiceImplementation implementation, HeldImplementation holding, String serviceFilter, Object self) {
+		String key = LocalEndpoint.newKey();
+		LocalEndpoint.stamp(implementation, key);
+		LocalEndpoint endpoint = call -> {
+			ServiceObjects<Object> objects = holding.holding(implementation(context, serviceFilter, self));
+			Object service = objects == null ? null : objects.getService();
+			if (service == null) {
+				throw new IllegalStateException("no service matches " + serviceFilter);
+			}
+			try {
+				return call.on(service);
+			} finally {
+				try {
+					objects.ungetService(service);
+				} catch (IllegalArgumentException | IllegalStateException notCounted) {
+					// gone before it was returned
+				}
+			}
+		};
+		Dictionary<String, Object> properties = new Hashtable<>();
+		properties.put(LocalEndpoint.PROPERTY, key);
+		return context.registerService(LocalEndpoint.class, endpoint, properties);
+	}
 
 	/**
 	 * The service implementing this contract, looked up per call so a

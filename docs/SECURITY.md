@@ -243,6 +243,13 @@ provider builds its own:
    with the contract requirements (slice 3). See
    [Client framework](CLIENT_FRAMEWORK_GUIDE.md) §5.4a.
 
+A call to a service the caller's own framework serves skips the wire,
+not the check (#340): the client's LOCAL flavor holds the operation's
+requirement against the principal the node would arrive with —
+`CallerIdentity`, i.e. its own token for the provider's audience,
+verified by its own verifier — and does not call locally where it
+cannot. See [Client components](CLIENT_COMPONENTS.md).
+
 Over MQTT the messaging broker is the enforcement point
 (`ConnectionScheme`): identity on the connection, ACL on the topic
 trees. A per-message token as a CloudEvents extension is possible but

@@ -175,11 +175,11 @@ runbundles.files: ${uniq;\
 	jakarta.validation.jakarta.validation-api;version='[3.0.2,3.0.3)',\
 	jakarta.ws.rs-api;version='[3.1.0,3.1.1)',\
 	javassist;version='[3.29.2,3.29.3)',\
-	junit-platform-commons;version='[1.14.2,1.14.3)',\
-	junit-platform-engine;version='[1.14.2,1.14.3)',\
-	junit-platform-launcher;version='[1.14.2,1.14.3)',\
+	junit-platform-commons;version='[1.14.5,1.14.6)',\
+	junit-platform-engine;version='[1.14.5,1.14.6)',\
+	junit-platform-launcher;version='[1.14.5,1.14.6)',\
 	junit-vintage-engine;version='[5.14.2,5.14.3)',\
-	net.bytebuddy.byte-buddy;version='[1.18.4,1.18.5)',\
+	net.bytebuddy.byte-buddy;version='[1.18.17,1.18.18)',\
 	org.apache.commons.commons-fileupload;version='[1.6.0,1.6.1)',\
 	org.apache.commons.commons-io;version='[2.22.0,2.22.1)',\
 	org.apache.felix.configadmin.plugin.interpolation;version='[1.2.8,1.2.9)',\

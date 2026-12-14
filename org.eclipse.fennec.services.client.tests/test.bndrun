@@ -19,13 +19,13 @@
 
 -runbundles: \
 	assertj-core;version='[3.27.7,3.27.8)',\
-	junit-jupiter-api;version='[5.14.2,5.14.3)',\
-	junit-jupiter-engine;version='[5.14.2,5.14.3)',\
-	junit-jupiter-params;version='[5.14.2,5.14.3)',\
-	junit-platform-commons;version='[1.14.2,1.14.3)',\
-	junit-platform-engine;version='[1.14.2,1.14.3)',\
-	junit-platform-launcher;version='[1.14.2,1.14.3)',\
-	net.bytebuddy.byte-buddy;version='[1.18.4,1.18.5)',\
+	junit-jupiter-api;version='[5.14.5,5.14.6)',\
+	junit-jupiter-engine;version='[5.14.5,5.14.6)',\
+	junit-jupiter-params;version='[5.14.5,5.14.6)',\
+	junit-platform-commons;version='[1.14.5,1.14.6)',\
+	junit-platform-engine;version='[1.14.5,1.14.6)',\
+	junit-platform-launcher;version='[1.14.5,1.14.6)',\
+	net.bytebuddy.byte-buddy;version='[1.18.17,1.18.18)',\
 	org.apache.felix.configadmin;version='[1.10.0,1.10.1)',\
 	org.apache.felix.scr;version='[2.3.0,2.3.1)',\
 	org.eclipse.emf.common;version='[2.47.0,2.47.1)',\

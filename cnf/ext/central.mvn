@@ -175,9 +175,9 @@ io.dropwizard.metrics:metrics-core:4.2.37
 
 # PoC: pinned to a concrete released version (the original template used ${Bundle-Version},
 # which only resolves during mustache template processing, not in a plain workspace).
-org.eclipse.fennec.bnd:org.eclipse.fennec.bnd.library:0.0.9
-org.eclipse.fennec.bnd:org.eclipse.fennec.jacoco.bnd.library:0.0.9
-org.eclipse.fennec.bnd:org.eclipse.fennec.osgitest.bnd.library:0.0.9
+org.eclipse.fennec.bnd:org.eclipse.fennec.bnd.library:0.1.0-SNAPSHOT
+org.eclipse.fennec.bnd:org.eclipse.fennec.jacoco.bnd.library:0.1.0-SNAPSHOT
+org.eclipse.fennec.bnd:org.eclipse.fennec.osgitest.bnd.library:0.1.0-SNAPSHOT
 
 org.bndtools:org.bndtools.templates.osgi:${bndversion}
 
@@ -185,7 +185,7 @@ org.eclipse.fennec.emf:org.eclipse.fennec.emf.osgi.bnd.library.workspace:1.1.0-S
 org.eclipse.fennec.emf:org.eclipse.fennec.emf.osgi.eobject.registry:1.1.0-SNAPSHOT
 org.eclipse.osgi-technology.rest:org.eclipse.osgitech.rest.bnd.library:1.2.3
 org.eclipse.fennec.codec:org.eclipse.fennec.codec.workspace.library:0.1.0-SNAPSHOT
-org.eclipse.fennec.m2x:org.eclipse.fennec.m2x.library.workspace:0.1.1-SNAPSHOT
+org.eclipse.fennec.m2x:org.eclipse.fennec.m2x.library.workspace:0.1.0-SNAPSHOT
 org.eclipse.fennec.models:org.eclipse.fennec.common.models.library:0.1.0-SNAPSHOT
 
 org.geckoprojects.weather:org.gecko.weather.model:1.1.0-SNAPSHOT
@@ -270,10 +270,10 @@ org.eclipse.fennec.mcp:org.eclipse.fennec.mcp.workspace.library:0.1.0-SNAPSHOT
 # content-type choice of #100 is demonstrated against a real second encoding
 # rather than a test double: the factory registers itself for a content type,
 # which is exactly the mechanism the codec now uses.
-org.eclipse.fennec.util:org.eclipse.fennec.protobuf:1.0.0-SNAPSHOT
+org.eclipse.fennec.util:org.eclipse.fennec.protobuf:0.1.0-SNAPSHOT
 # The @EMFConfigurator component that registers the factory on the emf.osgi
 # ResourceSet. Runtime half of the above: added to the invocation runs only.
-org.eclipse.fennec.util:org.eclipse.fennec.protobuf.osgi:1.0.0-SNAPSHOT
+org.eclipse.fennec.util:org.eclipse.fennec.protobuf.osgi:0.1.0-SNAPSHOT
 
 # OpenTelemetry for OSGi (#126). The OSGi Technology project publishes the
 # SDK, the OTLP/HTTP sender and the framework integrations as ordinary

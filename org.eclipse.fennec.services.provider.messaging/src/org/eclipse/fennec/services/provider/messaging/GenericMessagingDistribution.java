@@ -15,6 +15,8 @@ package org.eclipse.fennec.services.provider.messaging;
 
 import java.io.IOException;
 import java.net.URL;
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -29,6 +31,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
@@ -152,6 +155,9 @@ public class GenericMessagingDistribution {
 	/** What is served, as a condition whoever announces waits for. */
 	private ServiceRegistration<?> condition;
 
+	/** This contract as consumers in this framework call it (#340). */
+	private ServiceRegistration<LocalEndpoint> local;
+
 	/** The announcement's configuration, derived from this one and deleted with it. */
 	private Configuration announcement;
 
@@ -184,6 +190,21 @@ public class GenericMessagingDistribution {
 		this.served = distribution.serve(flavor,
 				() -> service(context, config.service_filter(), self), contract);
 		LOG.info("[DDSR] serving " + contract + " generically on " + served.channels());
+		// A consumer in this framework calls it without the broker (#340):
+		// a key of its own on what is announced, and the same lookup the
+		// dispatcher makes behind it.
+		String key = LocalEndpoint.newKey();
+		LocalEndpoint.stamp(implementation, key);
+		LocalEndpoint endpoint = call -> {
+			Object service = service(context, config.service_filter(), self);
+			if (service == null) {
+				throw new IllegalStateException("no service matches " + config.service_filter());
+			}
+			return call.on(service);
+		};
+		Dictionary<String, Object> localProperties = new Hashtable<>();
+		localProperties.put(LocalEndpoint.PROPERTY, key);
+		this.local = context.registerService(LocalEndpoint.class, endpoint, localProperties);
 
 		if (!config.publish()) {
 			return;
@@ -266,6 +287,14 @@ public class GenericMessagingDistribution {
 				LOG.log(Level.FINE, "[DDSR] the announcement's configuration could not be deleted", failure);
 			}
 			announcement = null;
+		}
+		if (local != null) {
+			try {
+				local.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the framework is on its way out and took it already
+			}
+			local = null;
 		}
 		if (served != null) {
 			served.close();

@@ -138,6 +138,50 @@ The third is the provider side: a generic distribution registers a
 it to `true` once the contract is reachable, and the announcement is
 activated by that. See [Transports](TRANSPORTS.md).
 
+## Calling a service this framework serves itself (LOCAL)
+
+In a compact deployment one framework serves a contract and consumes
+it too — a portal with the broker, the app store and the services they
+use. The proxy then calls the service directly instead of over REST or
+MQTT (#340). This is the client-side flavor `LOCAL`: nobody announces
+it, and it is chosen before any flavor the implementation announces.
+
+**How a consumer knows.** Whoever serves an implementation — the RSA
+admin, the generic REST and the generic messaging distribution — gives
+it a random key as the property `fennec.local` and registers a
+`LocalEndpoint` (api, `invocation`) under the same key, for as long as
+it is served. `ReflectiveServiceProxyFactory` tracks those endpoints
+(dynamic, multiple). A locator whose implementation carries a key
+served here is called locally; the key is random per export, so a match
+is this framework and this export, never another node. When the
+endpoint goes, the next call travels over an announced flavor again,
+and the same proxy keeps working.
+
+**What is not skipped.**
+
+- *The role check.* An operation that demands a caller is called as
+  this node: `CallerIdentity` (api, `common`) gives the principal the
+  node would arrive with at the provider. `TokenCallerIdentity` in
+  `…security.jwt` (PID `…security.identity`, `tokens.target`, default
+  `(fennec.tokens=oauth)`) asks the node's token supplier for the
+  audience of the flavor's bearer scheme and verifies the token with the
+  node's own `JwtVerifier`. A missing scope fails the call as `403`
+  would. The principal is on `CallPrincipal` during the call, and the
+  caller's own is restored afterwards. Without an identity, or for an
+  implementation served by certificate only, such an operation is not
+  called locally — it goes over the network as before. Operations that
+  demand nothing are always called locally.
+- *Telemetry.* A `calling` and a `serving` span (`fennec.flavor=LOCAL`),
+  the trace context handed from one to the other: one trace, as across
+  the network.
+- *Copies.* Model objects go in and come out as copies, as a transport
+  delivers them.
+- *Declared errors.* They arrive as `DdsrServiceException` with the
+  declared error, and the proxy throws the class the method declares.
+
+Promises and streams are handed through. A `BROADCAST` operation called
+locally asks the service once per local receiver, not once for all.
+
 ## A node that does not come up
 
 Everything above shows as an unsatisfied reference, which is the

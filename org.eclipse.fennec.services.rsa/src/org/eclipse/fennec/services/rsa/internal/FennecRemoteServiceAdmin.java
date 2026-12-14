@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +40,7 @@ import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.common.Contracts;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.eclipse.fennec.services.client.ServiceLocator;
 import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.eclipse.fennec.services.rsa.registry.ServiceModels;
@@ -49,6 +52,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.BundleException;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -276,6 +280,7 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		ExportedEndpoint endpoint = null;
 		AutoCloseable announcement = null;
 		AutoCloseable inRegistry = null;
+		ServiceRegistration<LocalEndpoint> local = null;
 		try {
 			// The registry answers with the provider's own model when
 			// there is one, and derives only otherwise. From here on
@@ -315,6 +320,9 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			// itself, and a local call leaves the framework, crosses the
 			// network and comes back to the service it started from.
 			stamp(endpoint.implementation(), frameworkUuid);
+			// And how a consumer in this framework calls it without the
+			// network (#340): its own key, and the service behind it.
+			local = serveLocally(endpoint.implementation(), service);
 			inRegistry = models.add(endpoint.implementation());
 			announcement = discovery.announce(endpoint);
 			EndpointDescription description = Endpoints.describe(effective, reference, exportedAs,
@@ -337,8 +345,10 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			};
 
 			AutoCloseable registryEntry = inRegistry;
+			ServiceRegistration<LocalEndpoint> servedLocally = local;
 			return new LiveExport(description, endpoint, announcement, () -> {
 				close(registryEntry);
+				unregister(servedLocally);
 				context.ungetService(reference);
 			}, describe);
 		} catch (RuntimeException failure) {
@@ -346,11 +356,37 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			// announced that is no longer served.
 			close(announcement);
 			close(inRegistry);
+			unregister(local);
 			if (endpoint != null) {
 				endpoint.close();
 			}
 			context.ungetService(reference);
 			throw failure;
+		}
+	}
+
+	/**
+	 * Offers the exported service to consumers in this framework (#340):
+	 * the implementation gets a key of its own, and a {@link LocalEndpoint}
+	 * under that key holds the service the export already holds.
+	 */
+	private ServiceRegistration<LocalEndpoint> serveLocally(ServiceImplementation implementation, Object service) {
+		String key = LocalEndpoint.newKey();
+		LocalEndpoint.stamp(implementation, key);
+		Dictionary<String, Object> properties = new Hashtable<>();
+		properties.put(LocalEndpoint.PROPERTY, key);
+		LocalEndpoint endpoint = call -> call.on(service);
+		return context.registerService(LocalEndpoint.class, endpoint, properties);
+	}
+
+	private static void unregister(ServiceRegistration<?> registration) {
+		if (registration == null) {
+			return;
+		}
+		try {
+			registration.unregister();
+		} catch (IllegalStateException alreadyGone) {
+			// the bundle is stopping and the framework was faster
 		}
 	}
 

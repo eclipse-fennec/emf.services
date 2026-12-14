@@ -98,11 +98,11 @@ runbundles.files: ${uniq;\
 	${repo;jakarta.ws.rs-api;[3.1.0,3.1.1)},\
 	${repo;jakarta.xml.bind-api;[4.0.5,4.0.6)},\
 	${repo;javassist;[3.29.2,3.29.3)},\
-	${repo;junit-platform-commons;[1.14.2,1.14.3)},\
-	${repo;junit-platform-engine;[1.14.2,1.14.3)},\
-	${repo;junit-platform-launcher;[1.14.2,1.14.3)},\
+	${repo;junit-platform-commons;[1.14.5,1.14.6)},\
+	${repo;junit-platform-engine;[1.14.5,1.14.6)},\
+	${repo;junit-platform-launcher;[1.14.5,1.14.6)},\
 	${repo;junit-vintage-engine;[5.14.2,5.14.3)},\
-	${repo;net.bytebuddy.byte-buddy;[1.18.4,1.18.5)},\
+	${repo;net.bytebuddy.byte-buddy;[1.18.17,1.18.18)},\
 	${repo;org.apache.aries.spifly.dynamic.bundle;[1.3.8,1.3.9)},\
 	${repo;org.apache.commons.commons-fileupload;[1.6.0,1.6.1)},\
 	${repo;org.apache.commons.commons-io;[2.22.0,2.22.1)},\

@@ -66,8 +66,8 @@ jersey.deps:
 	org.apache.commons.commons-fileupload;version='[1.6.0,1.6.1)',\
 	org.apache.felix.http.servlet-api;version='[6.1.0,6.1.1)',\
 	org.apache.felix.scr;version='[2.3.0,2.3.1)',\
-	org.eclipse.fennec.protobuf;version='[1.0.0,1.0.1)',\
-	org.eclipse.fennec.protobuf.osgi;version='[1.0.0,1.0.1)',\
+	org.eclipse.fennec.protobuf;version='[0.1.0,0.1.1)',\
+	org.eclipse.fennec.protobuf.osgi;version='[0.1.0,0.1.1)',\
 	com.google.protobuf;version='[4.36.2,4.36.3)',\
 	org.eclipse.osgitech.rest;version='[1.2.3,1.2.4)',\
 	org.eclipse.osgitech.rest.servlet.whiteboard;version='[1.2.3,1.2.4)',\

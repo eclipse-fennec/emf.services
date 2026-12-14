@@ -64,7 +64,8 @@ export function bindLocalEndpoints(
   const added = new Set<LocalEndpoint>();
   // Reconciled against the registry on every event rather than read off
   // the event: when one of two endpoints goes, TSM reports an `updated`
-  // for the one that stays and nothing for the one that left.
+  // for the one that stays and nothing for the one that left
+  // (eclipse-daanse/org.eclipse.daanse.tsm#28).
   const reconcile = () => {
     const present = new Set(registry.getServices(LocalEndpointService).filter(endpoint => endpoint?.key));
     for (const endpoint of [...added]) {

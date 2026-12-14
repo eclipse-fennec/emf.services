@@ -106,6 +106,30 @@ describe('DDSR services in a TSM registry', () => {
       expect(kinds).toEqual(['+MQTT', '-MQTT']);
     });
 
+    it('the visible one of two plugins going is taken back too', () => {
+      const registry = new DefaultServiceRegistry();
+      const rest = publishFlavorPlugin(registry, plugin('REST'), { ranking: 1 });
+      publishFlavorPlugin(registry, plugin('MQTT'));
+      const { sink, kinds } = recordingClient();
+      bindFlavorPlugins(registry, sink);
+
+      // TSM reports only an `updated` for MQTT taking over, nothing for REST.
+      rest.unregister();
+
+      expect(kinds).toEqual(['+REST', '+MQTT', '-REST']);
+    });
+
+    it('a plugin that stops matching the target is taken back', () => {
+      const registry = new DefaultServiceRegistry();
+      const mqtt = publishFlavorPlugin(registry, plugin('MQTT'));
+      const { sink, kinds } = recordingClient();
+      bindFlavorPlugins(registry, sink, { target: '(flavorKind=MQTT)' });
+
+      mqtt.setProperties({ flavorKind: 'AMQP' });
+
+      expect(kinds).toEqual(['+MQTT', '-MQTT']);
+    });
+
     it('detaching stops the updates and keeps what the client has', () => {
       const registry = new DefaultServiceRegistry();
       publishFlavorPlugin(registry, plugin('REST'));

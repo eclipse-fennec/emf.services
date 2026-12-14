@@ -95,9 +95,29 @@ export function bindFlavorPlugins(
   client: FlavorSink,
   options: { target?: string } = {}
 ): () => void {
-  for (const plugin of flavorPluginsFrom(registry, options.target)) {
-    client.flavorAvailable(plugin);
-  }
+  const handed = new Set<FlavorPlugin>();
+  // Reconciled against the registry on every event rather than read off
+  // the event: when the visible one of two registrations under the same id
+  // goes, TSM reports an `updated` for the one that takes over and nothing
+  // for the one that left (eclipse-daanse/org.eclipse.daanse.tsm#28).
+  // A filter's end of match is covered the same way: the plugin is simply
+  // no longer among those the target selects.
+  const reconcile = () => {
+    const present = new Set(flavorPluginsFrom(registry, options.target));
+    for (const plugin of [...handed]) {
+      if (!present.has(plugin)) {
+        handed.delete(plugin);
+        client.flavorUnavailable(plugin);
+      }
+    }
+    for (const plugin of present) {
+      if (!handed.has(plugin)) {
+        handed.add(plugin);
+        client.flavorAvailable(plugin);
+      }
+    }
+  };
+  reconcile();
 
   const observable = registry as ServiceRegistry & Partial<ObservableServiceRegistry>;
   if (typeof observable.addListener !== 'function') {
@@ -106,18 +126,13 @@ export function bindFlavorPlugins(
     return () => {};
   }
 
+  // Unfiltered on purpose: the target is applied by the reconcile, and an
+  // event about a registration that stops matching must still reach it.
   const listener: ServiceRegistryListener = {
     onServiceEvent: (event) => {
-      if (event.serviceId !== FlavorPluginService) return;
-      const plugin = event.service as FlavorPlugin | undefined;
-      if (!plugin) return;
-      if (event.type === 'registered' || event.type === 'updated') {
-        client.flavorAvailable(plugin);
-      } else if (event.type === 'unregistered' || event.type === 'modified-endmatch') {
-        client.flavorUnavailable(plugin);
-      }
+      if (event.serviceId === FlavorPluginService) reconcile();
     },
   };
-  observable.addListener(listener, options.target ? { filter: options.target } : {});
+  observable.addListener(listener, {});
   return () => observable.removeListener?.(listener);
 }

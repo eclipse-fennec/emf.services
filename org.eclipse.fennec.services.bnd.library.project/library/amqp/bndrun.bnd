@@ -19,6 +19,7 @@ fennec.services.range: [0.1.0,0.2.0)
 	org.eclipse.fennec.services.messaging;version='${fennec.services.range}',\
 	org.gecko.messaging.api;version='[2.0.0,2.1.0)',\
 	org.gecko.messaging.core;version='[2.0.0,2.1.0)',\
+	com.grack.nanojson;version='[1.10.0,2.0.0)',\
 	org.osgi.util.pushstream;version='[1.1.0,1.1.1)',\
 	org.gecko.messaging.amqp;version='[2.0.0,2.1.0)',\
 	com.rabbitmq.client;version='[5.37.0,5.37.1)',\

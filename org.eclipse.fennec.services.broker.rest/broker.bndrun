@@ -165,6 +165,7 @@ jersey.deps:
 	org.gecko.messaging.amqp;version='[2.0.0,2.0.1)',\
 	org.gecko.messaging.api;version='[2.0.0,2.0.1)',\
 	org.gecko.messaging.core;version='[2.0.0,2.0.1)',\
+	com.grack.nanojson;version='[1.10.0,1.10.1)',\
 	org.gecko.messaging.mqtt;version='[2.0.0,2.0.1)',\
 	org.gecko.messaging.mqtt3;version='[2.0.0,2.0.1)',\
 	org.objectweb.asm;version='[9.11.1,9.11.2)',\

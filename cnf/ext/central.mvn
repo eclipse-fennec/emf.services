@@ -231,6 +231,7 @@ org.geckoprojects.paho:org.eclipse.paho.mqttv5.client:1.3.0
 # goes through. Snapshot only for now; mqtt3 drives the Paho build above.
 org.geckoprojects.messaging:org.gecko.messaging.api:2.0.0-SNAPSHOT
 org.geckoprojects.messaging:org.gecko.messaging.core:2.0.0-SNAPSHOT
+com.grack:nanojson:1.10
 org.geckoprojects.messaging:org.gecko.messaging.mqtt3:2.0.0-SNAPSHOT
 org.geckoprojects.messaging:org.gecko.messaging.mqtt:2.0.0-SNAPSHOT
 # AMQP 0-9-1 (#138): the binding, the RabbitMQ client it drives, and the Netty 4.2 that

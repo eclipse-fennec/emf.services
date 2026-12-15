@@ -84,6 +84,18 @@ describe('a list of model objects over REST (#302)', () => {
     expect((values as ServiceProvider[]).map(value => value.name)).toEqual(['first', 'second']);
   });
 
+  it('no content for a many-valued answer is an empty list (#351)', async () => {
+    const { operation, flavor, opFlavor } = providers(-1);
+    const dispatch = restDispatcher(flavor, { providers: () => [] });
+    const served = await dispatch({ method: 'GET', url: '/registry/providers', headers: {} });
+    const fetchFn = (async () => new Response(null,
+      { status: served.status, headers: { 'Content-Type': served.contentType ?? 'application/xml' } })) as typeof fetch;
+
+    const values = await new RestFlavorPlugin({ fetchFn }).invoke(operation, {}, flavor, opFlavor);
+
+    expect(values).toEqual([]);
+  });
+
   it('one value of a many-valued answer is a list of one', async () => {
     const { operation, flavor, opFlavor } = providers(-1);
     const dispatch = restDispatcher(flavor, { providers: () => [provider('only')] });

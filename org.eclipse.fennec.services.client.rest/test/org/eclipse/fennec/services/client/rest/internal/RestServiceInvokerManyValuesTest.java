@@ -92,6 +92,25 @@ class RestServiceInvokerManyValuesTest {
 				.isEqualTo(List.of(only));
 	}
 
+	private static Response noContent() {
+		Response response = mock(Response.class);
+		when(response.getStatus()).thenReturn(204);
+		when(response.hasEntity()).thenReturn(false);
+		return response;
+	}
+
+	@Test
+	void noContentForManyValuesIsAnEmptyList() {
+		// #351: over messaging and locally the caller gets an empty list,
+		// and a provider answers an empty one with 204 - so must REST.
+		assertThat(RestServiceInvoker.readResponse(noContent(), returning(-1))).isEqualTo(List.of());
+	}
+
+	@Test
+	void noContentForOneValueIsStillNull() {
+		assertThat(RestServiceInvoker.readResponse(noContent(), returning(1))).isNull();
+	}
+
 	private static ServiceProvider provider(String name) {
 		ServiceProvider provider = F.createServiceProvider();
 		provider.setName(name);

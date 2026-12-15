@@ -39,7 +39,7 @@ cleanup() {
     echo "container logs of the failed run: $WORK/*.failed.log, *.timeout.log" >&2
   fi
   for c in "${CONTAINERS[@]:-}"; do
-    podman rm -f "$c" >/dev/null 2>&1 || true
+    podman rm -f -v "$c" >/dev/null 2>&1 || true
   done
   stop_keycloak
 }
@@ -99,16 +99,19 @@ wait_for_log() { # container pattern timeout_s
 
 run_container() { # name image args...
   local name="$1" image="$2"; shift 2
-  podman run -d --replace --name "$name" --network=host "$@" "$image" >/dev/null
+  # Removed with its anonymous volumes, not --replace'd: that keeps them
+  # behind, a dozen per run (#358).
+  podman rm -f -v "$name" >/dev/null 2>&1 || true
+  podman run -d --name "$name" --network=host "$@" "$image" >/dev/null
   CONTAINERS+=("$name")
 }
 
 # ---------------------------------------------------------------- build
 log "gradle export + image build"
 rm -rf "$WORK"; mkdir -p "$WORK"
-# clean slate: leftovers from earlier runs would otherwise be --replace'd
+# clean slate: leftovers from earlier runs would otherwise be replaced
 # mid-scenario (e.g. a broker torn down while a provider activates)
-podman rm -f ddsr-broker ddsr-payment-java ddsr-probe ddsr-provider-ts ddsr-client-java \
+podman rm -f -v ddsr-broker ddsr-payment-java ddsr-probe ddsr-provider-ts ddsr-client-java \
   ddsr-payment-f1 ddsr-payment-f2 ddsr-probe-f ddsr-payment-g1 ddsr-payment-g2 ddsr-probe-g \
   ddsr-rsa-export ddsr-rsa-import ddsr-rsa-export-amqp ddsr-rsa-import-amqp ddsr-rabbitmq \
   ddsr-rsa-export-json ddsr-rsa-import-json \
@@ -189,7 +192,8 @@ run_container ddsr-payment-java ddsr/payment-java $(client_args payment-java)
 wait_for_log ddsr-payment-java "published payments-java" 150
 
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe --network=host $(client_args harness-probe-ts) \
+podman rm -f -v ddsr-probe >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe --network=host $(client_args harness-probe-ts) \
   -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java ddsr/ts harness-probe.ts >/dev/null
 CONTAINERS+=(ddsr-probe)
 
@@ -224,7 +228,8 @@ grep -E '  [✓✗]' "$WORK/probe-a.log" || true
 # ============================================================ Scenario B
 log "Scenario B: TS provider (container) -> Java consumer (container)"
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-provider-ts --network=host $(client_args ts-provider) \
+podman rm -f -v ddsr-provider-ts >/dev/null 2>&1 || true
+podman run -d --name ddsr-provider-ts --network=host $(client_args ts-provider) \
   -e BROKER_URL="$BROKER_URL" -e SERVICE_URL="http://localhost:9090/payments" ddsr/ts >/dev/null
 CONTAINERS+=(ddsr-provider-ts)
 wait_for_log ddsr-provider-ts "published as reference" 120
@@ -271,7 +276,8 @@ echo "Scenario B OK: withdraw confirmed before endpoint stop; broker no longer l
 
 # ============================================================ Scenario C
 log "Scenario C: MQTT wire proof (mosquitto container, TS transport over TCP)"
-podman run -d --replace --name ddsr-mosquitto --network=host \
+podman rm -f -v ddsr-mosquitto >/dev/null 2>&1 || true
+podman run -d --name ddsr-mosquitto --network=host \
   -v "$ROOT/itest/containers/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro,Z" \
   docker.io/library/eclipse-mosquitto:2 >/dev/null
 CONTAINERS+=(ddsr-mosquitto)
@@ -306,12 +312,13 @@ log "Scenario D: Java MQTT wire proof (broker sink + client source over mosquitt
 # parsed before the jakarta.json provider bundle starts ("Invalid
 # JSON"), and JAVA_TOOL_OPTIONS strips the double quotes inline JSON
 # would need.
-podman rm -f ddsr-client-java ddsr-broker >/dev/null 2>&1 || true
+podman rm -f -v ddsr-client-java ddsr-broker >/dev/null 2>&1 || true
 # RabbitMQ before the broker: the broker publishes its events on every
 # messaging broker it is configured for (#138), and the AMQP scenarios
 # further down hear them there. Started here so that the broker finds
 # it on its first attempt.
-podman run -d --replace --name ddsr-rabbitmq --network=host \
+podman rm -f -v ddsr-rabbitmq >/dev/null 2>&1 || true
+podman run -d --name ddsr-rabbitmq --network=host \
   docker.io/library/rabbitmq:4.1-alpine >/dev/null
 CONTAINERS+=(ddsr-rabbitmq)
 wait_for_log ddsr-rabbitmq "Server startup complete" 120
@@ -377,9 +384,10 @@ log "Scenario E: MQTT service flavor (A2 Etappe 2) — TS provider serves Paymen
 # scenario's "same interface, different transports") and listens on the
 # mosquitto container; the probe reads the broker address from the
 # ANNOUNCED MessagingFlavor and calls getBalance over topics.
-podman rm -f ddsr-payment-mqtt >/dev/null 2>&1 || true
+podman rm -f -v ddsr-payment-mqtt >/dev/null 2>&1 || true
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-provider-ts-mqtt --network=host $(client_args ts-provider) \
+podman rm -f -v ddsr-provider-ts-mqtt >/dev/null 2>&1 || true
+podman run -d --name ddsr-provider-ts-mqtt --network=host $(client_args ts-provider) \
   -e BROKER_URL="$BROKER_URL" -e SERVICE_URL="http://localhost:9090/payments" \
   -e MQTT_URL="mqtt://localhost:1883" ddsr/ts >/dev/null
 CONTAINERS+=(ddsr-provider-ts-mqtt)
@@ -387,7 +395,8 @@ wait_for_log ddsr-provider-ts-mqtt "published as reference" 120
 wait_for_log ddsr-provider-ts-mqtt "serving Payment over MQTT" 30
 
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-mqtt --network=host $(client_args harness-probe-ts) \
+podman rm -f -v ddsr-probe-mqtt >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-mqtt --network=host $(client_args harness-probe-ts) \
   -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=typescript -e EXPECT_MQTT=1 \
   ddsr/ts harness-probe.ts >/dev/null
 CONTAINERS+=(ddsr-probe-mqtt)
@@ -412,7 +421,8 @@ grep -E '  [✓✗] mqtt' "$WORK/probe-e.log" || true
 ticker_from_typescript() {
   local name="$1" protocol="$2" scenario="$3" rc
   # shellcheck disable=SC2046
-  podman run -d --replace --name "$name" --network=host $(client_args harness-probe-ts) \
+  podman rm -f -v "$name" >/dev/null 2>&1 || true
+  podman run -d --name "$name" --network=host $(client_args harness-probe-ts) \
     -e BROKER_URL="$BROKER_URL" -e TICKER_PROTOCOL="$protocol" \
     ddsr/ts ticker-probe.ts >/dev/null
   CONTAINERS+=("$name")
@@ -836,7 +846,8 @@ wait_for_log ddsr-probe-mqtt-config "serving BindingProbe generically on" 150
 wait_for_log ddsr-probe-mqtt-config "published BindingProbe" 60
 
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-j --network=host $(client_args harness-probe-ts) \
+podman rm -f -v ddsr-probe-j >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-j --network=host $(client_args harness-probe-ts) \
   -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java -e EXPECT_MQTT_PROBE=1 \
   ddsr/ts harness-probe.ts >/dev/null
 CONTAINERS+=(ddsr-probe-j)
@@ -877,7 +888,8 @@ if secured; then
   for who in served:guarded-probe-ts forbidden:harness-probe-ts; do
     expect=${who%%:*}; caller=${who#*:}
     # shellcheck disable=SC2046
-    podman run -d --replace --name "ddsr-probe-p-$expect" --network=host $(client_args "$caller") \
+    podman rm -f -v "ddsr-probe-p-$expect" >/dev/null 2>&1 || true
+    podman run -d --name "ddsr-probe-p-$expect" --network=host $(client_args "$caller") \
       -e BROKER_URL="$BROKER_URL" -e EXPECT="$expect" \
       ddsr/ts guarded-probe.ts >/dev/null
     CONTAINERS+=("ddsr-probe-p-$expect")
@@ -972,7 +984,8 @@ wait_for_log ddsr-probe-amqp-config "serving BindingProbe generically on" 150
 wait_for_log ddsr-probe-amqp-config "published BindingProbe" 60
 
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-u --network=host $(client_args harness-probe-ts) \
+podman rm -f -v ddsr-probe-u >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-u --network=host $(client_args harness-probe-ts) \
   -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java -e EXPECT_AMQP_PROBE=1 \
   ddsr/ts harness-probe.ts >/dev/null
 CONTAINERS+=(ddsr-probe-u)
@@ -1031,7 +1044,8 @@ pattern write ddsr/rpc/+/+
 pattern write ddsr/rpc/+/+/session/#
 pattern read ddsr/rpc/+/+/reply/%u/#
 ACL
-podman run -d --replace --name ddsr-mosquitto-tls --network=host -v "$MQ:/mosquitto/config/tls:ro,Z" \
+podman rm -f -v ddsr-mosquitto-tls >/dev/null 2>&1 || true
+podman run -d --name ddsr-mosquitto-tls --network=host -v "$MQ:/mosquitto/config/tls:ro,Z" \
   docker.io/library/eclipse-mosquitto:2 mosquitto -c /mosquitto/config/tls/mosquitto.conf >/dev/null
 CONTAINERS+=(ddsr-mosquitto-tls)
 wait_for_log ddsr-mosquitto-tls "mosquitto version 2" 60
@@ -1066,7 +1080,8 @@ wait_for_log ddsr-probe-mqtt-tls "serving BindingProbe generically on" 150
 wait_for_log ddsr-probe-mqtt-tls "published BindingProbe" 60
 
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-q --network=host $(client_args harness-probe-ts) \
+podman rm -f -v ddsr-probe-q >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-q --network=host $(client_args harness-probe-ts) \
   -v "$TLS_DIR:/tls:ro,Z" \
   -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java -e EXPECT_MQTT_PROBE=1 \
   -e DDSR_CONSUMER_ID=harness-probe-ts \
@@ -1100,7 +1115,8 @@ log "Scenario F: same identity restarts on a new port -> MODIFIED in place, cons
 run_container ddsr-payment-f1 ddsr/payment-java $(client_args payment-java)
 wait_for_log ddsr-payment-f1 "published payments-java" 150
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-f --network=host $(client_args harness-lifecycle-f) \
+podman rm -f -v ddsr-probe-f >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-f --network=host $(client_args harness-lifecycle-f) \
   -e BROKER_URL="$BROKER_URL" -e SCENARIO=F -e NEW_PORT=9092 ddsr/ts harness-probe-lifecycle.ts >/dev/null
 CONTAINERS+=(ddsr-probe-f)
 wait_for_log ddsr-probe-f "PROBE_READY" 150
@@ -1125,7 +1141,8 @@ log "Scenario G: DEPRECATE_AND_DRAIN with two provider versions"
 run_container ddsr-payment-g1 ddsr/payment-java $(client_args payment-java)
 wait_for_log ddsr-payment-g1 "published payments-java" 150
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-g --network=host $(client_args harness-lifecycle-g) \
+podman rm -f -v ddsr-probe-g >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-g --network=host $(client_args harness-lifecycle-g) \
   -e BROKER_URL="$BROKER_URL" -e SCENARIO=G ddsr/ts harness-probe-lifecycle.ts >/dev/null
 CONTAINERS+=(ddsr-probe-g)
 wait_for_log ddsr-probe-g "PROBE_READY" 150
@@ -1152,7 +1169,8 @@ ARMED_BEFORE=$(podman logs ddsr-broker 2>&1 | grep -c "provider liveness armed" 
 run_container ddsr-payment-h ddsr/payment-java $(client_args payment-java) -e DDSR_PROVIDER_HEARTBEAT_SECONDS=2
 wait_for_log ddsr-payment-h "published payments-java" 150
 # shellcheck disable=SC2046
-podman run -d --replace --name ddsr-probe-h --network=host $(client_args harness-lifecycle-h) \
+podman rm -f -v ddsr-probe-h >/dev/null 2>&1 || true
+podman run -d --name ddsr-probe-h --network=host $(client_args harness-lifecycle-h) \
   -e BROKER_URL="$BROKER_URL" -e SCENARIO=H ddsr/ts harness-probe-lifecycle.ts >/dev/null
 CONTAINERS+=(ddsr-probe-h)
 wait_for_log ddsr-probe-h "PROBE_READY" 150

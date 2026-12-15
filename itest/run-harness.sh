@@ -75,7 +75,7 @@ cleanup() {
   done
   wait 2>/dev/null || true
   stop_keycloak
-  podman rm -f "$ATLAS_CONTAINER" "$OPA_CONTAINER" "$APISIX_CONTAINER" >/dev/null 2>&1 || true
+  podman rm -f -v "$ATLAS_CONTAINER" "$OPA_CONTAINER" "$APISIX_CONTAINER" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -924,9 +924,11 @@ if secured && command -v podman >/dev/null 2>&1; then
   wait_for_line "$WORK/payment-y.log" "published payments-java" 90
   wait_for_line "$WORK/card-y.log" "published as reference" 60
 
-  podman run -d --replace --name "$OPA_CONTAINER" --network host -v "$ROOT/itest/opa:/policy:ro,Z" \
+  podman rm -f -v "$OPA_CONTAINER" >/dev/null 2>&1 || true
+  podman run -d --name "$OPA_CONTAINER" --network host -v "$ROOT/itest/opa:/policy:ro,Z" \
     "$OPA_IMAGE" run --server --addr 127.0.0.1:18181 /policy/tags.rego >/dev/null
-  podman run -d --replace --name "$APISIX_CONTAINER" --network host \
+  podman rm -f -v "$APISIX_CONTAINER" >/dev/null 2>&1 || true
+  podman run -d --name "$APISIX_CONTAINER" --network host \
     -v "$ROOT/itest/opa/apisix-config.yaml:/usr/local/apisix/conf/config.yaml:ro,Z" \
     -v "$ROOT/itest/opa/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro,Z" "$APISIX_IMAGE" >/dev/null
   GATEWAY="http://127.0.0.1:18092/ddsr/rest"
@@ -951,7 +953,7 @@ if secured && command -v podman >/dev/null 2>&1; then
 
   kill "$Y_CARD_PID" "$Y_PAYPAL_PID" 2>/dev/null || true
   wait "$Y_CARD_PID" "$Y_PAYPAL_PID" 2>/dev/null || true
-  podman rm -f "$OPA_CONTAINER" "$APISIX_CONTAINER" >/dev/null 2>&1 || true
+  podman rm -f -v "$OPA_CONTAINER" "$APISIX_CONTAINER" >/dev/null 2>&1 || true
   SCENARIO_Y="Y + "
   echo "Scenario Y OK"
 else
@@ -976,7 +978,8 @@ if command -v podman >/dev/null 2>&1; then
   ATLAS_SEED="$WORK/atlas-seed"
   mkdir -p "$ATLAS_SEED/scopes/fennec"
   cp "$ROOT/org.eclipse.fennec.services.examples.model/model/example.ecore" "$ATLAS_SEED/scopes/fennec/"
-  podman run -d --replace --name "$ATLAS_CONTAINER" -p "$ATLAS_PORT:8080" \
+  podman rm -f -v "$ATLAS_CONTAINER" >/dev/null 2>&1 || true
+  podman run -d --name "$ATLAS_CONTAINER" -p "$ATLAS_PORT:8080" \
     -e MODEL_ATLAS_SCOPE=fennec -e INITIAL_MODELS_FOLDER=/initial-models \
     -v "$ATLAS_SEED:/initial-models:ro,Z" "$ATLAS_IMAGE" >/dev/null
   ATLAS_URL="http://localhost:$ATLAS_PORT/atlas/rest"
@@ -1052,7 +1055,7 @@ ECORE
 
   kill "$ATLAS_PROVIDER_PID" "$ATLAS_BROKER_PID" 2>/dev/null || true
   wait "$ATLAS_PROVIDER_PID" "$ATLAS_BROKER_PID" 2>/dev/null || true
-  podman rm -f "$ATLAS_CONTAINER" >/dev/null 2>&1 || true
+  podman rm -f -v "$ATLAS_CONTAINER" >/dev/null 2>&1 || true
   echo "Scenario L OK: the broker's payload models come from the atlas, released and pinned"
   SCENARIO_L="L + "
 else

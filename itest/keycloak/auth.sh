@@ -36,18 +36,20 @@ esac
 
 secured() { [ "$HARNESS_AUTH" = bearer ]; }
 
-# Keycloak on the host network, realm imported at start. --replace drops a
-# container a previous run left behind.
+# Keycloak on the host network, realm imported at start. A container a
+# previous run left behind is removed first, with its anonymous volumes
+# (#358: --replace and a bare rm -f keep them).
 start_keycloak() {
   secured || return 0
   # Not `ss | grep -q`: under the callers' pipefail a port that IS taken
   # could read as free (grep -q leaves at its first match and ss fails
   # writing the rest).
   if grep -q ":${KEYCLOAK_PORT} " <<<"$(ss -ltn 2>/dev/null || true)"; then
-    podman rm -f ddsr-keycloak >/dev/null 2>&1 || true
+    podman rm -f -v ddsr-keycloak >/dev/null 2>&1 || true
     sleep 1
   fi
-  podman run -d --replace --name ddsr-keycloak --network=host \
+  podman rm -f -v ddsr-keycloak >/dev/null 2>&1 || true
+  podman run -d --name ddsr-keycloak --network=host \
     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
     -v "$ROOT/itest/keycloak:/opt/keycloak/data/import:ro,Z" \
     "$KEYCLOAK_IMAGE" start-dev --http-port="$KEYCLOAK_PORT" --import-realm >/dev/null
@@ -66,7 +68,7 @@ start_keycloak() {
 
 stop_keycloak() {
   secured || return 0
-  podman rm -f ddsr-keycloak >/dev/null 2>&1 || true
+  podman rm -f -v ddsr-keycloak >/dev/null 2>&1 || true
 }
 
 # What the broker needs to verify tokens of that realm. Empty when open,

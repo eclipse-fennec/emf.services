@@ -52,6 +52,24 @@ publish went through), 214 a modify tried to change the contract, 230
 session invalid, 300 interface deprecated (warning), 500 persistence
 failed.
 
+Not every error is a `Diagnostic`. When the request never reaches the
+operation, the generic REST dispatcher answers with a reason as
+`text/plain; charset=UTF-8`, whatever the operation `produces`. That
+covers:
+
+- no route: `404`;
+- a body it cannot read as the contract declares: `400`, or `413` when
+  the body is too large;
+- a missing required argument: `400`;
+- no implementation: `503`;
+- a refused caller: `401` or `403`;
+- an exception the service threw: `500`, or the status bound to a
+  declared error.
+
+A client reads such an answer as the reason in words and does not try
+to parse it as a document (#353). The TypeScript dispatcher answers the
+same way.
+
 ## Payload encoding
 
 A body is XMI unless the contract says otherwise. Since #100 the

@@ -203,6 +203,9 @@ class RestDispatcherBodyTest {
 		Response response = post(true, "this is not XMI at all");
 
 		assertThat(response.getStatus()).isEqualTo(400);
+		assertThat(response.getMediaType().toString())
+				.as("a reason in words, whatever the operation produces (#353)")
+				.isEqualTo("text/plain;charset=UTF-8");
 		assertThat(probe.received).as("nothing may reach the service").isNull();
 	}
 
@@ -215,6 +218,7 @@ class RestDispatcherBodyTest {
 
 		assertThat(response.getStatus()).isEqualTo(400);
 		assertThat(String.valueOf(response.getEntity())).contains("payload is required");
+		assertThat(response.getMediaType().getSubtype()).isEqualTo("plain");
 		assertThat(probe.received).as("nothing may reach the service").isNull();
 	}
 
@@ -290,8 +294,10 @@ class RestDispatcherBodyTest {
 		RestDispatcher dispatcher = new RestDispatcher(contract(false),
 				() -> new OneService(probe), "Store", new ResourceSetObjects());
 
-		assertThat(dispatcher.dispatch("POST", "/elsewhere", name -> List.of(), name -> null, null).getStatus())
-				.isEqualTo(404);
+		Response response = dispatcher.dispatch("POST", "/elsewhere", name -> List.of(), name -> null, null);
+
+		assertThat(response.getStatus()).isEqualTo(404);
+		assertThat(response.getMediaType().getSubtype()).isEqualTo("plain");
 	}
 
 	@Test
@@ -304,6 +310,7 @@ class RestDispatcherBodyTest {
 
 		assertThat(response.getStatus()).isEqualTo(503);
 		assertThat(String.valueOf(response.getEntity())).contains("Store");
+		assertThat(response.getMediaType().getSubtype()).isEqualTo("plain");
 	}
 
 	/** Service objects whose service comes and goes as the test says. */

@@ -162,6 +162,16 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 	 */
 	static Diagnostic readDiagnostic(Response r) {
 		try {
+			if (r.hasEntity() && saysInWords(r)) {
+				// The answer is a reason, not a document (#353): the
+				// broker's own refusals — no route, unreadable body, a
+				// missing argument — come as text, and the text is what
+				// the caller needs to see.
+				String reason = r.readEntity(String.class);
+				return synth(r.getStatus(), reason == null || reason.isBlank()
+						? "HTTP " + r.getStatus() + " with empty body"
+						: reason.strip());
+			}
 			if (r.hasEntity()) {
 				// Buffered so the body can be read a second time when the
 				// first read fails. Without it the failure says only that
@@ -208,6 +218,13 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 		} catch (Exception unreadable) {
 			return "<unreadable: " + unreadable.getMessage() + ">";
 		}
+	}
+
+	/** Plain text: a reason rather than a Diagnostic document. */
+	private static boolean saysInWords(Response r) {
+		MediaType type = r.getMediaType();
+		return type != null && "text".equalsIgnoreCase(type.getType())
+				&& "plain".equalsIgnoreCase(type.getSubtype());
 	}
 
 	private static Diagnostic ok() {

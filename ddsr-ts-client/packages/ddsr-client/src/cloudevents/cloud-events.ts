@@ -87,6 +87,13 @@ export const CE_EXTENSION_CORRELATION_ID = 'correlationid';
 /** Extension carrying the topic an answer is expected on. */
 export const CE_EXTENSION_REPLY_TO = 'replyto';
 
+/**
+ * Extension carrying the caller's bearer token on a call over messaging
+ * (#345): the compact JWT, without a `Bearer` prefix. Written only where
+ * the flavor names a bearer scheme, never copied into an answer.
+ */
+export const CE_EXTENSION_BEARER_TOKEN = 'bearertoken';
+
 const LIFECYCLE_TYPES: Record<string, ServiceEventType> = {
   [`${TYPE_PREFIX}unspecified`]: ServiceEventType.UNSPECIFIED,
   [`${TYPE_PREFIX}registered`]: ServiceEventType.REGISTERED,

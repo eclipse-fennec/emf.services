@@ -24,11 +24,15 @@ import java.util.logging.Logger;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.MessagingFlavor;
-import org.eclipse.fennec.services.common.Contracts;
+import org.eclipse.fennec.services.SecuritySchemeKind;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
+import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.Contracts;
+import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
@@ -132,6 +136,25 @@ public class GenericMessagingDistribution {
 				description = "Only used to name the contract in the publish body: the announcement "
 						+ "references <broker>/catalog/<name> instead of carrying a second copy of it.")
 		String broker_url() default "";
+
+		@AttributeDefinition(name = "Token issuer", required = false,
+				description = "Checks callers per call (#345): the issuer this node's verifier trusts, "
+						+ "announced in the flavor's bearer scheme when the document names none. Callers "
+						+ "then carry a token in the envelope of every call, and each operation is held to "
+						+ "its requirement. Empty: the document says who checks.")
+		String issuer() default "";
+
+		@AttributeDefinition(name = "Token audiences", required = false,
+				description = "The audiences a token for this contract carries; a caller asks for a token "
+						+ "of the first.")
+		String[] audiences() default {};
+
+		@AttributeDefinition(name = "JWKS URI", required = false, description = "Where the keys are.")
+		String jwks_uri() default "";
+
+		@AttributeDefinition(name = "Scope claim", required = false,
+				description = "Where the verifier reads roles from, e.g. realm_access.roles.")
+		String scope_claim() default "";
 	}
 
 	@Reference(target = "(emf.name=services)")
@@ -170,6 +193,7 @@ public class GenericMessagingDistribution {
 		this.publishedFrom = resourceSets.getService();
 		ServiceImplementation implementation = load(context, config, publishedFrom);
 		MessagingFlavor flavor = listenOn(messagingFlavorOf(implementation), config.messaging_broker());
+		announceBearer(flavor, config.issuer(), config.audiences(), config.jwks_uri(), config.scope_claim());
 		String contract = implementation.getServiceInterfaces().get(0).getName();
 		// A stream a service returns travels over a messaging broker as
 		// many answers to one call. One it is handed does not travel yet,
@@ -355,6 +379,32 @@ public class GenericMessagingDistribution {
 			flavor.getBrokers().add(configured);
 		}
 		return flavor;
+	}
+
+	/**
+	 * The bearer scheme a deployment checks callers with (#345), written
+	 * into the flavor when the document names none — the issuer a node
+	 * trusts is a deployment fact a document written once cannot carry,
+	 * and without the scheme a caller cannot tell which token to bring. A
+	 * scheme the document does name is left as its author wrote it.
+	 */
+	static void announceBearer(MessagingFlavor flavor, String issuer, String[] audiences, String jwksUri,
+			String scopeClaim) {
+		if (issuer == null || issuer.isBlank() || SecurityRequirements.bearerScheme(flavor) != null) {
+			return;
+		}
+		BearerTokenScheme bearer = ServicesFactory.eINSTANCE.createBearerTokenScheme();
+		bearer.setName("bearer");
+		bearer.setKind(SecuritySchemeKind.BEARER_TOKEN);
+		bearer.setIssuer(issuer.strip());
+		for (String audience : audiences == null ? new String[0] : audiences) {
+			if (audience != null && !audience.isBlank()) {
+				bearer.getAudiences().add(audience.strip());
+			}
+		}
+		bearer.setJwksUri(jwksUri == null || jwksUri.isBlank() ? null : jwksUri.strip());
+		bearer.setScopeClaim(scopeClaim == null || scopeClaim.isBlank() ? null : scopeClaim.strip());
+		flavor.getSecuritySchemes().add(bearer);
 	}
 
 	static MessagingFlavor messagingFlavorOf(ServiceImplementation implementation) {

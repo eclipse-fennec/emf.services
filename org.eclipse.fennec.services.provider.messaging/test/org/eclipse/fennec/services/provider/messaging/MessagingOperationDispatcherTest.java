@@ -34,6 +34,7 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
+import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
@@ -42,6 +43,8 @@ import org.eclipse.fennec.services.IntProperty;
 import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.MessagingOperationFlavor;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.Principal;
+import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocation;
@@ -51,7 +54,9 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.common.ClientOrigin;
+import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
@@ -812,4 +817,139 @@ class MessagingOperationDispatcherTest {
 
 		assertThat(sent).isEmpty();
 	}
+
+	// --- #345: who calls, checked per call when the flavor names a bearer scheme ---
+
+	/** The payments flavor with a bearer scheme, and 'charge' asking for the role payment-writer. */
+	private MessagingFlavor guardedPayments() {
+		MessagingFlavor flavor = payments();
+		BearerTokenScheme bearer = F.createBearerTokenScheme();
+		bearer.setName("bearer");
+		bearer.setIssuer("http://idp/realms/fennec");
+		flavor.getSecuritySchemes().add(bearer);
+		SecurityRequirement writer = F.createSecurityRequirement();
+		writer.setAuthenticated(true);
+		writer.getScopes().add("payment-writer");
+		flavor.getOperationFlavors().get(0).getOperation().setSecurity(writer);
+		return flavor;
+	}
+
+	/** Takes "<subject>:<scope>,<scope>" as a token; "bad" does not verify. */
+	private static final TokenVerifier VERIFIER = token -> {
+		if ("bad".equals(token)) {
+			throw new IllegalArgumentException("signature does not verify");
+		}
+		String[] parts = token.split(":", 2);
+		Principal principal = F.createPrincipal();
+		principal.setSubject(parts[0]);
+		if (parts.length > 1) {
+			principal.getScopes().addAll(List.of(parts[1].split(",")));
+		}
+		return principal;
+	};
+
+	/** The principal the service saw on its last call. */
+	public static final class WatchedPayments {
+
+		static volatile Principal seen;
+
+		public double charge(double amount) {
+			seen = CallPrincipal.current();
+			return 1000 - amount;
+		}
+	}
+
+	private MessagingOperationDispatcher guarded(MessagingFlavor flavor, TokenVerifier verifier) {
+		return new MessagingOperationDispatcher(flavor, WatchedPayments::new, "/provider/Payment", resourceSets,
+				CallTracer.NONE, 0, () -> verifier);
+	}
+
+	private CloudEventCodec.Message callWith(MessagingFlavor flavor, String token) throws Exception {
+		CloudEventCodec.Message call = call(flavor, "ddsr/rpc/payments/charge/reply/1", 10);
+		if (token != null) {
+			call.attributes().getExtensions().put(CloudEvents.EXTENSION_BEARER_TOKEN, token);
+		}
+		return call;
+	}
+
+	@Test
+	void a_call_without_a_token_is_refused_with_401() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+		WatchedPayments.seen = null;
+
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), sent::add);
+
+		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
+		assertThat(refused.getCode()).isEqualTo(401);
+		assertThat(WatchedPayments.seen).as("the service is never asked").isNull();
+	}
+
+	@Test
+	void a_caller_without_the_role_is_refused_with_403_naming_it() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-reader"),
+				sent::add);
+
+		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
+		assertThat(refused.getCode()).isEqualTo(403);
+		assertThat(refused.getMessage()).isEqualTo("charge needs payment-writer");
+	}
+
+	@Test
+	void a_caller_with_the_role_is_served_as_itself() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"),
+				sent::add);
+
+		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo(990.0);
+		assertThat(WatchedPayments.seen.getSubject()).isEqualTo("shop");
+		assertThat(CallPrincipal.current()).as("unbound after the call").isNull();
+	}
+
+	@Test
+	void a_token_that_does_not_verify_is_401_and_says_nothing_of_why() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "bad"), sent::add);
+
+		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
+		assertThat(refused.getCode()).isEqualTo(401);
+		assertThat(refused.getMessage()).doesNotContain("signature");
+	}
+
+	@Test
+	void without_a_verifier_a_token_is_refused_rather_than_trusted() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+
+		guarded(flavor, null).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"),
+				sent::add);
+
+		assertThat(answerIn(sent.get(0)).getDiagnostic().getCode()).isEqualTo(401);
+	}
+
+	@Test
+	void without_a_bearer_scheme_the_connection_is_trusted_as_before() throws Exception {
+		MessagingFlavor flavor = payments();
+
+		guarded(flavor, null).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), sent::add);
+
+		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo(990.0);
+	}
+
+	@Test
+	void a_refused_session_ends_with_the_refusal_as_its_last_message() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+		List<CloudEventCodec.Message> taken = new CopyOnWriteArrayList<>();
+
+		Throwable end = endOf(new MessagingOperationDispatcher(flavor, StreamingPayments::new, "/provider/Payment",
+				resourceSets, CallTracer.NONE, 0, () -> VERIFIER)
+				.onSession("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-reader")), taken);
+
+		assertThat(end).isInstanceOf(MessagingLink.SessionEnd.class);
+		MessagingLink.SessionEnd last = (MessagingLink.SessionEnd) end;
+		assertThat(answerIn(last.last()).getDiagnostic().getCode()).isEqualTo(403);
+	}
 }
+

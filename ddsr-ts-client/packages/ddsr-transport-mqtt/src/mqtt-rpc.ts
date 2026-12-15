@@ -57,7 +57,7 @@ import { SESSION, SESSION_LEASE } from './messaging-session.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
 import type { ServiceOperation } from '@ddsr/model';
 import {
-  CE_EXTENSION_CORRELATION_ID, CE_EXTENSION_REPLY_TO,
+  CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, CE_EXTENSION_REPLY_TO,
   CE_TYPE_BROADCAST, CE_TYPE_BROADCAST_END, CE_TYPE_INVOKE, CE_TYPE_INVOKE_REPLY,
   dataAsText, decodeInvocation, decodeResult, encodeFailure, encodeInvocation, encodeResult,
   newEnvelope, readStructured, writeStructured,
@@ -113,6 +113,8 @@ export interface MqttRpcRequest {
   source: string;
   /** Set when the call opens a session: a stream it is answered with. */
   session?: { id: string; lease?: number };
+  /** The caller's bearer token, where it sent one (#345). */
+  token?: string;
 }
 
 /** A decoded answer: which call it answers, and what it says. */
@@ -339,6 +341,7 @@ export function decodeRequest(payload: Uint8Array): MqttRpcRequest {
     operation: invocation.operation,
     args: invocation.args,
     source: message.attributes.source,
+    ...(extensions[CE_EXTENSION_BEARER_TOKEN] ? { token: extensions[CE_EXTENSION_BEARER_TOKEN] } : {}),
   };
 }
 

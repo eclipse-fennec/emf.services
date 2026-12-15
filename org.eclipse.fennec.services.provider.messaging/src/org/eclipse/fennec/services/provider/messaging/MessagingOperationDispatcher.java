@@ -31,6 +31,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
@@ -39,8 +40,12 @@ import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
+import org.eclipse.fennec.services.common.CallGuard;
+import org.eclipse.fennec.services.common.CallGuard.Refusal;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
@@ -105,6 +110,9 @@ public final class MessagingOperationDispatcher {
 
 	private final long maxBodyBytes;
 
+	/** Who verifies the token a call carries (#345); asked per call, because it may come and go. */
+	private final Supplier<TokenVerifier> verifier;
+
 	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
 			ComponentServiceObjects<ResourceSet> resourceSets) {
 		this(flavor, service, source, resourceSets, CallTracer.NONE);
@@ -126,6 +134,18 @@ public final class MessagingOperationDispatcher {
 	 */
 	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, long maxBodyBytes) {
+		this(flavor, service, source, resourceSets, tracer, maxBodyBytes, () -> null);
+	}
+
+	/**
+	 * @param verifier who verifies the bearer token a call carries (#345),
+	 *        asked on every call of a flavor that names a bearer scheme; one
+	 *        that supplies none has every call that demands a caller refused
+	 */
+	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
+			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, long maxBodyBytes,
+			Supplier<TokenVerifier> verifier) {
+		this.verifier = verifier == null ? () -> null : verifier;
 		this.maxBodyBytes = maxBodyBytes;
 		this.tracer = tracer == null ? CallTracer.NONE : tracer;
 		this.route = MessagingRoute.of(flavor);
@@ -192,9 +212,14 @@ public final class MessagingOperationDispatcher {
 					// off a header.
 					.attribute(ClientOrigin.ATTRIBUTE,
 							request.getSource() == null ? ClientOrigin.ANONYMOUS : request.getSource());
+			Guarded guarded = guard(placed, request);
+			if (guarded.refused() != null) {
+				answer(request, channel, placed, refusal(guarded.refused()), reply);
+				return;
+			}
 			ServiceInvocationResult result;
 			try {
-				Object value = invoke(placed, invocation);
+				Object value = CallGuard.as(guarded.caller(), () -> invoke(placed, invocation));
 				if (ServedStreams.publisherOf(value) != null) {
 					// A stream travels in a session (onSession), opened for an
 					// operation whose contract says STREAM; one answer cannot
@@ -267,6 +292,75 @@ public final class MessagingOperationDispatcher {
 		}
 		String message = failure.getMessage() == null ? declared.get().getName() : failure.getMessage();
 		return Invocations.failure(message, DeclaredErrors.codeOf(declared.get()).orElse(0));
+	}
+
+	/** Who the call is made as, or why it is not made. */
+	private record Guarded(Principal caller, Refusal refused) {
+	}
+
+	/**
+	 * Who a call is (#345), and whether it may be made.
+	 *
+	 * <p>Only a flavor that names a bearer scheme is checked here. Without
+	 * one, identity is the messaging broker's business, on the connection
+	 * (SECURITY.md §2, {@code ConnectionScheme}), and serving refuses a
+	 * guarded contract under a flavor that names no scheme at all. With
+	 * one, the token travels in the envelope; a token that does not verify
+	 * is a 401 whatever the operation asks, as over REST, and the decision
+	 * on the principal is {@link CallGuard}'s, the same every path makes.
+	 */
+	private Guarded guard(MessagingRoute.Operation placed, CloudEvent request) {
+		ServiceOperation operation = placed.operation();
+		if (operation == null || SecurityRequirements.bearerScheme(route.flavor()) == null) {
+			// No operation: the call fails on its own, there is nothing to guard.
+			return new Guarded(null, null);
+		}
+		String token = request.getExtensions().get(CloudEvents.EXTENSION_BEARER_TOKEN);
+		Principal caller = null;
+		if (token != null && !token.isBlank()) {
+			TokenVerifier verifying = verifier.get();
+			if (verifying == null) {
+				LOG.warning("[DDSR-MSG] 401 " + spanNameOf(placed) + ": a token arrived and this node has no"
+						+ " verifier for it");
+				return new Guarded(null, new Refusal(CallGuard.UNAUTHENTICATED, operation.getName(), List.of()));
+			}
+			try {
+				caller = verifying.verify(token.strip());
+			} catch (IllegalArgumentException rejected) {
+				// The reason is for the log, never for the caller.
+				LOG.info("[DDSR-MSG] 401 " + spanNameOf(placed) + ": " + rejected.getMessage());
+				return new Guarded(null, new Refusal(CallGuard.UNAUTHENTICATED, operation.getName(), List.of()));
+			}
+		}
+		Optional<Refusal> refused = CallGuard.check(operation, caller);
+		if (refused.isPresent()) {
+			LOG.info("[DDSR-MSG] " + refused.get().status() + " " + spanNameOf(placed) + ": "
+					+ (caller == null ? "no token" : caller.getSubject() + " lacks " + refused.get().missing()));
+			return new Guarded(null, refused.get());
+		}
+		return new Guarded(caller, null);
+	}
+
+	/**
+	 * A refusal as an answer: a Diagnostic under the status REST would
+	 * answer with, saying what may be said — which scopes are missing, never
+	 * why a token was rejected.
+	 */
+	private static ServiceInvocationResult refusal(Refusal refused) {
+		return Invocations.failure(refused.reason(), refused.status());
+	}
+
+	/** A refused call opening a session: ends the stream with the refusal as its last message. */
+	private static final class Refused extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		private final transient Refusal refusal;
+
+		Refused(Refusal refusal) {
+			super(refusal.reason(), null, false, false);
+			this.refusal = refusal;
+		}
 	}
 
 	private Object invoke(MessagingRoute.Operation placed, ServiceInvocation invocation)
@@ -472,8 +566,12 @@ public final class MessagingOperationDispatcher {
 					.attribute("fennec.flavor", route.protocol())
 					.attribute(ClientOrigin.ATTRIBUTE,
 							request.getSource() == null ? ClientOrigin.ANONYMOUS : request.getSource());
+			Guarded guarded = guard(placed, request);
 			try {
-				Object value = invoke(placed, invocation);
+				if (guarded.refused() != null) {
+					throw new Refused(guarded.refused());
+				}
+				Object value = CallGuard.as(guarded.caller(), () -> invoke(placed, invocation));
 				values = ServedStreams.publisherOf(value);
 				if (values == null) {
 					throw new IllegalStateException("the service answered " + spanNameOf(placed)
@@ -499,7 +597,8 @@ public final class MessagingOperationDispatcher {
 		return Flows.mapFailure(answers, failure -> {
 			LOG.log(Level.FINE, "[DDSR-MSG] the stream answering a call on " + channel + " ended with a failure",
 					failure);
-			ServiceInvocationResult result = thrown(operation, failure);
+			ServiceInvocationResult result = failure instanceof Refused refused ? refusal(refused.refusal)
+					: thrown(operation, failure);
 			int code = result.getDiagnostic().getCode();
 			try {
 				// The Diagnostic as the session's last message, and the reason

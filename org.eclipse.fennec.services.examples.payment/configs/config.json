@@ -78,6 +78,20 @@
     "messaging.broker": "$[env:PAYMENTS_AMQP_URL;default=]",
     "broker.url": "$[env:DDSR_BROKER_URL;default=http://localhost:8887/ddsr/rest]"
   },
+  "org.eclipse.fennec.services.provider.messaging~guardedProbeMqtt":
+  {
+    "ddsr.contract": "GuardedProbe",
+    "service.filter": "(ddsr.contract=BindingProbe)",
+    "model.bundle": "org.eclipse.fennec.services.examples.payment",
+    "model.entry": "model/guarded-probe-mqtt.xmi",
+    "publish": "$[env:PAYMENTS_PUBLISH_GUARDED_PROBE_MQTT;default=false]",
+    "messaging.broker": "$[env:PAYMENTS_GUARDED_MQTT_URL;default=]",
+    "broker.url": "$[env:DDSR_BROKER_URL;default=http://localhost:8887/ddsr/rest]",
+    "issuer": "$[env:DDSR_JWT_ISSUER;default=]",
+    "audiences": "$[env:DDSR_JWT_AUDIENCES;default=;type=String[];delimiter=,]",
+    "jwks.uri": "$[env:DDSR_JWT_JWKS_URI;default=]",
+    "scope.claim": "$[env:DDSR_JWT_SCOPE_CLAIM;default=scope]"
+  },
   "org.eclipse.fennec.services.provider.rest~personStore":
   {
     "ddsr.contract": "PersonStore",

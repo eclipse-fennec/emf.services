@@ -30,6 +30,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.messaging.LinkSettings.Reconnect;
@@ -166,6 +167,24 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 		this.tracer.compareAndSet(tracer, null);
 	}
 
+	/**
+	 * Who verifies the bearer token a call carries (#345), if this node has
+	 * one. Optional and dynamic: a node that serves only open contracts, or
+	 * only under the messaging broker's ACL, installs none; one that serves
+	 * a flavor naming a bearer scheme without it refuses every call that
+	 * demands a caller instead of letting it through. Read per call.
+	 */
+	private final AtomicReference<TokenVerifier> verifier = new AtomicReference<>();
+
+	@Reference(name = "verifier", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+	void setVerifier(TokenVerifier verifier) {
+		this.verifier.set(verifier);
+	}
+
+	void unsetVerifier(TokenVerifier verifier) {
+		this.verifier.compareAndSet(verifier, null);
+	}
+
 	/** One connection per broker and exchange, and how many exports hold it. */
 	private final Map<String, Connection> connections = new LinkedHashMap<>();
 
@@ -184,11 +203,10 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 			throw new IllegalArgumentException("an export over " + route.protocol()
 					+ " needs a broker to listen on, and " + flavor.getName() + " announces none");
 		}
-		// Over messaging a call carries no credential of its own; identity
-		// is the messaging broker's business, on the connection
-		// (SECURITY.md §2, ConnectionScheme). A contract that demands a
-		// caller is therefore served only under a flavor that says who
-		// checks — never open by omission.
+		// A contract that demands a caller is served only under a flavor
+		// that says who checks — never open by omission: the messaging
+		// broker on the connection (SECURITY.md §2, ConnectionScheme), or
+		// this node per call, from the token in the envelope (#345).
 		if (flavor.getSecuritySchemes().isEmpty() && flavor.getOperationFlavors().stream()
 				.anyMatch(op -> SecurityRequirements.demandsAuthentication(op.getOperation()))) {
 			throw new IllegalStateException((name == null ? flavor.getName() : name)
@@ -199,7 +217,7 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 		MessagingLink link = connection.link;
 		MessagingOperationDispatcher dispatcher = new MessagingOperationDispatcher(flavor, service,
 				"/provider/" + (name == null ? flavor.getName() : name), resourceSets,
-				CallTracer.deferred(tracer::get), config.max_body_bytes());
+				CallTracer.deferred(tracer::get), config.max_body_bytes(), verifier::get);
 
 		List<String> channels = new ArrayList<>();
 		List<AutoCloseable> subscriptions = new ArrayList<>();

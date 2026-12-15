@@ -155,6 +155,13 @@ broker. Requirements and decisions:
   arguments come back in the contract's order — both ends read one
   document the same way (#25). The twin of #84 on this transport: what
   the deployment states is the broker, nothing else.
+- **P (podman only, secured) — who calls, over MQTT:** J with a guarded
+  contract (#345). `guarded-probe-mqtt.xmi` asks for the role
+  `probe-caller`; with `DDSR_JWT_*` the generic distribution announces a
+  bearer scheme and checks each call's token, which travels in the
+  envelope. `guarded-probe.ts` runs twice: as `guarded-probe-ts` (holds
+  the role, served) and as `harness-probe-ts` (refused with 403 naming
+  the role).
 - **Z (podman only) — a messaging connection that gives up (#297):**
   `BindingProbe` served over mosquitto by configuration, as in J. With
   `DDSR_RECONNECT_MAX_ATTEMPTS=2` and mosquitto stopped, the provider

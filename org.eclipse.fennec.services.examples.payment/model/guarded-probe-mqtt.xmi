@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:services="http://eclipse.org/fennec/services/1.0">
+  <services:ServiceProvider name="guarded-probe-java-mqtt">
+    <implementations name="guarded-probe-java-mqtt" version="1.0.0"
+        implementationId="guarded-probe:java:mqtt:1.0.0"
+        serviceInterfaces="/1">
+      <flavors xsi:type="services:MessagingFlavor" name="guarded-probe-mqtt" kind="MQTT"
+          channel="ddsr/rpc/guarded-probe" defaultQos="AT_LEAST_ONCE">
+        <operationFlavors xsi:type="services:MessagingOperationFlavor" name="echo"
+            replyChannel="ddsr/rpc/guarded-probe/echo/reply"
+            operation="/1/@operations.0"/>
+      </flavors>
+    </implementations>
+  </services:ServiceProvider>
+  <services:ServiceInterface name="GuardedProbe" version="1.0.0"
+      description="The binding probe's echo, for callers that hold a role (#345): served over MQTT, the token travels in the envelope of the call and the provider holds the operation to its requirement.">
+    <operations name="echo" description="Returns '&lt;id&gt;|&lt;currency&gt;|&lt;tenant&gt;'; only for a caller with the role probe-caller.">
+      <security authenticated="true">
+        <scopes>probe-caller</scopes>
+      </security>
+      <parameters name="id" type="string"/>
+      <parameters name="currency" index="1" type="string"/>
+      <parameters name="tenant" index="2" type="string"/>
+      <returnValue name="result" type="string"/>
+    </operations>
+  </services:ServiceInterface>
+</xmi:XMI>

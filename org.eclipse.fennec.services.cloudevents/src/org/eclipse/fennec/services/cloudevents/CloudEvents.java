@@ -83,6 +83,14 @@ public final class CloudEvents {
 	/** Extension carrying the topic an answer is expected on. */
 	public static final String EXTENSION_REPLY_TO = "replyto";
 
+	/**
+	 * Extension carrying the caller's bearer token on a call over messaging
+	 * (#345): the compact JWT, without a {@code Bearer} prefix — what the
+	 * {@code Authorization} header carries over REST. Written only where the
+	 * flavor names a bearer scheme, never copied into an answer.
+	 */
+	public static final String EXTENSION_BEARER_TOKEN = "bearertoken";
+
 	/** The event type for one lifecycle transition. */
 	public static String typeOf(ServiceEventType eventType) {
 		return TYPE_PREFIX + switch (eventType) {

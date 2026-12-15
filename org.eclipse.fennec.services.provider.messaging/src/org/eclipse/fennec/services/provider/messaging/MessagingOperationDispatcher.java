@@ -387,8 +387,10 @@ public final class MessagingOperationDispatcher {
 	private void answer(CloudEvent request, String channel, MessagingRoute.Operation placed,
 			ServiceInvocationResult result, Reply reply) {
 		String contentType = placed.produces();
+		int size = -1;
 		try {
 			byte[] document = write(List.of(result), contentType);
+			size = document.length;
 			reply.send(new CloudEventCodec.Message(
 					CloudEvents.describing(MessagingRoute.reply(request, source, contentType), result),
 					document));
@@ -397,7 +399,12 @@ public final class MessagingOperationDispatcher {
 			// has. A Diagnostic is not the operation's declared result,
 			// so `produces` does not describe it — and a caller that
 			// learns why beats one that waits out its timer.
-			LOG.log(Level.WARNING, "[DDSR-MSG] could not answer a call on " + channel, unanswerable);
+			//
+			// The size in the line: a broker that will not take a message
+			// as large often only drops the connection, and the answer
+			// that did not go out is the one place that knows how large.
+			LOG.log(Level.WARNING, "[DDSR-MSG] could not answer a call on " + channel
+					+ (size < 0 ? "" : " (an answer of " + size + " bytes)"), unanswerable);
 			try {
 				byte[] document = write(List.of(Invocations.failure(String.valueOf(unanswerable), 0)),
 						MessagingRoute.DEFAULT_CONTENT_TYPE);

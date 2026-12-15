@@ -605,7 +605,13 @@ document that is not text travels in the envelope as base64, four
 bytes for every three, so the instance is configured with that much
 more plus room for the envelope. And the messaging broker has a limit
 of its own (`message_size_limit` in Mosquitto, `max_message_size` in
-RabbitMQ) that this configuration cannot move.
+RabbitMQ) that this configuration cannot move. Some brokers do not
+refuse a message above it but drop the connection of whoever sent it —
+Moquette does, at 8092 bytes unless configured otherwise, which one
+model answer already exceeds. The link then says which message it lost
+the connection right after (`lost its connection … right after
+publishing a document of N bytes on <channel>`), and a provider that
+could not hand over an answer names its size.
 
 What this does not cover: an **answer read by the REST client** is
 bounded at 1 MiB and not configurable yet, and the limit is a

@@ -24,7 +24,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { DdsrClientImpl, attachShutdownHooks, deserializeFromXmi, toArray } from '@ddsr/client';
+import { DdsrClientImpl, attachShutdownHooks, closeServer, deserializeFromXmi, toArray } from '@ddsr/client';
 import type { EObject } from '@emfts/core';
 import type { RestFlavor, ServiceImplementation, ServiceInterface, ServiceProvider } from '@ddsr/model';
 import { restDispatcher } from '@ddsr/flavor-rest';
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const registration = await client.provider.publish(provider, implementation);
   log(`published as reference ${registration.reference.id} — Payment and InstallmentPlan`);
   attachShutdownHooks(client, {
-    afterClose: () => new Promise<void>(resolve => server.close(() => resolve())),
+    afterClose: () => closeServer(server),
     log,
   });
 }

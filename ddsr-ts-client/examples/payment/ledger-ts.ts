@@ -33,7 +33,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { TLSSocket } from 'node:tls';
-import { DdsrClientImpl, attachShutdownHooks, createCertificateVerifier, createJwtVerifier } from '@ddsr/client';
+import { DdsrClientImpl, attachShutdownHooks, closeServer, createCertificateVerifier, createJwtVerifier } from '@ddsr/client';
 import { DDSRFactory } from '@ddsr/model';
 import type { SecurityRequirement } from '@ddsr/model';
 import { restDispatcher } from '@ddsr/flavor-rest';
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
   await client.catalog.ensureEntry(contract);
   const registration = await client.provider.publish(provider, implementation);
   log(`published as reference ${registration.reference.id}`);
-  attachShutdownHooks(client, { afterClose: async () => { server.close(); } });
+  attachShutdownHooks(client, { afterClose: () => closeServer(server) });
 }
 
 main().catch(error => {

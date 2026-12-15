@@ -167,6 +167,13 @@ confirmation (which means consumers received `UNREGISTERING`), and only
 across languages, and it is exactly what the harness asserts with
 millisecond timestamps — see [HARNESS.md](HARNESS.md).
 
+A TypeScript provider stops its HTTP server with `closeServer(server)`
+from `@ddsr/client`, in `attachShutdownHooks(client, { afterClose })`:
+idle keep-alive connections close at once, a call still in flight gets
+two seconds, then it is cut off. A bare `server.close()` waits for every
+connection that is not idle, and a caller's keep-alive connection could
+hold the process past the time a container runtime grants (#356).
+
 ## 7. A contract on its own
 
 A contract does not need an implementation. It goes into the catalog

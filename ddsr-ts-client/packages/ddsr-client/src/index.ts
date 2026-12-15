@@ -61,6 +61,8 @@ export {
 export type { CloudEventEnvelope, CloudEventMessage } from './cloudevents/cloud-events.js';
 export { attachShutdownHooks } from './lifecycle/shutdown-hooks.js';
 export type { ShutdownHookOptions } from './lifecycle/shutdown-hooks.js';
+export { closeServer, DEFAULT_CLOSE_GRACE_MS } from './lifecycle/close-server.js';
+export type { ClosableServer } from './lifecycle/close-server.js';
 export { serializeToXmi, deserializeFromXmi } from './xmi/xmi-support.js';
 export { resultRoots, resultValues, isEObject } from './xmi/result-document.js';
 export {

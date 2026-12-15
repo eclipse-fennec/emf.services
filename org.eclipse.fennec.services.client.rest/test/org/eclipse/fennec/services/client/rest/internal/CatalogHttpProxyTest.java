@@ -47,12 +47,18 @@ class CatalogHttpProxyTest {
 		private final int status;
 		private final Object entity;
 		private final boolean unreadable;
+		private final MediaType mediaType;
 		boolean closed;
 
 		StubResponse(int status, Object entity, boolean unreadable) {
+			this(status, entity, unreadable, MediaType.APPLICATION_XML_TYPE);
+		}
+
+		StubResponse(int status, Object entity, boolean unreadable, MediaType mediaType) {
 			this.status = status;
 			this.entity = entity;
 			this.unreadable = unreadable;
+			this.mediaType = mediaType;
 		}
 
 		@Override public int getStatus() { return status; }
@@ -75,7 +81,7 @@ class CatalogHttpProxyTest {
 		@Override public <T> T readEntity(Class<T> entityType, Annotation[] annotations) { return readEntity(entityType); }
 		@Override public <T> T readEntity(GenericType<T> entityType, Annotation[] annotations) { return readEntity(entityType); }
 		@Override public boolean bufferEntity() { return false; }
-		@Override public MediaType getMediaType() { return MediaType.APPLICATION_XML_TYPE; }
+		@Override public MediaType getMediaType() { return mediaType; }
 		@Override public Locale getLanguage() { return null; }
 		@Override public int getLength() { return -1; }
 		@Override public Set<String> getAllowedMethods() { return Set.of(); }
@@ -134,5 +140,19 @@ class CatalogHttpProxyTest {
 		assertThat(d.getSeverity()).as("a 200 with garbage is not a success").isEqualTo(DiagnosticSeverity.ERROR);
 		assertThat(d.getMessage()).contains("could not parse Diagnostic body").contains("malformed");
 		assertThat(garbage.closed).isTrue();
+	}
+
+	@Test
+	void aReasonInWordsBecomesTheMessage() {
+		StubResponse refused = new StubResponse(400,
+				"the request body is not readable as what the contract declares: malformed or unacceptable request body",
+				false, MediaType.TEXT_PLAIN_TYPE.withCharset("UTF-8"));
+		Diagnostic d = CatalogHttpProxy.readDiagnostic(refused);
+		assertThat(d.getSeverity()).isEqualTo(DiagnosticSeverity.ERROR);
+		assertThat(d.getCode()).isEqualTo(400);
+		assertThat(d.getMessage()).as("the broker's reason, not a parse failure of it")
+				.startsWith("the request body is not readable")
+				.doesNotContain("could not parse");
+		assertThat(refused.closed).isTrue();
 	}
 }

@@ -121,6 +121,14 @@ public class RestDispatcher {
 
 	private static final Logger LOG = Logger.getLogger(RestDispatcher.class.getName());
 
+	/**
+	 * What every answer of the dispatcher's own is written as: a reason,
+	 * in words. Left unsaid, Jersey labels it with the operation's
+	 * {@code produces}, and a caller that trusts the label tries to read
+	 * the reason as a document (#353).
+	 */
+	static final MediaType TEXT = MediaType.TEXT_PLAIN_TYPE.withCharset("UTF-8");
+
 	private final RestFlavor flavor;
 	private final Supplier<ServiceObjects<Object>> implementations;
 	private final String contract;
@@ -397,7 +405,7 @@ public class RestDispatcher {
 		if (route.isEmpty()) {
 			return Response.status(404)
 					.entity("no operation of this contract answers " + httpMethod + " " + path)
-					.build();
+					.type(TEXT).build();
 		}
 		RestOperationFlavor operationFlavor = route.get().operationFlavor();
 		ServiceOperation operation = operationFlavor.getOperation();
@@ -417,12 +425,12 @@ public class RestDispatcher {
 			// the limit, 400 for one it cannot read. Caught here, before
 			// the catch below would call both unreadable: too large is
 			// something a caller can act on, and only if it is told.
-			return Response.status(refusal.getResponse().getStatus()).entity(refusal.getMessage()).build();
+			return Response.status(refusal.getResponse().getStatus()).entity(refusal.getMessage()).type(TEXT).build();
 		} catch (IOException | RuntimeException undecodable) {
 			return Response.status(400)
 					.entity("the request body is not readable as what the contract declares: "
 							+ undecodable.getMessage())
-					.build();
+					.type(TEXT).build();
 		}
 
 		Map<String, Object> arguments = RestArguments.of(operationFlavor, route.get().pathVariables(),
@@ -430,7 +438,7 @@ public class RestDispatcher {
 
 		Optional<String> missing = missingRequired(operation, arguments);
 		if (missing.isPresent()) {
-			return Response.status(400).entity(missing.get() + " is required").build();
+			return Response.status(400).entity(missing.get() + " is required").type(TEXT).build();
 		}
 
 		if (operation.getReturnValue() != null && operation.getReturnValue().getDelivery() == Delivery.BROADCAST) {
@@ -445,13 +453,13 @@ public class RestDispatcher {
 		}
 		ServiceObjects<Object> serviceObjects = implementations.get();
 		if (serviceObjects == null) {
-			return Response.status(503).entity("no service implements " + contract + " here").build();
+			return Response.status(503).entity("no service implements " + contract + " here").type(TEXT).build();
 		}
 		Object service = serviceObjects.getService();
 		if (service == null) {
 			// Found and gone again before it could be taken: the same
 			// answer as not being there, which is what it is.
-			return Response.status(503).entity("no service implements " + contract + " here").build();
+			return Response.status(503).entity("no service implements " + contract + " here").type(TEXT).build();
 		}
 		if (RestStreams.streams(operation)) {
 			return stream(operationFlavor, operation, arguments, serviceObjects, service);
@@ -466,7 +474,7 @@ public class RestDispatcher {
 		} catch (InvocationTargetException failure) {
 			return failed(operationFlavor, failure.getCause());
 		} catch (ReflectiveOperationException | RuntimeException failure) {
-			return Response.serverError().entity(String.valueOf(failure.getMessage())).build();
+			return Response.serverError().entity(String.valueOf(failure.getMessage())).type(TEXT).build();
 		} finally {
 			try {
 				serviceObjects.ungetService(service);
@@ -646,7 +654,7 @@ public class RestDispatcher {
 		return CallGuard.check(operation, CallPrincipal.current())
 				.map(refused -> refused.unauthenticated()
 						? Response.status(refused.status()).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build()
-						: Response.status(refused.status()).entity(refused.reason()).build())
+						: Response.status(refused.status()).entity(refused.reason()).type(TEXT).build())
 				.orElse(null);
 	}
 
@@ -789,9 +797,9 @@ public class RestDispatcher {
 		for (RestExceptionBinding binding : operationFlavor.getExceptionBindings()) {
 			ServiceException declared = binding.getException();
 			if (DeclaredErrors.raises(failure, declared)) {
-				return Response.status(binding.getStatus()).entity(String.valueOf(failure.getMessage())).build();
+				return Response.status(binding.getStatus()).entity(String.valueOf(failure.getMessage())).type(TEXT).build();
 			}
 		}
-		return Response.serverError().entity(String.valueOf(failure.getMessage())).build();
+		return Response.serverError().entity(String.valueOf(failure.getMessage())).type(TEXT).build();
 	}
 }

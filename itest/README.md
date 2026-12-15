@@ -146,7 +146,9 @@ broker. Requirements and decisions:
   over REST with the node's verifier, imported by a framework whose
   client holds `ledger-reader` only. Version and balance answer,
   `record` is refused with `403`, and a token minted for the broker is
-  `401` at the provider. Skipped with `HARNESS_AUTH=none`.
+  `401` at the provider. Then the same `Ledger` over MQTT (#347): the
+  token travels in the envelope, the exporting node checks each call,
+  `record` is refused with `403` again. Skipped with `HARNESS_AUTH=none`.
 - **J (podman only) — MQTT with no provider code:** the implementation
   is an ordinary OSGi service; a factory configuration of
   `provider.messaging` reads the contract from a model document, subscribes

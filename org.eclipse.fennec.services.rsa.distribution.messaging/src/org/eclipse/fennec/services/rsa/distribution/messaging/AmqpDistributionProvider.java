@@ -26,6 +26,8 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.provider.messaging.BearerSchemes;
 import org.eclipse.fennec.services.provider.messaging.MessagingDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
@@ -115,6 +117,25 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 						+ "factory registered for that content type — emf.codec for JSON — and so does every "
 						+ "consumer, which reads the encoding off the announced flavor.")
 		String content_type() default "";
+
+		@AttributeDefinition(name = "Token issuer",
+				description = "The issuer of the bearer tokens this node's verifier accepts (#347). With it, this "
+						+ "distribution promises the intent fennec.bearer: a contract that demands a caller is "
+						+ "served with a bearer scheme, each call carries a token in its envelope and is held to "
+						+ "the operation's roles. Without it, such contracts are not exported. Empty means none.")
+		String issuer() default "";
+
+		@AttributeDefinition(name = "Token audiences",
+				description = "The audiences a token for this node must carry one of — what a consumer asks "
+						+ "its identity provider for.")
+		String[] audiences() default {};
+
+		@AttributeDefinition(name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
+		String jwks_uri() default "";
+
+		@AttributeDefinition(name = "Scope claim",
+				description = "Where the verifier reads scopes from: 'scope', or 'realm_access.roles' for roles.")
+		String scope_claim() default "scope";
 	}
 
 	@Reference
@@ -224,6 +245,13 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 		return new String[] { CONFIG_TYPE };
 	}
 
+	/** {@code osgi.basic} and {@code osgi.async}, and {@code fennec.bearer} once there is an issuer to name (#347). */
+	@Override
+	public String[] supportedIntents() {
+		return config.issuer().isBlank() ? new String[] { "osgi.basic", ASYNC_INTENT }
+				: new String[] { "osgi.basic", ASYNC_INTENT, BEARER_INTENT };
+	}
+
 	@Override
 	public FlavorKind flavor() {
 		return FlavorKind.AMQP;
@@ -244,6 +272,15 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 		MessagingFlavor flavor = flavorFor(contract, routingKey, config.broker_url(), exchange(),
 				config.content_type());
 
+		// How a caller proves itself, said in the flavor and only for a
+		// contract that asks (#347): the token travels in the envelope of
+		// each call and the dispatcher holds the operation to its roles.
+		// Without an issuer a guarded contract gets no scheme, and serving
+		// it refuses (fail closed).
+		if (SecurityRequirements.demandsAuthentication(contract)) {
+			BearerSchemes.announce(flavor, config.issuer(), config.audiences(), config.jwks_uri(),
+					config.scope_claim());
+		}
 		MessagingDistribution.Served served = distribution.serve(flavor, service,
 				provider + ":" + contract.getName());
 

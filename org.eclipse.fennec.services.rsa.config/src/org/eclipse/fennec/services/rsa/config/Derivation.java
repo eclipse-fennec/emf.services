@@ -225,34 +225,44 @@ public final class Derivation {
 	 */
 	private static void distribution(List<DerivedConfiguration> plan, RsaSettings settings) {
 		if (RsaSettings.MQTT.equals(settings.effectiveDistributionFlavor())) {
-			plan.add(DerivedConfiguration.of(DISTRIBUTION_MQTT_PID, Map.of(
-					"broker.url", settings.mqttUrl(),
-					"topic.prefix", settings.topicPrefix(),
-					"content.type", settings.encoding())));
+			Map<String, Object> mqtt = new LinkedHashMap<>();
+			mqtt.put("broker.url", settings.mqttUrl());
+			mqtt.put("topic.prefix", settings.topicPrefix());
+			mqtt.put("content.type", settings.encoding());
+			bearer(mqtt, settings.identity());
+			plan.add(DerivedConfiguration.of(DISTRIBUTION_MQTT_PID, Map.copyOf(mqtt)));
 			return;
 		}
 		if (RsaSettings.AMQP.equals(settings.effectiveDistributionFlavor())) {
-			plan.add(DerivedConfiguration.of(DISTRIBUTION_AMQP_PID, Map.of(
-					"broker.url", settings.amqpUrl(),
-					"content.type", settings.encoding())));
+			Map<String, Object> amqp = new LinkedHashMap<>();
+			amqp.put("broker.url", settings.amqpUrl());
+			amqp.put("content.type", settings.encoding());
+			bearer(amqp, settings.identity());
+			plan.add(DerivedConfiguration.of(DISTRIBUTION_AMQP_PID, Map.copyOf(amqp)));
 			return;
 		}
 		Map<String, Object> rest = new LinkedHashMap<>();
 		rest.put("public.url", settings.effectivePublicUrl());
-		NodeIdentity identity = settings.identity();
-		if (identity.verifies()) {
-			// The scheme a guarded contract's flavor names: the same issuer
-			// the verifier checks, so what a consumer is told and what this
-			// node accepts cannot drift apart.
-			rest.put("issuer", identity.issuer());
-			rest.put("audiences", identity.audiences().toArray(String[]::new));
-			rest.put("jwks.uri", identity.jwksUri());
-			rest.put("scope.claim", identity.scopeClaim());
-		}
+		bearer(rest, settings.identity());
 		if (settings.maxBodyBytes() > 0) {
 			rest.put(MAX_BODY_BYTES, String.valueOf(settings.maxBodyBytes()));
 		}
 		plan.add(DerivedConfiguration.of(DISTRIBUTION_PID, Map.copyOf(rest)));
+	}
+
+	/**
+	 * The scheme a guarded contract's flavor names, on every transport
+	 * (REST, and MQTT/AMQP since #347): the same issuer the verifier
+	 * checks, so what a consumer is told and what this node accepts cannot
+	 * drift apart. Nothing for a node that verifies no tokens.
+	 */
+	private static void bearer(Map<String, Object> distribution, NodeIdentity identity) {
+		if (identity.verifies()) {
+			distribution.put("issuer", identity.issuer());
+			distribution.put("audiences", identity.audiences().toArray(String[]::new));
+			distribution.put("jwks.uri", identity.jwksUri());
+			distribution.put("scope.claim", identity.scopeClaim());
+		}
 	}
 
 	/**

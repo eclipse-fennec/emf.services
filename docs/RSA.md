@@ -529,11 +529,16 @@ any other.
   the node's bearer scheme (issuer, audience, JWKS) into the flavor and
   serves the endpoint behind the bearer filter; every operation is then
   held to its requirement — `401` without a token, `403` naming the
-  missing role. A node without an issuer does not export a guarded
-  contract at all, and neither do MQTT and AMQP, where a call carries
-  no credential of its own: refused, never served open.
+  missing role. The MQTT and AMQP distributions do the same since #347:
+  the scheme goes into the messaging flavor, the importing node's token
+  travels in the envelope of each call (the extension `bearertoken`),
+  and the exporting node's dispatcher holds every operation to its
+  requirement, with the refusal coming back as a `Diagnostic` with code
+  `401`/`403`. A node without an issuer does not export a guarded
+  contract at all, on any transport: refused, never served open.
 - **Import.** The proxy is a plain `@Reference`. Every call carries the
-  importing node's token — one of the provider's audience, asked for
+  importing node's token (over REST in the `Authorization` header, over
+  messaging in the envelope) — one of the provider's audience, asked for
   from the identity provider per target, so a token minted for the
   broker never reaches a provider. A guarded operation on a node without
   credentials fails with that reason rather than a bare `401`.

@@ -545,8 +545,10 @@ if grep -q "client.events → .* lost its connection" "$WORK/rsa-import.log"; th
   grep "client.events" "$WORK/rsa-import.log"; exit 1
 fi
 # The same framework also asks to export the Ledger, whose interface says
-# who may call it. Over MQTT a call carries no credential, so a guarded
-# contract is not served there — refused, never served open.
+# who may call it. This node has no issuer to check tokens against, so
+# its MQTT flavor names no scheme and a guarded contract is not served
+# there — refused, never served open. Scenario K serves it over MQTT
+# with an issuer (#347).
 if grep -q "exported Ledger" "$WORK/rsa-export.log"; then
   echo "SCENARIO I FAILED: a guarded contract was exported over MQTT"; exit 1
 fi
@@ -622,7 +624,7 @@ echo "  ✓ broadcast-java-to-ts-over-amqp: one source, a fast listener heard ev
 grep -q "under ddsr.rpc\." "$WORK/rsa-export-amqp.log" \
   || { echo "SCENARIO R FAILED: the export did not listen under a routing key"; cat "$WORK/rsa-export-amqp.log"; exit 1; }
 # The guarded Ledger is asked to be exported here too, and for the same
-# reason as over MQTT it is not: a call carries no credential.
+# reason as over MQTT it is not: this node has no issuer to check with.
 if grep -q "exported Ledger" "$WORK/rsa-export-amqp.log"; then
   echo "SCENARIO R FAILED: a guarded contract was exported over AMQP"; exit 1
 fi
@@ -714,6 +716,37 @@ if secured; then
   podman stop -t 20 ddsr-rsa-import-k >/dev/null 2>&1 || true
   podman stop -t 20 ddsr-rsa-export-k >/dev/null 2>&1 || true
   echo "Scenario K OK: roles from the interface, held by the exporting node against the importing node's token"
+
+  # The same Ledger over MQTT (#347): the exporting node promises
+  # fennec.bearer over fennec.mqtt too, its flavor names the bearer
+  # scheme, the importing node's token travels in the envelope of each
+  # call and the Java dispatcher holds every operation to its role.
+  # shellcheck disable=SC2046
+  run_container ddsr-rsa-export-k-mqtt ddsr/rsa-example $(client_args rsa-example) $(provider_args rsa-example) \
+    -e DDSR_BROKER_URL="$BROKER_URL" \
+    -e RSA_DISTRIBUTION_FLAVOR=fennec.mqtt \
+    -e RSA_EXPORT_CONFIGS=fennec.mqtt \
+    -e RSA_MQTT_URL="tcp://localhost:1883"
+  wait_for_log ddsr-rsa-export-k-mqtt "exported Ledger over MQTT" 150
+
+  # shellcheck disable=SC2046
+  run_container ddsr-rsa-import-k-mqtt ddsr/rsa-consumer $(client_args rsa-example-consumer) \
+    -e DDSR_BROKER_URL="$BROKER_URL" \
+    -e RSA_FLAVOR=fennec.mqtt \
+    -e RSA_MQTT_URL="tcp://localhost:1883"
+  wait_for_log ddsr-rsa-import-k-mqtt "ledger record" 150
+
+  podman logs ddsr-rsa-import-k-mqtt >"$WORK/rsa-import-k-mqtt.log" 2>&1
+  for expected in "ledger says ledger 1.0" "ledger balance of demo: 100.0" \
+                  "ledger record refused, as it should be: .*record needs ledger-writer"; do
+    grep -q "$expected" "$WORK/rsa-import-k-mqtt.log" \
+      || { echo "SCENARIO K FAILED over MQTT: no '$expected'"; cat "$WORK/rsa-import-k-mqtt.log";
+           podman logs ddsr-rsa-export-k-mqtt 2>&1 | tail -40; exit 1; }
+  done
+  echo "  ✓ mqtt: version and balance served, record refused with 403 — the token travelled in the envelope"
+  podman stop -t 20 ddsr-rsa-import-k-mqtt >/dev/null 2>&1 || true
+  podman stop -t 20 ddsr-rsa-export-k-mqtt >/dev/null 2>&1 || true
+  echo "Scenario K OK over MQTT: the same roles, checked per call by the exporting node"
 else
   echo "Scenario K skipped: a guarded export needs an issuer to verify against (HARNESS_AUTH=none)"
 fi

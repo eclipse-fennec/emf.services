@@ -268,9 +268,13 @@ public class RestDistributionProvider implements FlavorDistribution {
 	private static ServiceImplementation implementationOf(ServiceInterface contract, RestFlavor flavor,
 			String provider) {
 		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
-		implementation.setName(provider + "-" + contract.getName());
+		// Named after the flavor too (#349): a node exporting one service over
+		// several flavors announces one implementation per flavor, and under
+		// one name the broker took the second for a restart of the first —
+		// each evicted the other, again and again.
+		implementation.setName(provider + "-" + contract.getName() + "-rest");
 		implementation.setVersion(contract.getVersion());
-		implementation.setImplementationId(provider + ":" + contract.getName() + ":" + contract.getVersion());
+		implementation.setImplementationId(provider + ":" + contract.getName() + ":" + contract.getVersion() + ":rest");
 		implementation.getServiceInterfaces().add(contract);
 		implementation.getFlavors().add(flavor);
 		return implementation;

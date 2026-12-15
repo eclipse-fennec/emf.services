@@ -14,7 +14,11 @@
 import type { TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
 import type { FlavorPlugin } from '@ddsr/client';
-import { CE_EXTENSION_CORRELATION_ID, DdsrServiceError, declaredByCode, readStructured, toArray } from '@ddsr/client';
+import {
+  CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, DdsrClientError, DdsrServiceError, bearerScheme, declaredByCode,
+  demandsAuthentication, readStructured, toArray,
+} from '@ddsr/client';
+import type { TokenSupplier } from '@ddsr/client';
 import type {
   MessagingFlavor,
   MessagingOperationFlavor,
@@ -86,6 +90,14 @@ export interface MqttFlavorPluginOptions {
   /** What a stream may hold that the caller has not taken yet, and what happens beyond. */
   streamBuffer?: StreamBuffer;
   log?: (message: string) => void;
+  /**
+   * Where this node's tokens for providers come from (#345), asked per
+   * audience of the flavor's bearer scheme — the same supplier the REST
+   * plugin takes. The token travels in the envelope of the call. Without
+   * one, a call to an operation that demands a caller fails before it is
+   * sent.
+   */
+  tokenSupplier?: TokenSupplier;
 }
 
 /**
@@ -125,6 +137,30 @@ export class MqttFlavorPlugin implements FlavorPlugin {
     this.log = options.log ?? ((m) => console.error(`[ddsr-mqtt-rpc] ${m}`));
   }
 
+  /**
+   * The token a call carries in its envelope (#345): one of the audience
+   * the flavor's bearer scheme names, or none without a scheme — then the
+   * messaging broker checks, on the connection. A guarded operation without
+   * a supplier fails here, saying why; the twin of the Java
+   * MessagingServiceInvoker.bearerFor.
+   */
+  private async bearerFor(flavor: ServiceFlavor, operation: ServiceOperation): Promise<string | undefined> {
+    const scheme = bearerScheme(flavor);
+    // A broadcast sends nothing: a receiver subscribes, and only the
+    // messaging broker's ACL stands between it and the channel.
+    if (!scheme || String(operation.returnValue?.delivery ?? '') === 'BROADCAST') {
+      return undefined;
+    }
+    const token = this.options.tokenSupplier
+      ? await this.options.tokenSupplier(toArray<string>(scheme.audiences)[0])
+      : undefined;
+    if (!token && demandsAuthentication(operation)) {
+      throw new DdsrClientError(`'${operation.name}' needs a bearer token of ${scheme.issuer}, and this node`
+        + ' has no token supplier for providers');
+    }
+    return token || undefined;
+  }
+
   canHandle(flavor: ServiceFlavor): boolean {
     // A MessagingFlavor is one class for every protocol. Which one it
     // travels over is said by its kind, and for a flavor decoded without
@@ -159,7 +195,9 @@ export class MqttFlavorPlugin implements FlavorPlugin {
     const source = `/consumer/${this.options.originLabel ?? 'ts'}`;
     const provisional = randomUUID();
     const replyTo = `${subtree}${separatorFor(mqttFlavor)}${provisional}`;
-    const request = encodeRequest(operation, params, replyTo, source, mqttOp);
+    const token = await this.bearerFor(flavor, operation);
+    const carrying: Record<string, string> = token ? { [CE_EXTENSION_BEARER_TOKEN]: token } : {};
+    const request = encodeRequest(operation, params, replyTo, source, mqttOp, carrying);
 
     // Subscribed once for every call this consumer will make on this
     // subtree; which answer belongs to which call is the envelope's
@@ -190,7 +228,8 @@ export class MqttFlavorPlugin implements FlavorPlugin {
         leaseMs: this.options.sessionLeaseMs,
         buffer: this.options.streamBuffer,
         open: (sessionId, replyChannel, lease) => encodeRequest(operation, params, replyChannel, source, mqttOp,
-          { [CE_EXTENSION_CORRELATION_ID]: sessionId, [SESSION]: 'open', [SESSION_LEASE]: String(lease) }).payload,
+          { ...carrying, [CE_EXTENSION_CORRELATION_ID]: sessionId, [SESSION]: 'open', [SESSION_LEASE]: String(lease) })
+          .payload,
         register: (sessionId, deliver) => { this.streams.set(sessionId, deliver); },
         unregister: sessionId => { this.streams.delete(sessionId); },
         describe: `the stream of ${operation.name} via ${requestTopic}`,

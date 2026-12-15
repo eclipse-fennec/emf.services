@@ -28,6 +28,10 @@
       {
         "name": "tags-consumer",
         "description": "may read the registry through the tag facade only, under the tags a policy grants (TAGS.md, #279)"
+      },
+      {
+        "name": "probe-caller",
+        "description": "May call the guarded probe over MQTT (#345, podman scenario BM)."
       }
     ]
   },
@@ -164,6 +168,28 @@
           }
         }
       ]
+    },
+    {
+      "name": "guarded-probe",
+      "description": "Audience of the guarded probe served over MQTT (#345).",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "guarded-probe audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "guarded-probe",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "defaultDefaultClientScopes": [
@@ -276,7 +302,8 @@
         "roles"
       ],
       "optionalClientScopes": [
-        "ddsr-broker"
+        "ddsr-broker",
+        "guarded-probe"
       ]
     },
     {
@@ -578,6 +605,28 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "guarded-probe-ts",
+      "name": "guarded-probe-ts",
+      "description": "Calls the guarded probe over MQTT with the role probe-caller (#345).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "guarded-probe-ts-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [
+        "ddsr-broker",
+        "guarded-probe"
+      ]
     }
   ],
   "users": [
@@ -732,6 +781,15 @@
       "realmRoles": [],
       "groups": [
         "/tags/payment/terms/instant"
+      ]
+    },
+    {
+      "username": "service-account-guarded-probe-ts",
+      "enabled": true,
+      "serviceAccountClientId": "guarded-probe-ts",
+      "realmRoles": [
+        "service-consumer",
+        "probe-caller"
       ]
     }
   ],

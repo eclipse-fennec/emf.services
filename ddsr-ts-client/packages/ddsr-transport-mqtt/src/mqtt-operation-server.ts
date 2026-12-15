@@ -11,10 +11,10 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import type { TlsOptions } from '@ddsr/client';
+import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
-import { declaredCode, declaredRaisedBy, toArray } from '@ddsr/client';
-import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperationFlavor } from '@ddsr/model';
+import { bearerScheme, checkCall, declaredCode, declaredRaisedBy, toArray } from '@ddsr/client';
+import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
   MqttRpcClientLike,
   connectMessaging,
@@ -46,6 +46,14 @@ export interface MqttOperationServerOptions {
   /** Which system this is, for the CloudEvents `source` of every answer (#101). */
   originLabel?: string;
   log?: (message: string) => void;
+  /**
+   * Who verifies the bearer token a call carries (#345), for a flavor that
+   * names a bearer scheme: each operation is then held to its requirement,
+   * as the REST dispatcher does. Without one, every call that demands a
+   * caller is refused rather than let through. A flavor without a bearer
+   * scheme leaves the check to the messaging broker, on the connection.
+   */
+  verifier?: JwtVerifier;
 }
 
 /**
@@ -164,6 +172,39 @@ export class MqttOperationServer {
     await client.endAsync().catch(() => undefined);
   }
 
+  /**
+   * Who a call is, and whether it may be made (#345) - the twin of the Java
+   * MessagingOperationDispatcher.guard. Only a flavor that names a bearer
+   * scheme is checked here; a token that does not verify is 401 whatever
+   * the operation asks, as over REST. The reason a token was rejected goes
+   * to the log, never to the caller.
+   */
+  private async guard(operation: ServiceOperation | undefined, token: string | undefined,
+    name: string): Promise<CallRefusal | undefined> {
+    if (!operation || !bearerScheme(this.flavor)) {
+      return undefined;
+    }
+    const unauthorized: CallRefusal = { status: 401, what: name, missing: [], reason: `${name} needs a verified caller` };
+    let scopes: readonly string[] | undefined;
+    if (token) {
+      if (!this.options.verifier) {
+        this.log(`401 ${name}: a token arrived and this node has no verifier for it`);
+        return unauthorized;
+      }
+      try {
+        scopes = (await this.options.verifier.verify(token)).scopes;
+      } catch (rejected) {
+        this.log(`401 ${name}: ${String((rejected as Error)?.message ?? rejected)}`);
+        return unauthorized;
+      }
+    }
+    const refused = checkCall(operation, scopes);
+    if (refused) {
+      this.log(`${refused.status} ${name}: ${scopes === undefined ? 'no token' : `lacks ${refused.missing.join(', ')}`}`);
+    }
+    return refused;
+  }
+
   /** The flavor of one operation, for what its answer is encoded in (#100). */
   private operationFlavorFor(operationName: string): ServiceOperationFlavor | undefined {
     return toArray<ServiceOperationFlavor>(this.flavor.operationFlavors)
@@ -188,10 +229,17 @@ export class MqttOperationServer {
     }
     const source = `/provider/${this.options.originLabel ?? operationName}`;
     const opFlavor = this.operationFlavorFor(operationName);
+    const refused = await this.guard(opFlavor?.operation, request.token, operationName);
+    if (refused && !request.session) {
+      await client.publishAsync(request.replyTo,
+        encodeResponse(request.id, source, undefined, refused.reason, {}, refused.status), { retain: false })
+        .catch(error => this.log(`could not answer ${request.id} on ${request.replyTo}: ${String(error)}`));
+      return;
+    }
     if (request.session) {
       // A stream it answers with (Parameter.delivery = STREAM): a session
       // of the messaging library, accepted on a channel of this side's.
-      this.serveSession(client, request, request.session, source, opFlavor, operationName);
+      this.serveSession(client, request, request.session, source, opFlavor, operationName, refused);
       return;
     }
     let answer: Uint8Array;
@@ -230,7 +278,7 @@ export class MqttOperationServer {
   private serveSession(
     client: MqttRpcClientLike, request: { args: Record<string, unknown>; replyTo: string },
     session: { id: string; lease?: number }, source: string, opFlavor: ServiceOperationFlavor | undefined,
-    operationName: string,
+    operationName: string, refused?: CallRefusal,
   ): void {
     const qos = opFlavor ? qosFor(this.flavor, opFlavor as MessagingOperationFlavor) : 1;
     respondSession({
@@ -243,6 +291,9 @@ export class MqttOperationServer {
       source,
       qos,
       start: async () => {
+        if (refused) {
+          throw new RefusedCall(refused);
+        }
         const result = await this.handlers[operationName](request.args);
         if (!isAsyncIterable(result)) {
           throw new Error(`${operationName} streams by its contract, and its handler returned no async iterable`);
@@ -251,6 +302,13 @@ export class MqttOperationServer {
       },
       value: value => encodeResponse(session.id, source, value, undefined, opFlavor),
       failure: error => {
+        if (error instanceof RefusedCall) {
+          // Refused before the handler was asked: the refusal is the last
+          // message, under the status REST would answer with.
+          const status = error.refusal.status;
+          return encodeResponse(session.id, source, undefined, error.refusal.reason, {}, status,
+            { [SESSION_REASON]: `declared:${status}` });
+        }
         // A declared error travels under its code, as in a single answer,
         // and the reason that ends the session says which.
         const declared = declaredRaisedBy(opFlavor?.operation, error);
@@ -272,4 +330,11 @@ export class MqttOperationServer {
 function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   return typeof value === 'object' && value !== null
     && typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function';
+}
+
+/** A call the guard refused, ending its session with the refusal. */
+class RefusedCall extends Error {
+  constructor(readonly refusal: CallRefusal) {
+    super(refusal.reason);
+  }
 }

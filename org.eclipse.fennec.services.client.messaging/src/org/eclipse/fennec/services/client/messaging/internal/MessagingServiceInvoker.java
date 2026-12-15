@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceException;
@@ -47,7 +48,9 @@ import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.common.TlsContexts;
+import org.eclipse.fennec.services.common.TokenSupplier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
@@ -192,7 +195,25 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 						+ "before the contract's overflow policy decides: wait, drop the oldest, or fail. "
 						+ "Zero or less leaves the messaging instance's own size.")
 		int broadcast_buffer() default 256;
+
+		@AttributeDefinition(name = "Tokens for providers", required = false,
+				description = "Which token supplier calls to providers whose flavor names a bearer scheme "
+						+ "take their tokens from, asked per audience (#345): (fennec.tokens=oauth) or "
+						+ "(fennec.tokens=none). The token travels in the envelope of the call.")
+		String provider_tokens_target() default NO_TOKENS;
 	}
+
+	/** The supplier of a node that shows no token, the default (it lives in client.rest). */
+	static final String NO_TOKENS = "(" + TokenSupplier.KIND + "=" + TokenSupplier.KIND_NONE + ")";
+
+	/**
+	 * Where the tokens for calls to providers come from (#345). Mandatory
+	 * and static, with the target from the configuration, as on the REST
+	 * transport: a node configured for tokens does not call before its
+	 * supplier is there.
+	 */
+	@Reference(name = "provider.tokens", target = NO_TOKENS)
+	private TokenSupplier providerTokens;
 
 	@Reference(target = "(emf.name=services)")
 	private ComponentServiceObjects<ResourceSet> resourceSets;
@@ -302,6 +323,10 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			// it before it has opened it.
 			request = CloudEvents.describing(
 					MessagingRoute.request(source, operation.getName(), placed.consumes(), null), invocation);
+			String token = bearerFor(route, operation);
+			if (token != null) {
+				request.getExtensions().put(CloudEvents.EXTENSION_BEARER_TOKEN, token);
+			}
 			if (placed.namesReplyChannel()) {
 				// The reply channel has to be known before the call exists,
 				// because the call carries it — so the envelope is built
@@ -309,11 +334,41 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				replyTopic = route.replyChannel(placed, consumer, request.getEventId());
 				request.getExtensions().put(CloudEvents.EXTENSION_REPLY_TO, replyTopic);
 			}
+		} catch (DdsrException refused) {
+			throw refused;
 		} catch (Exception unwritable) {
 			throw new DdsrException("could not write the call to " + operationName + ": "
 					+ unwritable.getMessage(), unwritable);
 		}
 		return new Prepared(route, placed, operation, request, document, replyTopic);
+	}
+
+	/**
+	 * The token a call carries in its envelope (#345): one of the audience
+	 * the flavor's bearer scheme names, or none when it names no scheme —
+	 * then the messaging broker checks, on the connection. A guarded
+	 * operation on a node configured without tokens fails here, saying why,
+	 * rather than as a bare 401 from the provider. The same rule as the
+	 * REST invoker's.
+	 */
+	String bearerFor(MessagingRoute route, ServiceOperation operation) {
+		BearerTokenScheme scheme = SecurityRequirements.bearerScheme(route.flavor());
+		// A broadcast sends nothing: a receiver subscribes, and only the
+		// messaging broker's ACL stands between it and the channel.
+		if (scheme == null || (operation.getReturnValue() != null
+				&& operation.getReturnValue().getDelivery() == Delivery.BROADCAST)) {
+			return null;
+		}
+		// For the audience the provider's flavor names, never the broker's:
+		// a provider must not receive a token it could replay there.
+		String audience = scheme.getAudiences().isEmpty() ? null : scheme.getAudiences().get(0);
+		String token = providerTokens.token(audience);
+		if ((token == null || token.isBlank()) && SecurityRequirements.demandsAuthentication(operation)) {
+			throw new DdsrException("'" + operation.getName() + "' needs a bearer token of " + scheme.getIssuer()
+					+ ", and this node is configured without tokens for providers — set "
+					+ "provider.tokens.target on its messaging invoker and configure its client credentials");
+		}
+		return token == null || token.isBlank() ? null : token;
 	}
 
 	@Override

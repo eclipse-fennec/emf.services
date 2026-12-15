@@ -757,6 +757,50 @@ grep -q "✓ mqtt-probe-echo" "$WORK/probe-j.log" \
 echo "Scenario J OK: a contract served and announced over MQTT by configuration alone"
 grep -E '  [✓✗] mqtt-probe' "$WORK/probe-j.log" || true
 
+# ============================================================ Scenario P
+log "Scenario P: who calls, over MQTT — the token travels in the envelope, the provider checks each operation (#345)"
+# Scenario J with a guarded contract. The same generic distribution
+# serves GuardedProbe over mosquitto by configuration alone; with an
+# issuer configured, its flavor names a bearer scheme and echo asks for
+# the role probe-caller. A caller sends a token for the flavor's audience
+# in the envelope of the call, the Java provider verifies it and holds
+# the operation to its requirement — the same decision REST makes
+# (CallGuard, #346). Two TypeScript callers: one with the role is served,
+# one without it is refused with 403 naming the role.
+if secured; then
+  # shellcheck disable=SC2046
+  run_container ddsr-guarded-mqtt ddsr/payment-java-mqtt $(client_args payment-java) $(provider_args guarded-probe) \
+    -e DDSR_BROKER_URL="$BROKER_URL" \
+    -e PAYMENTS_PUBLIC_URL="http://localhost:9091/payments" \
+    -e PAYMENTS_PUBLISH_GUARDED_PROBE_MQTT=true \
+    -e PAYMENTS_GUARDED_MQTT_URL="tcp://localhost:1883"
+  wait_for_log ddsr-guarded-mqtt "serving GuardedProbe generically on" 150
+  wait_for_log ddsr-guarded-mqtt "published GuardedProbe" 60
+
+  for who in served:guarded-probe-ts forbidden:harness-probe-ts; do
+    expect=${who%%:*}; caller=${who#*:}
+    # shellcheck disable=SC2046
+    podman run -d --replace --name "ddsr-probe-p-$expect" --network=host $(client_args "$caller") \
+      -e BROKER_URL="$BROKER_URL" -e EXPECT="$expect" \
+      ddsr/ts guarded-probe.ts >/dev/null
+    CONTAINERS+=("ddsr-probe-p-$expect")
+    probe_p_rc=$(podman wait "ddsr-probe-p-$expect")
+    podman logs "ddsr-probe-p-$expect" >"$WORK/probe-p-$expect.log" 2>&1
+    if [ "$probe_p_rc" != "0" ]; then
+      echo "SCENARIO P FAILED ($caller, expected $expect)"; cat "$WORK/probe-p-$expect.log"
+      podman logs ddsr-guarded-mqtt 2>&1 | tail -40; exit 1
+    fi
+    grep -E '  [✓✗] ' "$WORK/probe-p-$expect.log" || true
+  done
+  podman logs ddsr-guarded-mqtt >"$WORK/guarded-mqtt.log" 2>&1
+  grep -q "403 GuardedProbe/echo: harness-probe-ts lacks \[probe-caller\]" "$WORK/guarded-mqtt.log" \
+    || { echo "SCENARIO P FAILED: the provider did not log the refusal"; tail -40 "$WORK/guarded-mqtt.log"; exit 1; }
+  podman stop -t 20 ddsr-guarded-mqtt >/dev/null 2>&1 || true
+  echo "Scenario P OK: over MQTT the provider verified the token from the envelope and held echo to its role"
+else
+  echo "Scenario P skipped: a per-call check needs an issuer to verify against (HARNESS_AUTH=none)"
+fi
+
 # ============================================================ Scenario Z
 log "Scenario Z: a messaging connection that gives up withdraws what it served (#297)"
 # BindingProbe served over mosquitto by configuration, as in J — once by
@@ -1037,4 +1081,4 @@ fi
 echo "Scenario H OK: PROVIDER_LOST reached the consumer $H_LATENCY_MS ms after SIGKILL (heartbeat 2 s, two missed + sweep)"
 grep -E '  [✓✗]' "$WORK/probe-h.log" || true
 
-log "HARNESS (podman) PASSED (A + B + C + D + E + I + R + S + K + J + Z + U + Q + F + G + H)"
+log "HARNESS (podman) PASSED (A + B + C + D + E + I + R + S + K + J + P + Z + U + Q + F + G + H)"

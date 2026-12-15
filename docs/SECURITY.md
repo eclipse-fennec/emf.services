@@ -78,8 +78,8 @@ The concrete schemes:
 
 - **`BearerTokenScheme`** — `issuer` (required), `audiences[*]`,
   `jwksUri`, `scopeClaim`. The token travels in the `Authorization`
-  header over REST and as a user property of the request message over
-  MQTT 5. The serving node verifies signature, issuer, audience and
+  header over REST and as the CloudEvents extension `bearertoken` of the
+  call's envelope over MQTT and AMQP (#345). The serving node verifies signature, issuer, audience and
   lifetime itself on every call, whether or not a gateway in front of it
   already did.
 - **`MutualTlsScheme`** — `trustedIssuers[*]`. The principal is the
@@ -265,10 +265,28 @@ cannot. The TypeScript client does the same (#341), with
 `callerIdentity(tokens, verifier)` as the identity. See
 [Client components](CLIENT_COMPONENTS.md).
 
-Over MQTT the messaging broker is the enforcement point
+Over MQTT and AMQP the messaging broker is the first enforcement point
 (`ConnectionScheme`): identity on the connection, ACL on the topic
-trees. A per-message token as a CloudEvents extension is possible but
-visible to the messaging broker in clear; it is not the first choice.
+trees. Where a flavor also names a `BearerTokenScheme`, the serving node
+checks each call itself (#345): the caller puts a token for the flavor's
+audience into the envelope as the extension `bearertoken` (the same for
+MQTT 3.1.1, MQTT 5 and AMQP, in Java and TypeScript), the dispatcher
+verifies it through the `TokenVerifier` seam (`security.jwt` registers
+one over its `JwtVerifier`; TS: `MqttOperationServer({ verifier })`) and
+asks `CallGuard` about the operation — the decision REST makes. A token
+that does not verify is `401` even for an open operation, a token on a
+node without a verifier is `401`, the refusal reaches the caller as a
+`Diagnostic` with code `401`/`403` and the reason, and the handler is
+never asked; a stream is refused at `open`, its session ends with the
+same `Diagnostic`. A broadcast is not checked per message (nobody calls
+it) and stays the ACL's. The generic messaging distribution announces
+the scheme when its configuration names an `issuer` (`audiences`,
+`jwks.uri`, `scope.claim` as for REST); a Java caller binds its token
+supplier through `provider.tokens.target` on the messaging invoker
+(default `(fennec.tokens=none)`), a TS caller passes `tokenSupplier` to
+the plugin. The token is visible to the messaging broker in clear: run
+such a flavor over TLS and keep the request trees under an ACL, so
+nobody but the provider reads them. Proof: podman scenario P.
 
 A gateway in front of the broker — the APISIX pattern — is a deployment
 option, never a requirement. The broker verifies itself, like the
@@ -832,6 +850,7 @@ Open, in the order they will come up:
 | token supplier for the broker in both SDKs (`TokenSupplier`, `…security.oauth`, `clientCredentials`) | implemented — slice 4 |
 | Keycloak in both harnesses, harness secured by default, scenario N for the open path | implemented — slice 4, see [Harness](HARNESS.md#secured-by-default) |
 | roles per operation enforced by the generic REST dispatcher, `bearer-optional`, fail-closed serving (REST and MQTT) | implemented — slice 3, see §7b |
+| roles per operation over MQTT and AMQP: token in the envelope, checked by the serving node (Java and TS) | implemented — #345, see §4 |
 | token per target audience in both SDKs | implemented — slice 3 |
 | RSA: `@RolesAllowed` → requirement, node identity in the role configuration, `fennec.bearer` on export and import, the proxy calls with the node's token | implemented — slice 3, see §7b and [RSA](RSA.md#who-may-call) |
 | role matrix on the broker's own contracts (`service-provider` / `service-consumer` / `service-admin`) | implemented — see §3 and §7c |

@@ -110,8 +110,11 @@ public final class Derivation {
 					"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
 		}
 		contracts(plan, settings);
-		client(plan, settings);
+		// The invoker's configuration before the client's: its token source
+		// is a static reference, and a client that came up first would be
+		// rebuilt with it.
 		messagingConnections(plan, settings, true);
+		client(plan, settings);
 		distribution(plan, settings);
 		discovery(plan, settings);
 		plan.add(admin(settings, "(ddsr.rsa.flavor=" + settings.effectiveDistributionFlavor() + ")"));
@@ -131,8 +134,8 @@ public final class Derivation {
 		List<DerivedConfiguration> plan = new ArrayList<>();
 		identity(plan, settings, false);
 		contracts(plan, settings);
-		client(plan, settings);
 		messagingConnections(plan, settings, false);
+		client(plan, settings);
 		discovery(plan, settings);
 		plan.add(admin(settings, NO_DISTRIBUTION));
 		plan.add(topology(settings));
@@ -340,11 +343,22 @@ public final class Derivation {
 		}
 		// And when they give up on their broker (#297), said once for all.
 		reconnect(connection, settings);
-		if (!messaging || connection.isEmpty()) {
+		if (!messaging) {
 			return;
 		}
-		plan.add(DerivedConfiguration.of(INVOKER_MESSAGING_PID, Map.copyOf(connection)));
-		if (servesOverMessaging) {
+		// Where the invoker's tokens for providers come from (#345), as on
+		// the REST transport: a provider whose messaging flavor names a
+		// bearer scheme is called with a token in the envelope.
+		// Without tokens the invoker's default (none) is what is meant, and
+		// nothing needs saying.
+		Map<String, Object> invoker = new LinkedHashMap<>(connection);
+		if (identity.callsWithToken()) {
+			invoker.put("provider.tokens.target", tokens(true));
+		}
+		if (!invoker.isEmpty()) {
+			plan.add(DerivedConfiguration.of(INVOKER_MESSAGING_PID, Map.copyOf(invoker)));
+		}
+		if (servesOverMessaging && !connection.isEmpty()) {
 			plan.add(DerivedConfiguration.of(CONNECTION_MESSAGING_PID, Map.copyOf(connection)));
 		}
 	}

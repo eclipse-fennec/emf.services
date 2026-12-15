@@ -970,3 +970,94 @@ describe('a stream a service returns travels over the messaging broker', () => {
     await server.stop();
   });
 });
+
+// #345: a flavor that names a bearer scheme is checked per call, from the
+// token the call carries in its envelope.
+describe('who calls, over messaging', () => {
+  function guardedPayments() {
+    const { flavor, charge } = paymentMqttFlavor();
+    const bearer = factory.createBearerTokenScheme();
+    bearer.name = 'bearer';
+    bearer.issuer = 'http://idp/realms/fennec';
+    bearer.audiences.push('payments');
+    flavor.securitySchemes.push(bearer);
+    const writer = factory.createSecurityRequirement();
+    writer.authenticated = true;
+    writer.scopes.push('payment-writer');
+    charge.security = writer;
+    return { flavor, charge };
+  }
+
+  /** Takes "<subject>:<scope>,<scope>" as a token; "bad" does not verify. */
+  const verifier = {
+    verify: async (token: string) => {
+      if (token === 'bad') throw new Error('signature does not verify');
+      const [subject, scopes] = token.split(':');
+      return { subject, issuer: 'http://idp/realms/fennec', scopes: scopes ? scopes.split(',') : [] };
+    },
+  };
+
+  async function call(token: string | undefined, options: { verifier?: typeof verifier } = { verifier }) {
+    const { flavor, charge } = guardedPayments();
+    const { broker, clientFactory } = testHarness();
+    const seen: string[] = [];
+    broker.onPublish((topic, payload) => {
+      if (topic === 'ddsr/rpc/payments/charge') {
+        seen.push(readStructured(payload).attributes.extensions.bearertoken ?? '');
+      }
+    });
+    let asked = 0;
+    const server = new MqttOperationServer(flavor, {
+      charge: (args) => { asked++; return 1000 - Number(args.amount); },
+    }, { clientFactory, log: () => undefined, ...options });
+    await server.start();
+    const audiences: Array<string | undefined> = [];
+    const plugin = new MqttFlavorPlugin({
+      clientFactory, log: () => undefined,
+      tokenSupplier: token === undefined ? undefined : async (audience) => { audiences.push(audience); return token; },
+    });
+    const outcome = await plugin.invoke(charge, { amount: 10 }, flavor, firstOpFlavor(flavor))
+      .then(value => ({ value }), (error: unknown) => ({ error: error as Error }));
+    await plugin.close();
+    await server.stop();
+    return { outcome, asked, seen, audiences };
+  }
+
+  it('carries the token for the flavor\'s audience in the envelope, and the caller with the role is served', async () => {
+    const { outcome, asked, seen, audiences } = await call('shop:payment-writer');
+
+    expect(outcome).toEqual({ value: 990 });
+    expect(asked).toBe(1);
+    expect(seen).toEqual(['shop:payment-writer']);
+    expect(audiences).toEqual(['payments']);
+  });
+
+  it('refuses a caller without the role with 403, naming it, and never asks the handler', async () => {
+    const { outcome, asked } = await call('shop:payment-reader');
+
+    expect(outcome.error?.message).toMatch(/charge needs payment-writer/);
+    expect(asked).toBe(0);
+  });
+
+  it('refuses a token that does not verify, without saying why', async () => {
+    const { outcome, asked } = await call('bad');
+
+    expect(outcome.error?.message).toMatch(/needs a verified caller/);
+    expect(outcome.error?.message).not.toMatch(/signature/);
+    expect(asked).toBe(0);
+  });
+
+  it('refuses rather than trusts a token where the node has no verifier', async () => {
+    const { outcome, asked } = await call('shop:payment-writer', {});
+
+    expect(outcome.error).toBeDefined();
+    expect(asked).toBe(0);
+  });
+
+  it('fails a guarded call before sending it when the node has no token supplier', async () => {
+    const { outcome, seen } = await call(undefined);
+
+    expect(outcome.error?.message).toMatch(/needs a bearer token of http:\/\/idp\/realms\/fennec/);
+    expect(seen).toEqual([]);
+  });
+});

@@ -36,6 +36,9 @@ import org.junit.jupiter.api.Test;
  */
 class RestServiceInvokerBearerTest {
 
+	/** A node that shows no token, as NoTokens in client.java is. */
+	private static final TokenSupplier NO_TOKENS = () -> null;
+
 	private static final ServicesFactory F = ServicesFactory.eINSTANCE;
 
 	/** Hands out "token-for-<audience>" and remembers who asked for what. */
@@ -82,7 +85,7 @@ class RestServiceInvokerBearerTest {
 	void aGuardedOperationOnANodeWithoutTokensFailsSayingWhy() throws Exception {
 		RestOperationFlavor op = operation(true);
 
-		assertThatThrownBy(() -> invoker(new NoTokens()).bearerFor(flavorWithScheme(op), op, "record"))
+		assertThatThrownBy(() -> invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op, "record"))
 				.isInstanceOf(DdsrException.class)
 				.hasMessageContaining("provider.tokens.target");
 	}
@@ -91,7 +94,7 @@ class RestServiceInvokerBearerTest {
 	void anOpenOperationOfAGuardedTargetNeedsNoToken() throws Exception {
 		RestOperationFlavor op = operation(false);
 
-		assertThat(invoker(new NoTokens()).bearerFor(flavorWithScheme(op), op, "version")).isNull();
+		assertThat(invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op, "version")).isNull();
 	}
 
 	private static RestServiceInvoker invoker(TokenSupplier tokens) throws Exception {

@@ -11,7 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-package org.eclipse.fennec.services.client.rest.internal;
+package org.eclipse.fennec.services.client.internal;
 
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.osgi.service.component.annotations.Component;
@@ -25,6 +25,11 @@ import org.osgi.service.component.annotations.Component;
  * service being absent. A reference that may be absent cannot tell "not
  * configured" from "not started yet", and a node that calls in between
  * calls without the token it was configured to show.
+ *
+ * <p>Here and not in a transport, because every transport binds it: the
+ * REST transport and the messaging invoker both take {@code (fennec.tokens=none)}
+ * as their default target, and a node with only one of them must still
+ * find it.
  */
 @Component(property = TokenSupplier.KIND + "=" + TokenSupplier.KIND_NONE)
 public final class NoTokens implements TokenSupplier {

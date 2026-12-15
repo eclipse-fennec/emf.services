@@ -37,6 +37,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.flavor.rest.RestPlacement;
+import org.eclipse.fennec.services.common.TokenSupplier;
 import org.junit.jupiter.api.Test;
 
 import jakarta.ws.rs.client.Invocation;
@@ -45,6 +46,9 @@ import jakarta.ws.rs.core.Response;
 
 /** An endpoint that asks for an API key gets the one configured for it (#299). */
 class RestServiceInvokerApiKeyTest {
+
+	/** A node that shows no token, as NoTokens in client.java is. */
+	private static final TokenSupplier NO_TOKENS = () -> null;
 
 	private static final ServicesFactory F = ServicesFactory.eINSTANCE;
 	private static final String PETSTORE = "http://petstore:8080/api/v3/pet/1";
@@ -127,7 +131,7 @@ class RestServiceInvokerApiKeyTest {
 
 	private static RestServiceInvoker invoker(ConfiguredApiKey key) throws Exception {
 		RestTransport transport = new RestTransport();
-		set(transport, RestTransport.class, "providerTokens", new NoTokens());
+		set(transport, RestTransport.class, "providerTokens", NO_TOKENS);
 		transport.addApiKey(key);
 		RestServiceInvoker invoker = new RestServiceInvoker();
 		set(invoker, RestServiceInvoker.class, "tx", transport);

@@ -35,6 +35,9 @@ import jakarta.ws.rs.core.MultivaluedMap;
  */
 class RestTransportAuthorizationTest {
 
+	/** A node that shows no token, as NoTokens in client.java is. */
+	private static final TokenSupplier NO_TOKENS = () -> null;
+
 	private static final URI BROKER = URI.create("http://broker.test:8887/ddsr/rest");
 
 	@Test
@@ -70,7 +73,7 @@ class RestTransportAuthorizationTest {
 		// Discovery over the node's certificate, calls over tokens: the
 		// configuration targets the supplier without tokens for the
 		// broker and the real one for the providers.
-		RestTransport transport = transport(new NoTokens());
+		RestTransport transport = transport(NO_TOKENS);
 		set(transport, "providerTokens", (TokenSupplier) () -> "t0k3n");
 
 		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/catalog/").containsKey(HttpHeaders.AUTHORIZATION))
@@ -80,7 +83,7 @@ class RestTransportAuthorizationTest {
 
 	@Test
 	void aNodeConfiguredWithoutTokensAddsNothing() throws Exception {
-		RestTransport transport = transport(new NoTokens());
+		RestTransport transport = transport(NO_TOKENS);
 
 		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/catalog/").containsKey(HttpHeaders.AUTHORIZATION))
 				.isFalse();
@@ -110,7 +113,7 @@ class RestTransportAuthorizationTest {
 		RestTransport transport = new RestTransport();
 		set(transport, "baseUrl", BROKER);
 		set(transport, "brokerTokens", tokens);
-		set(transport, "providerTokens", new NoTokens());
+		set(transport, "providerTokens", NO_TOKENS);
 		return transport;
 	}
 

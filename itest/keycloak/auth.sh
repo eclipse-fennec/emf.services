@@ -169,7 +169,9 @@ wait_for_broker_contracts() { # [base-url [curl-args...]] — the main broker by
   local base="${1:-$BROKER_URL}" probe method path status waited=0
   local -a body
   [ $# -gt 0 ] && shift
-  for probe in "GET catalog" "POST implementations/" "GET references" "PUT models/"; do
+  # /registry is hand-written, beside the generic contracts, and comes up
+  # on its own; the role matrix asked it once before it was there (404).
+  for probe in "GET catalog" "POST implementations/" "GET references" "PUT models/" "GET registry"; do
     method="${probe%% *}"
     path="${probe#* }"
     body=()

@@ -231,6 +231,19 @@ provider builds its own:
    about callers selects a `fennec-auth-*` filter, so an application
    that states no mode does not serve it. `JavaContracts` reads `"**"`
    back as a requirement without scopes.
+   The decision itself is made in one place (#346): `CallGuard` in the
+   api bundle (`common`) holds an operation's requirement against the
+   verified principal, or its absence. It answers with nothing, a `401`
+   refusal, or a `403` refusal naming the missing scopes, and
+   `CallGuard.as` makes the call with `CallPrincipal` bound. How the
+   principal was established stays with each path, because it depends
+   on where the credential travels: over REST the JAX-RS filters of the
+   application's mode, in process the node's `CallerIdentity`. The
+   generic REST dispatcher, `RolesAllowedFeature` and the LOCAL invoker
+   ask the guard and turn its refusal into their own form. The
+   TypeScript twin is `checkCall` in `@ddsr/client`, asked by the REST
+   dispatcher and by `LocalCalls`. `BrokerRoles` keeps its own reading
+   on purpose: on the broker, no principal means mode `none`.
 3. **Both SDKs get a credential seam.** For the broker this is built
    (slice 4): `TokenSupplier` in the api bundle, put on calls under the
    broker URL by `RestTransport`; `tokenSupplier` in the TypeScript

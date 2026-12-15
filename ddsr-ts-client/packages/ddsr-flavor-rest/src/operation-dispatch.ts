@@ -21,10 +21,10 @@ import type {
 } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
-  bearerScheme, demandsAuthentication, effectiveRequirement, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
+  bearerScheme, checkCall, demandsAuthentication, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
   serializeToXmi,
 } from '@ddsr/client';
-import type { CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
+import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
 
 /**
@@ -285,13 +285,8 @@ async function refusal(operation: ServiceOperation, headers: Record<string, stri
   } else if (mode === 'bearer') {
     return unauthorized;
   }
-  if (!demandsAuthentication(operation)) {
-    return undefined;
-  }
-  if (scopes === undefined) {
-    return unauthorized;
-  }
-  return forbidden(operation, scopes);
+  const refused = checkCall(operation, scopes);
+  return refused?.status === 401 ? unauthorized : answer(refused);
 }
 
 /**
@@ -314,16 +309,16 @@ function certificateRefusal(operation: ServiceOperation, certificate: ClientCert
     log(`401 ${operation.name}: ${String((rejected as Error)?.message ?? rejected)}`);
     return unauthorized;
   }
-  return demandsAuthentication(operation) ? forbidden(operation, scopes) : undefined;
+  return answer(checkCall(operation, scopes));
 }
 
-/** 403 naming the scopes (roles) the operation needs and the caller lacks, or nothing. */
-function forbidden(operation: ServiceOperation, scopes: readonly string[]): DispatchResult | undefined {
-  const required = toArray<string>(effectiveRequirement(operation)?.scopes);
-  const missing = required.filter(scope => !scopes.includes(scope));
-  return missing.length > 0
-    ? { status: 403, body: `${operation.name} needs ${missing.join(', ')}`, contentType: 'text/plain' }
-    : undefined;
+/**
+ * The answer to a refusal of the guard every serving path shares (#346):
+ * here only ever 403 naming the scopes (roles) the caller lacks, since a
+ * missing caller was answered before.
+ */
+function answer(refused: CallRefusal | undefined): DispatchResult | undefined {
+  return refused ? { status: refused.status, body: refused.reason, contentType: 'text/plain' } : undefined;
 }
 
 /**

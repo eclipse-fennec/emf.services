@@ -18,7 +18,8 @@ import type { Parameter, ServiceFlavor, ServiceImplementation, ServiceOperation 
 import { NO_TRACER, carrierOver, type CallTracer } from '@ddsr/telemetry';
 import { DdsrClientError, DdsrServiceError, DdsrTransportError } from '../api/errors.js';
 import { declaredRaisedBy } from '../declared-errors.js';
-import { bearerScheme, demandsAuthentication, effectiveRequirement } from '../internal/security-requirements.js';
+import { bearerScheme, demandsAuthentication } from '../internal/security-requirements.js';
+import { checkCall } from '../internal/call-guard.js';
 import type { TokenSupplier } from '../internal/bearer-token.js';
 import type { JwtVerifier, VerifiedPrincipal } from '../internal/jwt-verifier.js';
 import { toArray } from '../internal/emf-util.js';
@@ -135,10 +136,10 @@ export class LocalCalls {
       throw new DdsrClientError(`401 ${operation.name}: this runtime has no identity the provider accepts`
         + ` (${String((rejected as Error)?.message ?? rejected)})`);
     }
-    const missing = toArray<string>(effectiveRequirement(operation)?.scopes)
-      .filter(scope => !principal.scopes.includes(scope));
-    if (missing.length > 0) {
-      throw new DdsrClientError(`403 ${operation.name} needs ${missing.join(', ')}`);
+    // The decision the provider's dispatcher would make (#346).
+    const refused = checkCall(operation, principal.scopes);
+    if (refused) {
+      throw new DdsrClientError(`${refused.status} ${refused.reason}`);
     }
   }
 }

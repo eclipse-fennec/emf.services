@@ -41,7 +41,8 @@ import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.client.DdsrServiceException;
 import org.eclipse.fennec.services.client.ServiceInvoker;
 import org.eclipse.fennec.services.client.ServiceLocator;
-import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.common.CallGuard;
+import org.eclipse.fennec.services.common.CallGuard.Refusal;
 import org.eclipse.fennec.services.common.CallerIdentity;
 import org.eclipse.fennec.services.common.DeclaredErrors;
 import org.eclipse.fennec.services.common.SecurityRequirements;
@@ -213,38 +214,36 @@ final class LocalServiceInvoker implements ServiceInvoker {
 				calling.failed(refused);
 				throw refused;
 			}
-			Principal before = CallPrincipal.current();
-			CallPrincipal.set(caller);
-			try (CallSpan serving = watching.serving(subject, TraceCarrier.over(context))) {
-				serving.attribute("rpc.system", "fennec.services")
-						.attribute("rpc.service", contract.getName())
-						.attribute("fennec.flavor", FLAVOR);
-				try {
-					return endpoint.call(service -> dispatch(service, operation, args));
-				} catch (IllegalStateException notThere) {
-					// No implementation behind the endpoint right now: to the
-					// caller what a provider not answering is (#59).
-					DdsrException failed = DdsrException.transport("'" + operationName
-							+ "' has no implementation served here right now: " + notThere.getMessage(), notThere);
-					serving.failed(failed);
-					calling.failed(failed);
-					throw failed;
-				} catch (InvocationTargetException raised) {
-					RuntimeException failed = failure(operation, raised.getCause());
-					serving.failed(raised.getCause());
-					calling.failed(failed);
-					throw failed;
-				} catch (ReflectiveOperationException unanswerable) {
-					DdsrException failed = new DdsrException("'" + operationName
-							+ "' cannot be called on the service served here: " + unanswerable.getMessage(),
-							unanswerable);
-					serving.failed(failed);
-					calling.failed(failed);
-					throw failed;
+			return CallGuard.as(caller, () -> {
+				try (CallSpan serving = watching.serving(subject, TraceCarrier.over(context))) {
+					serving.attribute("rpc.system", "fennec.services")
+							.attribute("rpc.service", contract.getName())
+							.attribute("fennec.flavor", FLAVOR);
+					try {
+						return endpoint.call(service -> dispatch(service, operation, args));
+					} catch (IllegalStateException notThere) {
+						// No implementation behind the endpoint right now: to the
+						// caller what a provider not answering is (#59).
+						DdsrException failed = DdsrException.transport("'" + operationName
+								+ "' has no implementation served here right now: " + notThere.getMessage(), notThere);
+						serving.failed(failed);
+						calling.failed(failed);
+						throw failed;
+					} catch (InvocationTargetException raised) {
+						RuntimeException failed = failure(operation, raised.getCause());
+						serving.failed(raised.getCause());
+						calling.failed(failed);
+						throw failed;
+					} catch (ReflectiveOperationException unanswerable) {
+						DdsrException failed = new DdsrException("'" + operationName
+								+ "' cannot be called on the service served here: " + unanswerable.getMessage(),
+								unanswerable);
+						serving.failed(failed);
+						calling.failed(failed);
+						throw failed;
+					}
 				}
-			} finally {
-				CallPrincipal.set(before);
-			}
+			});
 		}
 	}
 
@@ -271,10 +270,11 @@ final class LocalServiceInvoker implements ServiceInvoker {
 			throw new DdsrException("'" + operation.getName() + "' demands a caller: " + unverified.getMessage()
 					+ " (401)", unverified);
 		}
-		List<String> missing = SecurityRequirements.missingScopes(operation, caller.getScopes());
-		if (!missing.isEmpty()) {
-			throw new DdsrException("'" + operation.getName() + "' needs " + missing + ", and "
-					+ caller.getSubject() + " does not hold them (403)");
+		// The decision the provider's dispatcher would make (#346).
+		Optional<Refusal> refused = CallGuard.check(operation, caller);
+		if (refused.isPresent()) {
+			throw new DdsrException("'" + operation.getName() + "' needs " + refused.get().missing() + ", and "
+					+ caller.getSubject() + " does not hold them (" + refused.get().status() + ")");
 		}
 		return caller;
 	}

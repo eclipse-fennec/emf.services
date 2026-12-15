@@ -40,7 +40,6 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.Parameter;
-import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RestExceptionBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
@@ -49,11 +48,11 @@ import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
+import org.eclipse.fennec.services.common.CallGuard;
 import org.eclipse.fennec.services.common.CallOrigin;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
-import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.eclipse.fennec.services.invocation.Flows;
@@ -641,22 +640,14 @@ public class RestDispatcher {
 	 * so the answer may say which are missing.
 	 */
 	static Response refusal(ServiceOperation operation) {
-		if (!SecurityRequirements.demandsAuthentication(operation)) {
-			return null;
-		}
-		Principal caller = CallPrincipal.current();
-		if (caller == null) {
-			// The bearer filter turns a request without a valid token away
-			// before it gets here; this is the dispatcher not relying on it.
-			return Response.status(401).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build();
-		}
-		List<String> missing = SecurityRequirements.missingScopes(operation, caller.getScopes());
-		if (!missing.isEmpty()) {
-			return Response.status(403)
-					.entity(operation.getName() + " needs " + String.join(", ", missing))
-					.build();
-		}
-		return null;
+		// The bearer filter turns a request without a valid token away
+		// before it gets here; asking anyway is the dispatcher not relying
+		// on it. The decision is the one every serving path makes (#346).
+		return CallGuard.check(operation, CallPrincipal.current())
+				.map(refused -> refused.unauthenticated()
+						? Response.status(refused.status()).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build()
+						: Response.status(refused.status()).entity(refused.reason()).build())
+				.orElse(null);
 	}
 
 	private static Optional<String> missingRequired(ServiceOperation operation, Map<String, Object> arguments) {

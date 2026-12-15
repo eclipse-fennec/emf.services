@@ -515,8 +515,13 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				}
 				throw new DdsrException("HTTP " + response.getStatus() + ": " + body);
 			}
+			Parameter returned = operationFlavor == null || operationFlavor.getOperation() == null ? null
+					: operationFlavor.getOperation().getReturnValue();
 			if (!response.hasEntity()) {
-				return null;
+				// No content for many values is none of them (#351): an empty
+				// list, as over messaging and locally — not null, which would
+				// make the same contract answer differently per transport.
+				return returned != null && returned.getUpperBound() != 1 ? List.of() : null;
 			}
 			// A model comes back whenever a provider is registered for what
 			// arrived — the message body reader answers that question, and
@@ -529,8 +534,6 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				// sibling roots (#88), and the value is the first of them.
 				// The siblings stay reachable through its references.
 				List<EObject> roots = response.readEntity(XmiBundle.class).roots();
-				Parameter returned = operationFlavor == null || operationFlavor.getOperation() == null ? null
-						: operationFlavor.getOperation().getReturnValue();
 				if (returned != null && returned.getUpperBound() != 1) {
 					// Many values (#302): every root of the return type, in order.
 					return ResultDocument.values(roots, returned.getEType());

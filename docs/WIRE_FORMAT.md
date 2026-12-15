@@ -213,7 +213,9 @@ of them, each object once. A reader takes **every root of the return
 type** as the values, in document order — a root whose class is the
 type or inherits from it; the type is compared as `<nsURI>#//<Name>`,
 so an unresolved href works — and the other roots are context. An
-empty list is `204`, as an absent value is. Java: `ResultDocument.rootsOfAll`
+empty list is `204`, as an absent value is, and a reader takes `204` for a
+many-valued return as the empty list — never as null, so the caller gets
+what it gets over messaging and locally (#351). Java: `ResultDocument.rootsOfAll`
 / `ResultDocument.values`; TypeScript: `resultRoots` / `resultValues` in
 `@ddsr/client`. Over messaging the list is one `EObjectListProperty` (see
 below).

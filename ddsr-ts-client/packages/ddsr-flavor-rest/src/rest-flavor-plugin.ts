@@ -277,6 +277,11 @@ export class RestFlavorPlugin implements FlavorPlugin {
     try {
       const answered = await parseResponse(response);
       const returned = operation.returnValue as { upperBound?: unknown; eType?: unknown } | undefined;
+      if (returned && manyValued(returned.upperBound) && (answered === undefined || answered === null)) {
+        // No content for many values is none of them (#351): an empty
+        // list, as over MQTT and locally - the provider answers one with 204.
+        return [];
+      }
       if (returned && manyValued(returned.upperBound)
         && (isEObject(answered) || (Array.isArray(answered) && answered.every(isEObject)))) {
         // Many values (#302): every root of the return type, in order.

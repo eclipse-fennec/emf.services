@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.common.CallGuard;
 import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 import org.osgi.service.component.annotations.Component;
@@ -124,18 +125,20 @@ public class RolesAllowedFeature implements DynamicFeature {
 			}
 			// Put there by the filter of the application's mode, after it
 			// verified the token or the certificate; under bearer-optional
-			// a call without a token arrives here with none.
-			if (!(request.getProperty(SecurityNames.REQUEST_PRINCIPAL) instanceof VerifiedPrincipal principal)) {
-				refuse(request, Response.status(Response.Status.UNAUTHORIZED)
-						.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build(), "no principal");
-				return;
-			}
-			List<String> missing = scopes.stream().filter(scope -> !principal.hasScope(scope)).toList();
-			if (!missing.isEmpty()) {
-				refuse(request, Response.status(Response.Status.FORBIDDEN)
-						.entity(request.getUriInfo().getPath() + " needs " + String.join(", ", missing)).build(),
-						principal.subject() + " lacks " + missing);
-			}
+			// a call without a token arrives here with none. The decision
+			// is the one every serving path makes (#346).
+			VerifiedPrincipal principal = request.getProperty(SecurityNames.REQUEST_PRINCIPAL) instanceof VerifiedPrincipal
+					verified ? verified : null;
+			String path = request.getUriInfo().getPath();
+			CallGuard.check(path, scopes, principal == null ? null : principal.scopes()).ifPresent(refused -> {
+				if (refused.unauthenticated()) {
+					refuse(request, Response.status(refused.status())
+							.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build(), "no principal");
+				} else {
+					refuse(request, Response.status(refused.status()).entity(refused.reason()).build(),
+							principal.subject() + " lacks " + refused.missing());
+				}
+			});
 		}
 
 		List<String> scopes() {

@@ -37,6 +37,8 @@ export { BrokerHttp, normalizeDiagnostic, isError } from './internal/broker-http
 export { clientOrigin, ORIGIN_HEADER } from './internal/client-origin.js';
 export { clientCredentials, withBearer, RENEW_BEFORE_SECONDS } from './internal/bearer-token.js';
 export { effectiveRequirement, demandsAuthentication, bearerScheme, mutualTlsScheme, apiKeyScheme } from './internal/security-requirements.js';
+export { checkCall, checkScopes } from './internal/call-guard.js';
+export type { CallRefusal } from './internal/call-guard.js';
 export { createJwtVerifier, TokenRejectedError } from './internal/jwt-verifier.js';
 export type { JwtVerifier, JwtVerifierOptions, VerifiedPrincipal } from './internal/jwt-verifier.js';
 export type { TokenSupplier, ClientCredentialsOptions } from './internal/bearer-token.js';

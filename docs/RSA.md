@@ -379,7 +379,9 @@ harness runs as scenario I.
 - **Export is distribution.** Every type in `export.flavors` gets its
   distribution and an admin of its own. A service that names several in
   `service.exported.configs` (or none) is exported once per admin: one
-  endpoint, one announced implementation per flavor.
+  endpoint, one announced implementation per flavor, named after it
+  (`<provider>-<contract>-rest`, `…-mqtt`, `…-amqp`) so that the broker
+  holds them side by side.
 - **Import is invoker.** Every type in `import.flavors` gets an admin
   that imports it, and the client asks the broker for all of them and
   waits for an invoker of each. An admin for a type the node only

@@ -16,12 +16,15 @@ package org.eclipse.fennec.services.rsa.distribution.rest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.Flow;
+
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.derive.Broadcast;
 import org.eclipse.fennec.services.derive.JavaContracts;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +42,13 @@ class RestFlavorsTest {
 		double charge(double amount, String currency);
 
 		void record(ServiceInterface document, String note);
+	}
+
+	interface Ticks {
+		Flow.Publisher<Integer> count(int upTo);
+
+		@Broadcast
+		Flow.Publisher<Integer> beats();
 	}
 
 	interface TwoDocuments {
@@ -109,6 +119,17 @@ class RestFlavorsTest {
 				.as("a modelled body is XMI, and the flavor says so")
 				.containsExactly("application/xml");
 		assertThat(operation(flavor, "charge").getConsumes()).as("scalars need no body type").isEmpty();
+	}
+
+	@Test
+	void aStreamOfScalarsIsADocumentPerValue() {
+		// Found by running it (scenario O): each value of a stream or a
+		// broadcast travels as a ServiceInvocationResult, and text/plain has
+		// no encoding for that document - every value failed to be written.
+		RestFlavor flavor = flavorOf(Ticks.class);
+
+		assertThat(operation(flavor, "count").getProduces()).containsExactly("application/xml");
+		assertThat(operation(flavor, "beats").getProduces()).containsExactly("application/xml");
 	}
 
 	@Test

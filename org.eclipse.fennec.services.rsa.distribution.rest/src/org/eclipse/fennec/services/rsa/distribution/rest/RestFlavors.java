@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import java.util.Locale;
 
+import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
@@ -66,6 +67,11 @@ final class RestFlavors {
 		return slot.getEType() != null;
 	}
 
+	/** Whether a slot's values arrive one after another, each in a document of its own. */
+	private static boolean arrivesOverTime(Parameter slot) {
+		return slot.getDelivery() == Delivery.STREAM || slot.getDelivery() == Delivery.BROADCAST;
+	}
+
 	/** A flavor for {@code contract}, mounted under {@code basePath}. */
 	static RestFlavor flavorFor(ServiceInterface contract, String basePath) {
 		RestFlavor flavor = ServicesFactory.eINSTANCE.createRestFlavor();
@@ -93,8 +99,14 @@ final class RestFlavors {
 		// scalar is text, and saying XML about an integer is not a
 		// harmless inaccuracy — there is no writer for it, so the call
 		// fails with a 500 that says nothing.
-		if (operation.getReturnValue() != null) {
-			operationFlavor.getProduces().add(isModel(operation.getReturnValue()) ? XMI : TEXT);
+		//
+		// A stream or a broadcast is the exception: what travels there is
+		// not the value but one ServiceInvocationResult document per value
+		// (RestStreams), and a document needs a model encoding even when
+		// the value inside it is an integer.
+		Parameter returned = operation.getReturnValue();
+		if (returned != null) {
+			operationFlavor.getProduces().add(isModel(returned) || arrivesOverTime(returned) ? XMI : TEXT);
 		}
 
 		boolean bodyTaken = false;

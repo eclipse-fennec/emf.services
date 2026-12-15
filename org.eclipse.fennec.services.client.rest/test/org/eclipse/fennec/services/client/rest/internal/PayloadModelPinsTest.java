@@ -28,6 +28,7 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.fennec.services.ModelReference;
@@ -36,6 +37,7 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.junit.jupiter.api.Test;
 
 /** A provider hands in its payload models and pins the broker's fingerprint (#256). */
@@ -118,5 +120,28 @@ class PayloadModelPinsTest {
 		PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker"));
 
 		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint).containsExactly("fp1:the-providers-own");
+	}
+
+	/**
+	 * The pins are part of sd1, and they land on the object handed to
+	 * addCatalogEntry (#359): its address after the call is the broker's,
+	 * while a copy taken before, or the original of a copy handed in,
+	 * keeps the address of a contract without pins.
+	 */
+	@Test
+	void theAddressOfTheContractAfterPinningIsTheOneWithItsPins() {
+		ServiceInterface original = typedWith((EClass) readings().getEClassifier("Reading"));
+		ServiceInterface sent = EcoreUtil.copy(original);
+
+		PayloadModelPins.pin(sent, ecore -> Optional.of("fp1:from-the-broker"));
+
+		assertThat(ContractAddressing.fingerprint(sent)).as("the pins move the address")
+				.isNotEqualTo(ContractAddressing.fingerprint(original));
+		ServiceInterface asTheBrokerHoldsIt = EcoreUtil.copy(original);
+		ModelReference pin = ServicesFactory.eINSTANCE.createModelReference();
+		pin.setNsURI("http://example.org/readings/1.0");
+		pin.setFingerprint("fp1:from-the-broker");
+		asTheBrokerHoldsIt.getModels().add(pin);
+		assertThat(ContractAddressing.fingerprint(sent)).isEqualTo(ContractAddressing.fingerprint(asTheBrokerHoldsIt));
 	}
 }

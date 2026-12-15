@@ -258,7 +258,12 @@ Four things to know:
   (`EPackageConfigurator.FINGERPRINT`). A different version of a
   payload model then moves the contract's sd1, and a consumer without
   your model fetches it from the broker. Nothing to do in provider
-  code; a pin you set yourself stays.
+  code; a pin you set yourself stays. The pins are added to the very
+  object you pass to `addCatalogEntry`, and they are part of sd1: the
+  contract's address (`ContractAddressing.fingerprint`) is that object's,
+  taken after the call. Passing a copy and computing on the original
+  gives the address of a contract without pins, which the broker does
+  not hold (#359).
 - **`upperBound = -1` is what separates `list` from `get`.** Both reach
   the sd1 fingerprint, so changing a result from one instance to a list
   is a contract change and shows up as one.

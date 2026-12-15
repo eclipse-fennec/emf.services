@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.util.concurrent.Flow;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -73,30 +74,49 @@ final class SseStream implements StreamingOutput {
 	public void write(OutputStream out) throws IOException {
 		LinkedBlockingQueue<Object> signals = new LinkedBlockingQueue<>();
 		AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
-		try {
-			values.subscribe(new Flow.Subscriber<>() {
+		AtomicBoolean left = new AtomicBoolean();
+		Flow.Subscriber<Object> subscriber = new Flow.Subscriber<>() {
 
-				@Override
-				public void onSubscribe(Flow.Subscription given) {
-					subscription.set(given);
+			@Override
+			public void onSubscribe(Flow.Subscription given) {
+				subscription.set(given);
+				// The writer may have gone before the subscription arrived
+				// on its own thread: then this is the one place to stop it.
+				if (left.get()) {
+					given.cancel();
+				} else {
 					given.request(1);
 				}
+			}
 
-				@Override
-				public void onNext(Object value) {
-					signals.add(new Value(value));
-				}
+			@Override
+			public void onNext(Object value) {
+				signals.add(new Value(value));
+			}
 
-				@Override
-				public void onError(Throwable failure) {
-					signals.add(new Failure(failure));
-				}
+			@Override
+			public void onError(Throwable failure) {
+				signals.add(new Failure(failure));
+			}
 
-				@Override
-				public void onComplete() {
-					signals.add(END);
-				}
-			});
+			@Override
+			public void onComplete() {
+				signals.add(END);
+			}
+		};
+		// Subscribed on a thread of its own, never on this one: a source
+		// that pushes on the subscribing thread (a PushStream over a plain
+		// Stream) hands over the first value and then waits there for the
+		// next request - which only this thread, writing, would make. Done
+		// here, it never returned, and not even the headers went out.
+		Thread.ofVirtual().name("fennec-rest-stream").start(() -> {
+			try {
+				values.subscribe(subscriber);
+			} catch (RuntimeException unsubscribable) {
+				signals.add(new Failure(unsubscribable));
+			}
+		});
+		try {
 			// The headers at once, and a comment whenever the stream stays
 			// quiet: a caller with a read timeout must not take a slow stream
 			// for a dead one (RestBroadcast does the same).
@@ -138,6 +158,10 @@ final class SseStream implements StreamingOutput {
 				// the connection is the only one there is to tell
 			}
 		} finally {
+			// Set before cancelling, so that a subscription arriving now is
+			// cancelled by onSubscribe; cancelling one that ended is a no-op.
+			left.set(true);
+			cancel(subscription);
 			done.run();
 		}
 	}

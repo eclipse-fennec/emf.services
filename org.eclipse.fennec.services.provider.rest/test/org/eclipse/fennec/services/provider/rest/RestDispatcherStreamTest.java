@@ -15,12 +15,15 @@ package org.eclipse.fennec.services.provider.rest;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Flow;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.SubmissionPublisher;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -153,6 +156,40 @@ class RestDispatcherStreamTest {
 			};
 		}
 
+		/**
+		 * Pushes on the subscribing thread, one value per request, as a
+		 * PushStream over a plain Stream does (Ticker.count of the RSA
+		 * example): it returns from subscribe only when it is over.
+		 */
+		public Flow.Publisher<Double> counted() {
+			return subscriber -> {
+				Semaphore asked = new Semaphore(0);
+				AtomicBoolean stop = new AtomicBoolean();
+				subscriber.onSubscribe(new Flow.Subscription() {
+
+					@Override
+					public void request(long n) {
+						asked.release((int) Math.min(n, Integer.MAX_VALUE));
+					}
+
+					@Override
+					public void cancel() {
+						cancelled.set(true);
+						stop.set(true);
+						asked.release();
+					}
+				});
+				for (double value : new double[] { 1.0, 2.0, 3.0 }) {
+					asked.acquireUninterruptibly();
+					if (stop.get()) {
+						return;
+					}
+					subscriber.onNext(value);
+				}
+				subscriber.onComplete();
+			};
+		}
+
 		public Flow.Publisher<Double> broken() {
 			return Flows.failed(new IllegalStateException("the sensor is gone"));
 		}
@@ -207,6 +244,23 @@ class RestDispatcherStreamTest {
 	}
 
 	@Test
+	void aSourceThatPushesOnTheSubscribingThreadStillFlows() throws IOException {
+		// Found by scenario O: subscribed on the writing thread, such a
+		// source handed over its first value and then waited for a request
+		// only that thread could make - nothing was written, not even the
+		// headers, and the caller ran into its read timeout.
+		Response response = call("counted", new Counted(new Sensor()));
+
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		assertTimeoutPreemptively(Duration.ofSeconds(10),
+				() -> ((StreamingOutput) response.getEntity()).write(body));
+		String events = body.toString(UTF_8);
+
+		assertThat(events.split("event: value", -1)).hasSize(4);
+		assertThat(events).contains("event: end");
+	}
+
+	@Test
 	void aFailureIsTheLastEventAndCarriesWhy() throws IOException {
 		Counted service = new Counted(new Sensor());
 		Response response = call("broken", service);
@@ -240,6 +294,12 @@ class RestDispatcherStreamTest {
 		};
 		((StreamingOutput) response.getEntity()).write(gone);
 
+		// The source is subscribed on a thread of its own: a caller gone
+		// before the subscription arrived is told to it when it does.
+		long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+		while (!sensor.cancelled.get() && System.nanoTime() < until) {
+			Thread.onSpinWait();
+		}
 		assertThat(sensor.cancelled).isTrue();
 		assertThat(service.out).hasValue(0);
 	}

@@ -141,7 +141,7 @@ org.eclipse.fennec.services.broker.rest         # JAX-RS endpoints
                                    #   /events (BrokerEvents.events(), a broadcast
                                    #     over SSE, #252)
                                    #   /registry
-                                   #   offers the four API documents as
+                                   #   offers the five API documents as
                                    #     BrokerApiDocument services; broker.core's
                                    #     BrokerSelfPublisher puts every contract
                                    #     into the catalog and publishes the
@@ -154,6 +154,10 @@ org.eclipse.fennec.services.broker.rest         # JAX-RS endpoints
                                    #   /events is generic too since #252: the
                                    #     contract BrokerEvents, events() a
                                    #     broadcast; BrokerEventsRest is its source
+                                   #   /models is generic since #355: the
+                                   #     contract BrokerModels (handIn, fetch),
+                                   #     BrokerModelsRest the service; the bound
+                                   #     on a large body is the dispatcher's
 
 org.eclipse.fennec.services.xmi.codec           # shared: server and client side, no transport
                                    #   XmiCodec (CSO<ResourceSet>)
@@ -437,11 +441,11 @@ inspect `severity` and `code` instead of catching a
 ### 3.1 Self-publish (the broker registers itself)
 
 In process — no wire. The `BrokerSelfPublisher` (broker.core, private
-package) puts four ServiceInterfaces (`BrokerCatalog`,
-`BrokerImplementations`, `BrokerLookup`, `BrokerEvents`) into the catalog
+package) puts five ServiceInterfaces (`BrokerCatalog`,
+`BrokerImplementations`, `BrokerLookup`, `BrokerEvents`, `BrokerModels`) into the catalog
 and publishes the provider `ddsr-broker` with a RestFlavor
 `host=<the public.url authority>`, `basePath=<the public.url path>`. The
-four documents live in broker.rest, which serves them, and reach the
+five documents live in broker.rest, which serves them, and reach the
 publisher as `BrokerApiDocument` services. A bundle serving another
 contract beside the broker offers its document the same way, and the
 self-publisher announces it like the broker's own — the tag overlay's
@@ -624,7 +628,7 @@ host as in the container — see [DEPLOYMENT.md](DEPLOYMENT.md).
    `org.eclipse.fennec.services.broker.rest` in Eclipse, or
    `./gradlew :org.eclipse.fennec.services.broker.rest:run.broker`.
    It listens on `http://192.168.1.6:8887/ddsr/rest` and self-publishes
-   its four broker APIs.
+   its five broker APIs (catalog, implementations, lookup, events, models).
 
 2. **Start the Java payment provider**: `payment-provider.bndrun` from
    `org.eclipse.fennec.services.examples.payment`. It listens on

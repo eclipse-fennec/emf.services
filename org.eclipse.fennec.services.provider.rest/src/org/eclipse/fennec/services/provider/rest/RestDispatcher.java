@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -28,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
+import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -136,6 +138,15 @@ public class RestDispatcher {
 	private final CallTracer tracer;
 	private final boolean enforce;
 	private final long maxBodyBytes;
+
+	/** The one body beyond the backstop this dispatcher reads at a time. */
+	final Semaphore largeBodies = new Semaphore(1);
+
+	/** The most {@code max.body.bytes} may ask for: 64 MiB. */
+	static final long CEILING = 64L * 1024 * 1024;
+
+	/** Seconds a caller turned away for a concurrent large body is told to wait. */
+	static final int RETRY_AFTER_SECONDS = 5;
 	private final Map<String, RestBroadcast> broadcasts = new ConcurrentHashMap<>();
 
 	/**
@@ -195,7 +206,13 @@ public class RestDispatcher {
 	RestDispatcher(RestFlavor flavor, Supplier<ServiceObjects<Object>> implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, boolean enforce,
 			long maxBodyBytes) {
-		this.maxBodyBytes = WireBody.effective(maxBodyBytes);
+		long requested = WireBody.effective(maxBodyBytes);
+		if (requested > CEILING) {
+			LOG.warning("[DDSR] max.body.bytes for " + contract + " asks for " + requested
+					+ " bytes, more than the ceiling of " + CEILING + "; a body is read up to " + CEILING);
+			requested = CEILING;
+		}
+		this.maxBodyBytes = requested;
 		this.flavor = flavor;
 		this.implementations = implementations;
 		this.contract = contract;
@@ -417,9 +434,26 @@ public class RestDispatcher {
 			return refused;
 		}
 
+		// The one body beyond the backstop this dispatcher reads at a time
+		// (#333, #355): held until the call is answered, because that is
+		// how long the bytes are held.
+		LargeBody large = new LargeBody();
+		try {
+			return dispatchRouted(route.get(), operationFlavor, operation, queryValues, headerValue, entity, large);
+		} finally {
+			large.release();
+		}
+	}
+
+	private Response dispatchRouted(RestRoute route, RestOperationFlavor operationFlavor, ServiceOperation operation,
+			Function<String, List<String>> queryValues, Function<String, String> headerValue, InputStream entity,
+			LargeBody large) {
 		Object body;
 		try {
-			body = body(operationFlavor, entity);
+			body = body(operationFlavor, entity, large);
+		} catch (BodyBusy busy) {
+			return Response.status(503).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+					.entity("another large request body is being read; try again").type(TEXT).build();
 		} catch (WebApplicationException refusal) {
 			// The codec's own word on its refusal — 413 for a body over
 			// the limit, 400 for one it cannot read. Caught here, before
@@ -433,7 +467,7 @@ public class RestDispatcher {
 					.type(TEXT).build();
 		}
 
-		Map<String, Object> arguments = RestArguments.of(operationFlavor, route.get().pathVariables(),
+		Map<String, Object> arguments = RestArguments.of(operationFlavor, route.pathVariables(),
 				queryValues, headerValue, body);
 
 		Optional<String> missing = missingRequired(operation, arguments);
@@ -677,7 +711,7 @@ public class RestDispatcher {
 	 * binds nothing to the body ignores whatever was sent — the contract
 	 * has no slot to put it in.
 	 */
-	private Object body(RestOperationFlavor operationFlavor, InputStream entity) throws IOException {
+	private Object body(RestOperationFlavor operationFlavor, InputStream entity, LargeBody large) throws IOException {
 		Parameter bound = RestArguments.bodyParameter(operationFlavor);
 		if (bound == null || entity == null) {
 			return null;
@@ -690,7 +724,7 @@ public class RestDispatcher {
 			// so both come from there rather than being decided again.
 			byte[] body;
 			try {
-				body = WireBody.readFully(entity, maxBodyBytes);
+				body = readBody(entity, large);
 			} catch (XmiCodecException refusal) {
 				throw XmiHttpErrors.toHttp(refusal);
 			}
@@ -727,11 +761,62 @@ public class RestDispatcher {
 		// memory just the same.
 		String text;
 		try {
-			text = new String(WireBody.readFully(entity, maxBodyBytes), UTF_8);
+			text = new String(readBody(entity, large), UTF_8);
 		} catch (XmiCodecException refusal) {
 			throw XmiHttpErrors.toHttp(refusal);
 		}
 		return text.isEmpty() ? null : text;
+	}
+
+	/**
+	 * A body, read in two steps (#333, generalised for #355): the
+	 * backstop's worth first, as every body; only a dispatcher configured
+	 * for more reads further, and only one such body at a time. A second
+	 * one is turned away rather than held, so that a few callers sending
+	 * the largest documents a deployment allows cannot hold that many times
+	 * the limit in memory.
+	 */
+	private byte[] readBody(InputStream entity, LargeBody large) throws IOException {
+		if (maxBodyBytes <= WireBody.MAX_BYTES) {
+			return WireBody.readFully(entity, maxBodyBytes);
+		}
+		byte[] head = entity.readNBytes(WireBody.MAX_BYTES + 1);
+		if (head.length <= WireBody.MAX_BYTES) {
+			return head;
+		}
+		if (!large.take(largeBodies)) {
+			throw new BodyBusy();
+		}
+		return WireBody.readFully(new SequenceInputStream(new ByteArrayInputStream(head), entity), maxBodyBytes);
+	}
+
+	/** The slot one call may hold for a large body, given back once it is answered. */
+	static final class LargeBody {
+		private Semaphore held;
+
+		boolean take(Semaphore slots) {
+			if (!slots.tryAcquire()) {
+				return false;
+			}
+			held = slots;
+			return true;
+		}
+
+		void release() {
+			if (held != null) {
+				held.release();
+				held = null;
+			}
+		}
+	}
+
+	/** Another large body is being read: try again. */
+	private static final class BodyBusy extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		BodyBusy() {
+			super("busy", null, false, false);
+		}
 	}
 
 	/**

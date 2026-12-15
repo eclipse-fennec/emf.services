@@ -8,3 +8,5 @@ export * from './Payment.js';
 export * from './PaymentProvider.js';
 export * from './BrokerEvents.js';
 export * from './BrokerEventsProvider.js';
+export * from './BrokerModels.js';
+export * from './BrokerModelsProvider.js';

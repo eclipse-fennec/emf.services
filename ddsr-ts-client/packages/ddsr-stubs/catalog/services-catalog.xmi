@@ -147,6 +147,26 @@
       </operations>
       <security authenticated="true"/>
     </catalog>
+    <catalog name="BrokerModels" version="1.0.0" description="The payload models a broker's contracts pin (#256): a provider hands the Ecore of a package in, a consumer fetches one it cannot read a payload without. Which models count is the broker's model source: its own store, or a Model Atlas." addedBy="broker-self-publisher">
+      <security authenticated="true"/>
+      <operations name="handIn" exceptions="/0/@catalog.5/@exceptions.0" description="Hand in the Ecore of one package. The broker keeps it in its own store and answers with the fingerprint it computed — the one a contract pins it by. A document beyond the backstop is turned away (503, Retry-After) while another such one is being read.">
+        <parameters name="model" type="string" description="The Ecore document of one package, as XMI."/>
+        <returnValue name="fingerprint" type="string" description="The fp1 fingerprint the broker computed over the package."/>
+        <security authenticated="true" scopes="service-provider"/>
+      </operations>
+      <operations name="fetch" exceptions="/0/@catalog.5/@exceptions.1" description="The Ecore of a package the broker's model source holds, in the pinned version when a fingerprint is given.">
+        <parameters name="nsURI" type="string" description="The nsURI of the package."/>
+        <parameters name="fingerprint" index="1" type="string" optional="true" description="fp1 fingerprint of the version wanted; without it, whatever version the source holds."/>
+        <returnValue name="ecore" type="string" description="The Ecore document of the package."/>
+        <security authenticated="true" scopes="service-consumer"/>
+      </operations>
+      <exceptions name="ModelNotReadable" type="ModelNotReadable" description="The document defines no package with an nsURI.">
+        <properties xsi:type="services:IntProperty" name="code" value="240"/>
+      </exceptions>
+      <exceptions name="ModelNotFound" type="ModelNotFound" description="The model source has no such package — or not in that version.">
+        <properties xsi:type="services:IntProperty" name="code" value="241"/>
+      </exceptions>
+    </catalog>
   </services:RemoteServiceRegistry>
   <services:ServiceProvider name="ddsr-broker" version="1.0.0" symbolicName="org.eclipse.fennec.services.broker">
     <implementations name="ddsr-broker-catalog" version="1.0.0" description="The broker's catalog API, served from this document by the generic REST distribution." implementationId="ddsr-broker:catalog:1.0.0" serviceInterfaces="/0/@catalog.0">

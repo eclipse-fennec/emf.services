@@ -1023,10 +1023,11 @@ if command -v podman >/dev/null 2>&1; then
   echo "  ✓ atlas-gate: PersonStore registered, its pinned model resolved at the atlas"
 
   # A consumer gets the model from the broker, and it is the atlas's.
-  MODEL_HEADERS=$(curl -s -D - -o "$WORK/atlas-model.ecore" \
+  # Pinned: a 200 is the model at exactly that fingerprint (BrokerModels, #355).
+  MODEL_STATUS=$(curl -s -o "$WORK/atlas-model.ecore" -w '%{http_code}' \
     "$ATLAS_BROKER_URL/models?nsURI=http://geckoprojects.org/ddsr/example&fingerprint=$EXAMPLE_FP")
-  grep -qi "^X-Fennec-Model-Fingerprint: $EXAMPLE_FP" <<<"$MODEL_HEADERS" \
-    || { echo "SCENARIO L FAILED: the broker did not hand out the example model at $EXAMPLE_FP"; echo "$MODEL_HEADERS"; exit 1; }
+  [ "$MODEL_STATUS" = 200 ] \
+    || { echo "SCENARIO L FAILED: the broker did not hand out the example model at $EXAMPLE_FP ($MODEL_STATUS)"; head -c 600 "$WORK/atlas-model.ecore"; exit 1; }
   grep -q 'nsURI="http://geckoprojects.org/ddsr/example"' "$WORK/atlas-model.ecore" \
     || { echo "SCENARIO L FAILED: what the broker handed out is not the example model"; head -c 600 "$WORK/atlas-model.ecore"; exit 1; }
   atlas_expect 404 "$(curl -s -o /dev/null -w '%{http_code}' \

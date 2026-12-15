@@ -580,10 +580,18 @@ not the sender's decision. Every inbound document is therefore read
 with a bound, and the bound is **1 MiB** wherever nobody says
 otherwise — which is what broker traffic (catalog, publish, lookup)
 needs and stays at. The one broker body that can be larger is a
-payload model handed in with `PUT /models` (#256): its bound is
-`models.max.bytes` in the broker's core configuration
-(`DDSR_MODELS_MAX_BYTES`, see [Deployment](DEPLOYMENT.md)), with the
-same 1 MiB when it is `0` and the same `413` above it.
+payload model handed in with `PUT /models` (#256): `BrokerModels` is
+served by the generic distribution like the other broker contracts
+(#355), and its `max.body.bytes` comes from `DDSR_MODELS_MAX_BYTES`
+(see [Deployment](DEPLOYMENT.md)), with the same 1 MiB when it is `0`
+and the same `413` above it.
+
+Wherever `max.body.bytes` asks for more than 1 MiB, the REST dispatcher
+holds at most 64 MiB (a larger value is logged at WARNING and clamped)
+and reads only one body beyond 1 MiB at a time; a second one is
+answered `503` with `Retry-After: 5` — a few callers sending the
+largest document allowed cannot hold that many times the limit in
+memory (#333, generalised from `/models` in #355).
 
 A deployment that serves an operation taking a large model raises it
 where it configures the serving part, with `max.body.bytes`:

@@ -167,11 +167,11 @@ wait_for_broker_contracts() { # [base-url [curl-args...]] — the main broker by
   local base="${1:-$BROKER_URL}" probe method path status waited=0
   local -a body
   [ $# -gt 0 ] && shift
-  for probe in "GET catalog" "POST implementations/" "GET references"; do
+  for probe in "GET catalog" "POST implementations/" "GET references" "PUT models/"; do
     method="${probe%% *}"
     path="${probe#* }"
     body=()
-    [ "$method" = POST ] && body=(-H 'Content-Type: application/xml' --data-binary '<x/>')
+    [ "$method" != GET ] && body=(-H 'Content-Type: application/xml' --data-binary '<x/>')
     until status=$(curl -s -o /dev/null -w '%{http_code}' -X "$method" "$@" "${body[@]}" "$base/$path") \
         && [ "$status" != 404 ] && [ "$status" != 000 ]; do
       sleep 0.5

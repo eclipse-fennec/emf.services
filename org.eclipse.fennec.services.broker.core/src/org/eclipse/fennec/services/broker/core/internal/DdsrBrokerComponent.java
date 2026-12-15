@@ -188,11 +188,6 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 				+ "(fennec.models=embedded) for the broker's own store, (fennec.models=atlas) for the Model Atlas.")
 		String models_target() default "(" + ModelSource.PROPERTY + "=embedded)";
 
-		@AttributeDefinition(name = "Payload models: largest model", description = "How many bytes of a model "
-				+ "PUT /models reads before it refuses the model with 413. Zero leaves the default of one "
-				+ "megabyte.", required = false)
-		long models_max_bytes() default 0;
-
 		@AttributeDefinition(name = "Invariants: engine", description = "Filter on emf.osgi's delegates "
 				+ "condition: the broker waits until it lists the validation delegate the gate asks, before it "
 				+ "takes anything in.", required = false)

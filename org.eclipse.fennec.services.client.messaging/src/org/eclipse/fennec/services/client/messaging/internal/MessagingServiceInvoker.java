@@ -847,31 +847,44 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 					+ " flavor of this service announces no broker to call it on");
 		}
 		String key = linkKey(route);
-		synchronized (links) {
-			MessagingLink link = links.get(key);
-			try {
+		MessagingLink link;
+		try {
+			synchronized (links) {
+				link = links.get(key);
 				if (link == null) {
 					link = open(route);
 					links.put(key, link);
 				}
-				if (link.awaitConnected(config.connect_timeout_seconds(), TimeUnit.SECONDS)) {
-					return link;
-				}
-			} catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
-				throw DdsrException.transport("connecting to the broker at " + url + " was interrupted",
-						interrupted);
-			} catch (RuntimeException unreachable) {
-				throw DdsrException.transport("cannot reach the broker at " + url + ": "
-						+ unreachable.getMessage(), unreachable);
 			}
-			if (!link.hasBeenConnected()) {
-				links.remove(key);
+		} catch (RuntimeException unreachable) {
+			throw DdsrException.transport("cannot reach the broker at " + url + ": "
+					+ unreachable.getMessage(), unreachable);
+		}
+		// Waited for outside the lock: the link is a Gecko instance that SCR
+		// activates on the thread delivering configuration events, and a
+		// call made on that thread (a component opening a stream in its
+		// activate) asks for the lock too. Held while waiting, the two wait
+		// on each other until the connect timeout - every time.
+		try {
+			if (link.awaitConnected(config.connect_timeout_seconds(), TimeUnit.SECONDS)) {
+				return link;
+			}
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw DdsrException.transport("connecting to the broker at " + url + " was interrupted",
+					interrupted);
+		}
+		if (!link.hasBeenConnected()) {
+			boolean dropped;
+			synchronized (links) {
+				dropped = links.remove(key, link);
+			}
+			if (dropped) {
 				link.close();
 			}
-			throw DdsrException.transport("cannot reach the broker at " + url + " within "
-					+ config.connect_timeout_seconds() + "s", null);
 		}
+		throw DdsrException.transport("cannot reach the broker at " + url + " within "
+				+ config.connect_timeout_seconds() + "s", null);
 	}
 
 	private byte[] write(List<EObject> roots, String contentType) throws Exception {

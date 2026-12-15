@@ -30,13 +30,25 @@ import org.eclipse.fennec.services.ServiceInterface;
 public interface BrokerCatalog {
 
 	/**
-	 * Adds a new {@link ServiceInterface} to the catalog. Idempotent
-	 * across identical content; rejects with a Diagnostic if an entry
-	 * with the same name/version already exists.
+	 * Adds a {@link ServiceInterface} to the catalog. Idempotent across
+	 * identical content (same sd1); a different contract of the same name
+	 * coexists as an entry of its own (#271), addressed by its fingerprint.
+	 * The answer names the broker's fingerprint of the entry in its
+	 * message ({@code fingerprint=sd1:...}).
+	 *
+	 * <p>The contract is completed in place before it is sent: a client
+	 * that talks to a broker which takes payload models hands in the
+	 * packages the contract's slots are typed with and adds a
+	 * {@code ModelReference} for each to
+	 * {@code serviceInterface} itself (#256). The pins are part of sd1, so
+	 * the address of the published contract is
+	 * {@link ContractAddressing#fingerprint} of the object passed here,
+	 * taken after the call, not of a copy taken before it, nor of the
+	 * original of a copy handed in (#359).
 	 *
 	 * @param serviceInterface the interface to add; must be fully
 	 *                         populated (operations, parameters,
-	 *                         exceptions)
+	 *                         exceptions); gains its payload-model pins
 	 * @param requestor        symbolic identity that requested the
 	 *                         change; carried through future hook
 	 *                         pipelines

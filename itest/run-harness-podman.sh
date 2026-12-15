@@ -583,6 +583,8 @@ run_container ddsr-rsa-import-o-rest ddsr/rsa-consumer $(client_args rsa-example
   -e DDSR_BROKER_URL="$BROKER_URL" \
   -e DDSR_CONSUMER_ID=rsa-example-consumer
 wait_for_log ddsr-rsa-import-o-rest "greetings so far, none of them local" 200
+wait_for_log ddsr-rsa-import-o-rest "the stream ended" 60
+wait_for_log ddsr-rsa-import-o-rest "heard 50 beats in a row" 60
 podman stop -t 20 ddsr-rsa-import-o-rest >/dev/null 2>&1 || true
 
 # shellcheck disable=SC2046
@@ -597,7 +599,17 @@ podman logs ddsr-rsa-import-o-mqtt >"$WORK/rsa-import-o-mqtt.log" 2>&1
 if grep -q "fennec.services.invoker\..* connected" "$WORK/rsa-import-o-rest.log"; then
   echo "SCENARIO O FAILED: the node importing over REST opened a messaging connection"; exit 1
 fi
+grep -q "ticks \[1, 2, 3, 4, 5\] — the stream ended" "$WORK/rsa-import-o-rest.log" \
+  && grep -q "heard 50 beats in a row" "$WORK/rsa-import-o-rest.log" \
+  || { echo "SCENARIO O FAILED: the node importing over REST did not hear the Ticker's stream and broadcast"
+       grep -E "RSA-Consumer" "$WORK/rsa-import-o-rest.log" | tail -20; exit 1; }
+podman logs ddsr-rsa-export-o >"$WORK/rsa-export-o.log" 2>&1
+if grep -q "could not be written" "$WORK/rsa-export-o.log"; then
+  echo "SCENARIO O FAILED: the exporting node could not write a value of a stream over REST"
+  grep -m3 -A2 "could not be written" "$WORK/rsa-export-o.log"; exit 1
+fi
 echo "  ✓ export-over-two-flavors: the REST endpoint answered a node that imports over REST"
+echo "  ✓ stream-over-rest: a derived stream and broadcast of scalars arrive over REST, a document per value"
 grep -q "fennec.services.invoker\..* → tcp://localhost:1883 connected" "$WORK/rsa-import-o-mqtt.log" \
   || { echo "SCENARIO O FAILED: the node importing over MQTT did not call over MQTT";
        grep -E "DDSR|RSA-Consumer" "$WORK/rsa-import-o-mqtt.log" | tail -30; exit 1; }

@@ -219,9 +219,16 @@ class DerivationTest {
 				.containsEntry("distribution.target", "(ddsr.rsa.flavor=fennec.amqp)")
 				.containsEntry("discovery.target", "(ddsr.rsa.flavor=fennec.rest)");
 		assertThat(byLabel(plan, Derivation.CLIENT_PID).properties())
-				.containsEntry("supported.flavors", "AMQP,REST")
-				.as("and the client waits for an invoker for each flavor it says it speaks")
-				.containsEntry("invokers.target", "(&(fennec.invokers=AMQP)(fennec.invokers=REST))");
+				.as("#349: what a node serves over says nothing about what it calls — it imports its flavor")
+				.containsEntry("supported.flavors", "REST")
+				.containsEntry("invokers.target", "(fennec.invokers=REST)");
+		assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~" + Derivation.factoryName("fennec.amqp"))
+				.properties()).as("the AMQP admin only exports").containsEntry("imports", "false");
+		assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~" + Derivation.factoryName("fennec.rest"))
+				.properties())
+				.as("the REST admin imports, and exports nothing")
+				.containsEntry("imports", "true")
+				.containsEntry("distribution.target", Derivation.NO_DISTRIBUTION);
 		assertThat(Derivation.invokersFor("REST")).isEqualTo("(fennec.invokers=REST)");
 	}
 
@@ -312,7 +319,8 @@ class DerivationTest {
 		assertThat(byLabel(plan, Derivation.CLIENT_PID).properties())
 				.as("a lookup filters by what the consumer says it speaks: without AMQP here the node"
 						+ " is never shown a service that is reachable only that way")
-				.containsEntry("supported.flavors", "AMQP,REST")
+				.as("#349: hearing the broker over REST is not calling over it")
+				.containsEntry("supported.flavors", "AMQP")
 				.containsEntry("eventSource.target", "(ddsr.event.transport=rest)");
 		assertThat(plan).extracting(DerivedConfiguration::label)
 				.doesNotContain(Derivation.CLIENT_MQTT_PID, Derivation.DISCOVERY_AMQP_PID);
@@ -338,5 +346,66 @@ class DerivationTest {
 				.extracting(DerivedConfiguration::label)
 				.as("a node that only speaks REST has no messaging connection to tell")
 				.doesNotContain(Derivation.CONNECTION_MESSAGING_PID, Derivation.INVOKER_MESSAGING_PID);
+	}
+
+	@Test
+	@DisplayName("#349: a node exports over REST and calls over REST and MQTT")
+	void importsOverAnotherFlavorThanItExports() {
+		RsaSettings portal = provider().withImportFlavors("fennec.rest, fennec.mqtt");
+
+		List<DerivedConfiguration> plan = Derivation.forProvider(portal);
+
+		assertThat(byLabel(plan, Derivation.CLIENT_PID).properties())
+				.containsEntry("supported.flavors", "REST,MQTT")
+				.containsEntry("invokers.target", "(&(fennec.invokers=REST)(fennec.invokers=MQTT))");
+		assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~" + Derivation.factoryName("fennec.mqtt"))
+				.properties())
+				.as("an admin that imports over MQTT and exports nothing over it")
+				.containsEntry("remote.configs.supported", "fennec.mqtt")
+				.containsEntry("distribution.target", Derivation.NO_DISTRIBUTION)
+				.containsEntry("imports", "true");
+		assertThat(plan).extracting(DerivedConfiguration::label)
+				.as("calling over MQTT needs the invoker (which reads its broker off the flavor), not the"
+						+ " distribution that serves over it")
+				.doesNotContain(Derivation.DISTRIBUTION_MQTT_PID, Derivation.CONNECTION_MESSAGING_PID);
+	}
+
+	@Test
+	@DisplayName("#349: a node exports over REST and MQTT at once — one distribution and one admin each")
+	void exportsOverSeveralFlavors() {
+		RsaSettings both = new RsaSettings("http://broker:8887/ddsr/rest", "", "", 9095, "0.0.0.0", "services",
+				true, "ddsrHttp", "node-a", "1.0.0", "fennec.rest", "promiscuous", "promiscuous", 30, 0, "",
+				"tcp://mosquitto:1883", "ddsr/rpc", "fennec.rest,fennec.mqtt", "");
+
+		List<DerivedConfiguration> plan = Derivation.forProvider(both);
+
+		assertThat(plan).extracting(DerivedConfiguration::label)
+				.contains(Derivation.DISTRIBUTION_PID, Derivation.DISTRIBUTION_MQTT_PID,
+						Derivation.ADMIN_FACTORY + "~fennec-rest", Derivation.ADMIN_FACTORY + "~fennec-mqtt")
+				.anyMatch(label -> label.startsWith(Derivation.FELIX_HTTP_FACTORY));
+		assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~fennec-mqtt").properties())
+				.containsEntry("distribution.target", "(ddsr.rsa.flavor=fennec.mqtt)")
+				.as("it calls over its flavor only").containsEntry("imports", "false");
+		assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~fennec-rest").properties())
+				.containsEntry("distribution.target", "(ddsr.rsa.flavor=fennec.rest)")
+				.containsEntry("imports", "true");
+	}
+
+	@Test
+	@DisplayName("#349: a consumer imports over several flavors, one admin each, none of them exports")
+	void consumerImportsOverSeveralFlavors() {
+		RsaSettings consumer = new RsaSettings("http://broker:8887/ddsr/rest", "", "", 0, "", "", false, "",
+				"node-b", "1.0.0", "fennec.rest", "promiscuous", "promiscuous", 30, 0, "",
+				"tcp://mosquitto:1883", "ddsr/rpc", "", "").withImportFlavors("fennec.rest,fennec.mqtt,fennec.amqp");
+
+		List<DerivedConfiguration> plan = Derivation.forConsumer(consumer);
+
+		for (String type : List.of("fennec.rest", "fennec.mqtt", "fennec.amqp")) {
+			assertThat(byLabel(plan, Derivation.ADMIN_FACTORY + "~" + Derivation.factoryName(type)).properties())
+					.containsEntry("distribution.target", Derivation.NO_DISTRIBUTION)
+					.containsEntry("imports", "true");
+		}
+		assertThat(byLabel(plan, Derivation.CLIENT_PID).properties())
+				.containsEntry("supported.flavors", "REST,MQTT,AMQP");
 	}
 }

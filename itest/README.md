@@ -104,6 +104,12 @@ broker. Requirements and decisions:
   exporting node serves over MQTT 5 while the importing node calls over
   3.1.1 (#138). A broker carries messages between the two; the reply
   address and the correlation are in the envelope.
+- **O (podman only) — n flavors per direction (#349):** one framework
+  exports the Greeter with `export.flavors=fennec.rest,fennec.mqtt`, so
+  it is served twice, one endpoint per flavor. A node that imports over
+  REST binds the REST endpoint; a node that hears the registry over REST
+  and says `import.flavors=fennec.mqtt` calls it over MQTT, through an
+  admin that binds no distribution.
 - **I (podman only) — RSA over MQTT:** a plain OSGi service is exported
   over MQTT by one framework and bound with `@Reference` in another —
   no contract document, no endpoint code, and no REST on the
@@ -111,8 +117,8 @@ broker. Requirements and decisions:
   the announcement is a publish to the broker as always, only the calls
   travel over mosquitto (#98).
   The same framework is asked to export the guarded `Ledger` too, and
-  the scenario checks that MQTT refuses it — a call there carries no
-  credential. The example's `Ticker` returns a `PushStream`: the
+  the scenario checks that MQTT refuses it — this node has no issuer to
+  check a token with (scenario K serves it over MQTT with one, #347). The example's `Ticker` returns a `PushStream`: the
   importing framework collects its five values and the end of the
   stream, and a TypeScript consumer (`ticker-probe.ts`) looks the
   derived contract up and iterates the same stream as an

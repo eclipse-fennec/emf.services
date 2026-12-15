@@ -112,6 +112,15 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		@AttributeDefinition(name = "Configuration type",
 				description = "e.g. fennec.rest — must be one the targeted distribution supports.")
 		String remote_configs_supported() default "fennec.rest";
+
+		/**
+		 * Whether this admin imports endpoints of its type (#349). A node
+		 * that exports over a type it does not call over has no invoker for
+		 * it, and an admin that tried would only fail to find a way.
+		 */
+		@AttributeDefinition(name = "Imports",
+				description = "Whether this admin imports endpoints of its configuration type.")
+		boolean imports() default true;
 	}
 
 	/**
@@ -157,16 +166,20 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	/** The configuration type this admin is for. */
 	private volatile String configType;
 
+	/** Whether it imports endpoints of that type. */
+	private volatile boolean imports;
+
 	private BundleContext context;
 
 	@Activate
 	void activate(BundleContext context, Config config) {
 		this.context = context;
 		this.configType = config.remote_configs_supported();
+		this.imports = config.imports();
 		if (serves(configType)) {
 			LOG.info("[DDSR] remote service admin for '" + configType + "' ready — exporting over "
 					+ distribution.getClass().getSimpleName() + ", announcing with "
-					+ discovery.getClass().getSimpleName());
+					+ discovery.getClass().getSimpleName() + (imports ? ", importing" : ", not importing"));
 		} else {
 			// Not a fault: a consumer-only node says so by targeting the
 			// distribution that exports nothing. It still imports.
@@ -179,6 +192,7 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	@Modified
 	void modified(Config config) {
 		this.configType = config.remote_configs_supported();
+		this.imports = config.imports();
 	}
 
 	/**
@@ -206,12 +220,14 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			// specification says an empty collection means "not mine".
 			return List.of();
 		}
-		String asked = configTypeOf(effective);
-		if (!asked.isEmpty() && !asked.equals(configType)) {
+		List<String> asked = configTypesOf(effective);
+		if (!asked.isEmpty() && !asked.contains(configType)) {
 			// Another admin's business. Answering "not mine" is what the
 			// specification asks for, and with one admin per transport it
-			// is a fact rather than a guess.
-			LOG.fine(() -> "[DDSR] " + asked + " is not this admin's configuration type (" + configType + ")");
+			// is a fact rather than a guess. A service that names several
+			// types is exported once by each admin that speaks one of them
+			// (#349): one endpoint per flavor.
+			LOG.fine(() -> "[DDSR] " + asked + " does not name this admin's configuration type (" + configType + ")");
 			return List.of();
 		}
 		if (!serves(configType)) {
@@ -465,25 +481,23 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	}
 
 	/**
-	 * Which configuration type to export under. A service that names one
-	 * gets it; one that names none gets whatever is installed, which is
-	 * the only useful reading of silence in a deployment that has a
-	 * single transport.
+	 * Which configuration types the service asks to be exported under —
+	 * {@code service.exported.configs} as one string (comma-separated), a
+	 * list or an array. Empty when it names none: then every admin that
+	 * exports answers with its own type, which is the only useful reading
+	 * of silence (122.5.1 leaves the choice to the admin).
 	 */
-	private String configTypeOf(Map<String, Object> effective) {
+	private static List<String> configTypesOf(Map<String, Object> effective) {
 		Object asked = effective.get(RemoteConstants.SERVICE_EXPORTED_CONFIGS);
-		if (asked instanceof String single && !single.isBlank()) {
-			return single.trim();
+		List<String> types = new ArrayList<>();
+		if (asked instanceof String single) {
+			Arrays.stream(single.split(",")).map(String::trim).filter(type -> !type.isEmpty()).forEach(types::add);
+		} else if (asked instanceof String[] several) {
+			Arrays.stream(several).map(String::trim).filter(type -> !type.isEmpty()).forEach(types::add);
+		} else if (asked instanceof Collection<?> several) {
+			several.forEach(entry -> types.add(String.valueOf(entry).trim()));
 		}
-		if (asked instanceof String[] several && several.length > 0) {
-			return several[0];
-		}
-		if (asked instanceof Collection<?> several && !several.isEmpty()) {
-			return String.valueOf(several.iterator().next());
-		}
-		// Nothing asked for: this admin's own type answers, because there
-		// is exactly one and the deployment named it.
-		return "";
+		return types;
 	}
 
 	/**
@@ -578,6 +592,13 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		// otherwise would claim an endpoint another admin can actually
 		// reach.
 		List<String> configTypes = endpoint.getConfigurationTypes();
+		if (!imports) {
+			// This node exports over this type and does not call over it
+			// (#349): another admin, or none, imports the endpoint.
+			LOG.fine(() -> "[DDSR] not importing " + endpoint.getId() + ": the admin for '" + configType
+					+ "' only exports");
+			return null;
+		}
 		if (!configTypes.contains(configType)) {
 			LOG.fine(() -> "[DDSR] not importing " + endpoint.getId() + ": " + configTypes
 					+ " is not a configuration type this admin speaks");

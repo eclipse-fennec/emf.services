@@ -102,8 +102,9 @@ public class RsaProvider extends NodeConfiguration {
 		String default_version() default "1.0.0";
 
 		@AttributeDefinition(name = "Flavor",
-				description = "The RSA configuration type this node speaks. One admin is configured per "
-						+ "flavor, which is what makes a second one a second configuration rather than a "
+				description = "The RSA configuration type this node speaks, unless the export flavors, the "
+						+ "import flavors or the discovery flavor below say otherwise. One admin is configured "
+						+ "per flavor, which is what makes another one another configuration rather than a "
 						+ "change to the admin.")
 		String flavor() default "fennec.rest";
 
@@ -127,11 +128,21 @@ public class RsaProvider extends NodeConfiguration {
 				description = "How this node names itself to the broker. Empty lets the client choose.")
 		String consumer_id() default "";
 
-		@AttributeDefinition(name = "Distribution flavor",
-				description = "Which transport this node SERVES over, when that is not the flavor above. "
-						+ "Serving and announcing are two halves and a deployment may split them — MQTT "
-						+ "distribution with REST discovery, or the reverse.")
-		String distribution_flavor() default "";
+		@AttributeDefinition(name = "Export flavors", required = false,
+				description = "Which configuration types this node EXPORTS over, when that is not the flavor "
+						+ "above, e.g. fennec.rest, fennec.mqtt (#349). One distribution and one admin each; a "
+						+ "service exported over several gets one endpoint per flavor. Serving and announcing "
+						+ "are two halves and a deployment may split them — MQTT export with REST discovery, "
+						+ "or the reverse.")
+		String[] export_flavors() default {};
+
+		@AttributeDefinition(name = "Import flavors", required = false,
+				description = "Which configuration types this node IMPORTS and calls over, when that is not "
+						+ "the flavor above, e.g. fennec.rest, fennec.mqtt (#349): what its client asks the "
+						+ "broker for and waits for an invoker of. Independent of what it exports — a node may "
+						+ "serve over REST and call a service offered only over MQTT. Calling over MQTT or AMQP "
+						+ "needs the messaging client in the launch, not the bundle that serves over it.")
+		String[] import_flavors() default {};
 
 		@AttributeDefinition(name = "Discovery flavor",
 				description = "Which transport this node ANNOUNCES and HEARS over, when that is not the "
@@ -290,7 +301,7 @@ public class RsaProvider extends NodeConfiguration {
 				config.http_id(), config.registry_name(), config.default_version(), config.flavor(),
 				config.policy(), config.import_policy(), config.provider_heartbeat_seconds(),
 				config.session_interval_seconds(), config.consumer_id(), config.mqtt_url(),
-				config.topic_prefix(), config.distribution_flavor(), config.discovery_flavor(),
+				config.topic_prefix(), String.join(",", config.export_flavors()), config.discovery_flavor(),
 				new NodeIdentity(config.token_uri(), config.client_id(), config._client_secret(), config.scope(),
 						config.issuer(), config.jwks_uri(), List.of(config.audiences()), config.scope_claim(),
 						config.subject_claim(), config.tls_keystore(), config._tls_keystore_password(),
@@ -298,6 +309,7 @@ public class RsaProvider extends NodeConfiguration {
 						"certificate".equals(config.broker_authentication().strip())))
 				.withAmqpUrl(config.amqp_url()).withEncoding(config.encoding())
 				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(config.mqtt_version())
-				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds());
+				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
+				.withImportFlavors(String.join(",", config.import_flavors()));
 	}
 }

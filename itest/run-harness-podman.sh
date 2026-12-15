@@ -473,7 +473,7 @@ log "Scenario I: RSA over MQTT — one framework exports, another binds it with 
 # shellcheck disable=SC2046
 run_container ddsr-rsa-export ddsr/rsa-example $(client_args rsa-example) \
   -e DDSR_BROKER_URL="$BROKER_URL" \
-  -e RSA_DISTRIBUTION_FLAVOR=fennec.mqtt \
+  -e RSA_EXPORT_FLAVORS=fennec.mqtt \
   -e RSA_EXPORT_CONFIGS=fennec.mqtt \
   -e RSA_MQTT_URL="tcp://localhost:1883" \
   -e RSA_MQTT_VERSION=5
@@ -559,6 +559,58 @@ podman stop -t 20 ddsr-rsa-import >/dev/null 2>&1 || true
 podman stop -t 20 ddsr-rsa-export >/dev/null 2>&1 || true
 echo "Scenario I OK: an OSGi service exported over MQTT and bound by @Reference in another framework"
 
+# ============================================================ Scenario O
+log "Scenario O: one export over n flavors, and a node that calls over another flavor than it speaks (#349)"
+# The exporting node names two export flavors: one admin and one
+# distribution each, so the Greeter is served twice — over REST and over
+# MQTT, one endpoint and one announced implementation per flavor. Two
+# importing nodes hear the registry over REST. The first imports over REST
+# and binds the REST endpoint. The second imports over MQTT only: its
+# client asks the broker for MQTT and has the MQTT invoker, and the admin
+# for fennec.mqtt binds no distribution — the downstream case of a node
+# that speaks REST and calls a service offered over MQTT.
+# shellcheck disable=SC2046
+run_container ddsr-rsa-export-o ddsr/rsa-example $(client_args rsa-example) \
+  -e DDSR_BROKER_URL="$BROKER_URL" \
+  -e RSA_EXPORT_FLAVORS=fennec.rest,fennec.mqtt \
+  -e RSA_EXPORT_CONFIGS=fennec.rest,fennec.mqtt \
+  -e RSA_MQTT_URL="tcp://localhost:1883"
+wait_for_log ddsr-rsa-export-o "exported Greeter over REST" 150
+wait_for_log ddsr-rsa-export-o "exported Greeter over MQTT" 60
+
+# shellcheck disable=SC2046
+run_container ddsr-rsa-import-o-rest ddsr/rsa-consumer $(client_args rsa-example-consumer) \
+  -e DDSR_BROKER_URL="$BROKER_URL" \
+  -e DDSR_CONSUMER_ID=rsa-example-consumer
+wait_for_log ddsr-rsa-import-o-rest "greetings so far, none of them local" 200
+podman stop -t 20 ddsr-rsa-import-o-rest >/dev/null 2>&1 || true
+
+# shellcheck disable=SC2046
+run_container ddsr-rsa-import-o-mqtt ddsr/rsa-consumer $(client_args rsa-example-consumer) \
+  -e DDSR_BROKER_URL="$BROKER_URL" \
+  -e RSA_IMPORT_FLAVORS=fennec.mqtt \
+  -e RSA_MQTT_URL="tcp://localhost:1883"
+wait_for_log ddsr-rsa-import-o-mqtt "greetings so far, none of them local" 200
+
+podman logs ddsr-rsa-import-o-rest >"$WORK/rsa-import-o-rest.log" 2>&1
+podman logs ddsr-rsa-import-o-mqtt >"$WORK/rsa-import-o-mqtt.log" 2>&1
+if grep -q "fennec.services.invoker\..* connected" "$WORK/rsa-import-o-rest.log"; then
+  echo "SCENARIO O FAILED: the node importing over REST opened a messaging connection"; exit 1
+fi
+echo "  ✓ export-over-two-flavors: the REST endpoint answered a node that imports over REST"
+grep -q "fennec.services.invoker\..* → tcp://localhost:1883 connected" "$WORK/rsa-import-o-mqtt.log" \
+  || { echo "SCENARIO O FAILED: the node importing over MQTT did not call over MQTT";
+       grep -E "DDSR|RSA-Consumer" "$WORK/rsa-import-o-mqtt.log" | tail -30; exit 1; }
+grep -q "remote service admin for 'fennec.mqtt' ready — importing only" "$WORK/rsa-import-o-mqtt.log" \
+  || { echo "SCENARIO O FAILED: the MQTT admin was not import-only"; grep "remote service admin" "$WORK/rsa-import-o-mqtt.log"; exit 1; }
+if grep -q "client.events.*tcp://" "$WORK/rsa-import-o-mqtt.log"; then
+  echo "SCENARIO O FAILED: the node was meant to hear the registry over REST"; exit 1
+fi
+echo "  ✓ import-over-another-flavor: heard the registry over REST, called the Greeter over MQTT"
+podman stop -t 20 ddsr-rsa-import-o-mqtt >/dev/null 2>&1 || true
+podman stop -t 20 ddsr-rsa-export-o >/dev/null 2>&1 || true
+echo "Scenario O OK: one service exported over REST and MQTT, imported over each by the flavor a node asks for"
+
 # ============================================================ Scenario R
 log "Scenario R: RSA over AMQP — the same export and import, over RabbitMQ"
 # Scenario I on the third transport (#138): the same plain OSGi service,
@@ -585,7 +637,7 @@ wait_for_log ddsr-rsa-import-amqp "subscribed to ddsr.events.#" 90
 # shellcheck disable=SC2046
 run_container ddsr-rsa-export-amqp ddsr/rsa-example $(client_args rsa-example) \
   -e DDSR_BROKER_URL="$BROKER_URL" \
-  -e RSA_DISTRIBUTION_FLAVOR=fennec.amqp \
+  -e RSA_EXPORT_FLAVORS=fennec.amqp \
   -e RSA_EXPORT_CONFIGS=fennec.amqp \
   -e RSA_AMQP_URL="amqp://localhost:5672"
 wait_for_log ddsr-rsa-export-amqp "exported .* over AMQP" 150
@@ -651,7 +703,7 @@ log "Scenario S: the same call, encoded as JSON — the content type picks the r
 # shellcheck disable=SC2046
 run_container ddsr-rsa-export-json ddsr/rsa-example $(client_args rsa-example) \
   -e DDSR_BROKER_URL="$BROKER_URL" \
-  -e RSA_DISTRIBUTION_FLAVOR=fennec.amqp \
+  -e RSA_EXPORT_FLAVORS=fennec.amqp \
   -e RSA_EXPORT_CONFIGS=fennec.amqp \
   -e RSA_AMQP_URL="amqp://localhost:5672" \
   -e RSA_ENCODING=application/json
@@ -724,7 +776,7 @@ if secured; then
   # shellcheck disable=SC2046
   run_container ddsr-rsa-export-k-mqtt ddsr/rsa-example $(client_args rsa-example) $(provider_args rsa-example) \
     -e DDSR_BROKER_URL="$BROKER_URL" \
-    -e RSA_DISTRIBUTION_FLAVOR=fennec.mqtt \
+    -e RSA_EXPORT_FLAVORS=fennec.mqtt \
     -e RSA_EXPORT_CONFIGS=fennec.mqtt \
     -e RSA_MQTT_URL="tcp://localhost:1883"
   wait_for_log ddsr-rsa-export-k-mqtt "exported Ledger over MQTT" 150
@@ -1114,4 +1166,4 @@ fi
 echo "Scenario H OK: PROVIDER_LOST reached the consumer $H_LATENCY_MS ms after SIGKILL (heartbeat 2 s, two missed + sweep)"
 grep -E '  [✓✗]' "$WORK/probe-h.log" || true
 
-log "HARNESS (podman) PASSED (A + B + C + D + E + I + R + S + K + J + P + Z + U + Q + F + G + H)"
+log "HARNESS (podman) PASSED (A + B + C + D + E + I + O + R + S + K + J + P + Z + U + Q + F + G + H)"

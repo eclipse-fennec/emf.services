@@ -359,13 +359,14 @@ inside (#101). The two trees are separate so that a broker ACL can say
 who may call and who may read — [Wire format](WIRE_FORMAT.md) has the
 rules and a sketch of the ACL.
 
-**Serving and announcing are two halves, and a node may split them.**
-The role configuration takes `distribution.flavor` and
-`discovery.flavor`, each falling back to `flavor`:
+**Exporting, importing and announcing are three questions, and a node
+answers each on its own** (#349). The role configuration takes
+`export.flavors`, `import.flavors` and `discovery.flavor`, each falling
+back to `flavor`:
 
 ```json
 "org.eclipse.fennec.services.rsa.provider": {
-  "distribution.flavor": "fennec.mqtt",
+  "export.flavors": ["fennec.mqtt"],
   "mqtt.url": "tcp://localhost:1883",
   "broker.url": "http://localhost:8887/ddsr/rest"
 }
@@ -375,12 +376,41 @@ That node serves over MQTT and announces over REST — which is the
 pairing that shows the two SPIs are really independent, and what the
 harness runs as scenario I.
 
+- **Export is distribution.** Every type in `export.flavors` gets its
+  distribution and an admin of its own. A service that names several in
+  `service.exported.configs` (or none) is exported once per admin: one
+  endpoint, one announced implementation per flavor.
+- **Import is invoker.** Every type in `import.flavors` gets an admin
+  that imports it, and the client asks the broker for all of them and
+  waits for an invoker of each. An admin for a type the node only
+  imports binds the distribution that exports nothing, so calling over
+  MQTT needs the messaging client in the launch, not the bundle that
+  serves over it. What a node exports over says nothing about what it
+  calls: a node that serves over REST and calls a service offered only
+  over MQTT says
+
+  ```json
+  "org.eclipse.fennec.services.rsa.provider": {
+    "flavor": "fennec.rest",
+    "import.flavors": ["fennec.rest", "fennec.mqtt"],
+    "mqtt.url": "tcp://localhost:1883"
+  }
+  ```
+- **One admin per flavor** is what keeps a transport that goes from
+  taking the others with it: each admin is a condition of its own, and a
+  messaging connection that gives up (#297) withdraws only what was
+  exported over it.
+
+The harness runs both as scenario O: one Greeter exported over REST and
+MQTT, a node importing over REST, and a node that hears the registry over
+REST and calls over MQTT.
+
 `fennec.amqp` is the third configuration type. A provider that serves
 over AMQP and announces over REST says
 
 ```json
 "org.eclipse.fennec.services.rsa.provider": {
-  "distribution.flavor": "fennec.amqp",
+  "export.flavors": ["fennec.amqp"],
   "amqp.url": "amqp://localhost:5672",
   "broker.url": "http://localhost:8887/ddsr/rest"
 }
@@ -427,10 +457,11 @@ silent failure when done by hand:
   client pointed at it;
 - a node serving over MQTT or AMQP gets no HTTP stack, because an
   export that answers on topics or routing keys needs no server;
-- the client's `supported.flavors` follows what the node actually
-  speaks. A lookup filters by it, so a node that says REST is never
-  shown a service reachable only over MQTT — and nothing reports that,
-  because from the broker's side nothing went wrong. The same list is
+- the client's `supported.flavors` follows what the node imports — not
+  what it exports or hears over. A lookup filters by it, so a node that
+  says REST is never shown a service reachable only over MQTT — and
+  nothing reports that, because from the broker's side nothing went
+  wrong. That is what `import.flavors` is for. The same list is
   written a second time as `invokers.target`, the condition the client
   waits on: there is no client before there is an invoker for each of
   those flavors.

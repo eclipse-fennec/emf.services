@@ -23,7 +23,7 @@
  */
 
 import { createServer } from 'node:http';
-import { DdsrClientImpl, attachShutdownHooks, fingerprint, toArray } from '@ddsr/client';
+import { DdsrClientImpl, attachShutdownHooks, closeServer, fingerprint, toArray } from '@ddsr/client';
 import type { MessagingFlavor, RestFlavor } from '@ddsr/model';
 import { MqttOperationServer, operationHandlers } from '@ddsr/transport-mqtt';
 import { restDispatcher } from '@ddsr/flavor-rest';
@@ -150,9 +150,8 @@ async function main(): Promise<void> {
     afterClose: async () => {
       log('unregistration confirmed by broker — stopping the endpoint now');
       await mqttServer?.stop();
-      await new Promise<void>((resolve, reject) => {
-        server.close(error => (error ? reject(error) : resolve()));
-      });
+      // Idle connections at once, calls in flight after a grace (#356).
+      await closeServer(server);
     },
     log,
   });

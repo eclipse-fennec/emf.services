@@ -13,21 +13,14 @@
 
 package org.eclipse.fennec.services.models.atlas;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.fennec.emf.osgi.fingerprint.FingerprintService;
 import org.eclipse.fennec.model.atlas.rest.client.api.ModelAtlasClient;
 import org.eclipse.fennec.model.atlas.rest.client.api.ModelAtlasClientFactory;
@@ -35,6 +28,7 @@ import org.eclipse.fennec.model.atlas.rest.client.api.ResolvedEPackage;
 import org.eclipse.fennec.model.atlas.rest.client.api.VersionMismatchException;
 import org.eclipse.fennec.services.models.ModelDocument;
 import org.eclipse.fennec.services.models.ModelSource;
+import org.eclipse.fennec.services.models.PinnedModels;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.ServiceRegistration;
@@ -103,14 +97,9 @@ public final class AtlasModelSource implements ModelSource {
 	interface AtlasRead extends BiFunction<String, String, Optional<ResolvedEPackage>> {
 	}
 
-	private final AtlasRead atlas;
-	private final Function<EPackage, String> fingerprints;
-	private final String origin;
+	private final PinnedModels models;
 	private final AutoCloseable client;
 	private final ServiceRegistration<ModelSource> registration;
-
-	/** nsURI + " " + fingerprint. */
-	private final Map<String, ModelDocument> pinned = new ConcurrentHashMap<>();
 
 	@Activate
 	public AtlasModelSource(Config config, BundleContext context, @Reference ModelAtlasClientFactory clients,
@@ -120,7 +109,7 @@ public final class AtlasModelSource implements ModelSource {
 		if (registration == null) {
 			LOG.fine("[DDSR] no Model Atlas configured (base.uri is empty)");
 		} else {
-			LOG.info(() -> "[DDSR] payload models come from the Model Atlas at " + config.base_uri() + ", " + origin);
+			LOG.info(() -> "[DDSR] payload models come from the Model Atlas at " + config.base_uri() + ", " + models.origin());
 		}
 	}
 
@@ -138,13 +127,24 @@ public final class AtlasModelSource implements ModelSource {
 
 	private AtlasModelSource(AtlasRead atlas, Function<EPackage, String> fingerprints, String scope, String stage,
 			AutoCloseable client, BundleContext context) {
-		this.atlas = atlas;
-		this.fingerprints = fingerprints;
-		this.origin = "atlas " + scope + "/" + stage;
+		this.models = new PinnedModels(readingFrom(atlas), fingerprints, "atlas " + scope + "/" + stage);
 		this.client = client;
 		this.registration = context == null ? null
 				: context.registerService(ModelSource.class, this,
 						FrameworkUtil.asDictionary(Map.of(ModelSource.PROPERTY, "atlas")));
+	}
+
+	/** The atlas client's answer as a read: another version is no answer, not a failure. */
+	private static PinnedModels.Read readingFrom(AtlasRead atlas) {
+		return (nsURI, fingerprint) -> {
+			try {
+				return atlas.apply(nsURI, fingerprint)
+						.map(found -> new PinnedModels.Found(found.getEPackage(), found.getVersion()));
+			} catch (VersionMismatchException otherVersion) {
+				LOG.fine(() -> "[DDSR] the atlas holds " + nsURI + " in another version than " + fingerprint);
+				return Optional.empty();
+			}
+		};
 	}
 
 	private static ModelAtlasClient open(Config config, ModelAtlasClientFactory clients, ClientBuilder http) {
@@ -169,63 +169,6 @@ public final class AtlasModelSource implements ModelSource {
 
 	@Override
 	public Optional<ModelDocument> resolve(String nsURI, String fingerprint) {
-		if (nsURI == null || nsURI.isBlank()) {
-			return Optional.empty();
-		}
-		if (fingerprint != null) {
-			ModelDocument known = pinned.get(nsURI + " " + fingerprint);
-			if (known != null) {
-				return Optional.of(known);
-			}
-		}
-		Optional<ResolvedEPackage> answer;
-		try {
-			answer = atlas.apply(nsURI, fingerprint);
-		} catch (VersionMismatchException otherVersion) {
-			LOG.fine(() -> "[DDSR] the atlas holds " + nsURI + " in another version than " + fingerprint);
-			return Optional.empty();
-		} catch (RuntimeException unreachable) {
-			LOG.log(Level.WARNING, "[DDSR] the Model Atlas could not answer for " + nsURI + ": "
-					+ unreachable.getMessage(), unreachable);
-			return Optional.empty();
-		}
-		if (answer.isEmpty() || answer.get().getEPackage() == null) {
-			return Optional.empty();
-		}
-		EPackage ePackage = answer.get().getEPackage();
-		String computed = fingerprints.apply(ePackage);
-		if (computed == null || computed.isBlank()) {
-			LOG.warning(() -> "[DDSR] no fingerprint could be computed for " + nsURI + " from the atlas");
-			return Optional.empty();
-		}
-		if (fingerprint != null && !fingerprint.equals(computed)) {
-			LOG.warning(() -> "[DDSR] the atlas answered " + nsURI + " at " + fingerprint + " with " + computed);
-			return Optional.empty();
-		}
-		ModelDocument document;
-		try {
-			document = new ModelDocument(nsURI, computed, ecoreOf(ePackage), origin
-					+ (answer.get().getVersion() == null ? "" : " version " + answer.get().getVersion()));
-		} catch (IOException unwritable) {
-			LOG.log(Level.WARNING, "[DDSR] the payload model " + nsURI + " from the atlas could not be written",
-					unwritable);
-			return Optional.empty();
-		}
-		pinned.putIfAbsent(nsURI + " " + computed, document);
-		return Optional.of(document);
-	}
-
-	/**
-	 * The Ecore document of a package, written as a copy under its nsURI:
-	 * the references inside it become fragments of that one document, and
-	 * whoever reads it computes the fingerprint computed here.
-	 */
-	static byte[] ecoreOf(EPackage ePackage) throws IOException {
-		Resource resource = new EcoreResourceFactoryImpl()
-				.createResource(URI.createURI(ePackage.getNsURI()));
-		resource.getContents().add(EcoreUtil.copy(ePackage));
-		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		resource.save(bytes, Map.of());
-		return bytes.toByteArray();
+		return models.resolve(nsURI, fingerprint);
 	}
 }

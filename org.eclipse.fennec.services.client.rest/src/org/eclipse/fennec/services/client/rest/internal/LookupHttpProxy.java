@@ -15,7 +15,9 @@ package org.eclipse.fennec.services.client.rest.internal;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.ConsumerCapability;
@@ -23,6 +25,7 @@ import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.LocalServiceRegistry;
 import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceImplementation;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
@@ -53,6 +56,10 @@ public final class LookupHttpProxy implements BrokerLookup {
 
 	@Reference
 	private RestTransport tx;
+
+	/** What the contracts found pin and this framework cannot read, fetched before anyone reads a payload (#354). */
+	@Reference
+	private PayloadModelFetch payloadModels;
 
 	@Override
 	public ServiceReference getServiceReference(String interfaceName) {
@@ -143,7 +150,27 @@ public final class LookupHttpProxy implements BrokerLookup {
 		if (envelope == null) {
 			return Collections.emptyList();
 		}
+		payloadModels.ensure(contractsIn(bundle));
 		return new ArrayList<>(envelope.getReferences());
+	}
+
+	/** The contracts a lookup answer carries: its sibling roots, and what the implementations name. */
+	static Set<ServiceInterface> contractsIn(XmiBundle bundle) {
+		Set<ServiceInterface> contracts = new LinkedHashSet<>();
+		for (EObject root : bundle.roots()) {
+			if (root instanceof ServiceInterface contract) {
+				contracts.add(contract);
+			} else if (root instanceof LocalServiceRegistry registry) {
+				for (ServiceReference reference : registry.getReferences()) {
+					if (reference.getProvider() != null) {
+						for (ServiceImplementation implementation : reference.getProvider().getImplementations()) {
+							contracts.addAll(implementation.getServiceInterfaces());
+						}
+					}
+				}
+			}
+		}
+		return contracts;
 	}
 
 	static String flavorCsv(List<FlavorKind> kinds) {

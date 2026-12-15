@@ -1,0 +1,24 @@
+Bundle-Name: Fennec Services Model Atlas Source (in-process)
+Bundle-Description: \
+	The Model Atlas as the broker's source of payload models when both \
+	run in one framework (#354): a ModelSource with fennec.models=atlas \
+	that reads released packages through the atlas's RegistryReader \
+	service instead of its REST API. Same configuration, same rules as \
+	the REST variant; present only where the atlas is.
+
+-library: enableEMF
+
+-buildpath: \
+	osgi.core;version=latest,\
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.metatype.annotations;version=latest,\
+	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.emf.osgi.api;version=latest,\
+	org.eclipse.fennec.model.atlas.registry.api;version=latest,\
+	org.eclipse.fennec.model.atlas.management;version=latest
+
+# Plain JUnit: the source takes the atlas read and the fingerprint as
+# functions, so a fake answers for the atlas.
+-testpath: \
+	${junit},\
+	junit-platform-launcher;version=latest

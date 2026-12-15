@@ -167,6 +167,20 @@ source is configured: with `DDSR_MODELS=atlas` and no URI there is no
 model source, and the broker waits for one. Harness scenario L runs
 exactly this pair.
 
+**Atlas and broker in one framework (#354).** A launch that runs the
+atlas next to the broker adds
+`org.eclipse.fennec.services.models.atlas.local`. It reads through the
+atlas's own `RegistryReader` service instead of its REST API, and
+nothing else changes:
+
+- The configuration is the same PID, `org.eclipse.fennec.services.models.atlas`.
+  It needs only `scope` (and `stage`); `base.uri` stays empty, so the REST
+  variant does not register.
+- It is also `fennec.models=atlas`. If both variants are there, the
+  in-process one ranks higher.
+- It exists only while the atlas's reader service does. Without a
+  scope it registers nothing.
+
 ### State and the data volume
 
 The broker persists its registry as a synchronous XMI snapshot after

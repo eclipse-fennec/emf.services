@@ -625,6 +625,31 @@ await client.catalog.ensureEntry(contract, undefined, {
 `registerModel`, `knowsModel`, `pinModels` and `ensureModels` are the
 pieces, exported from `@ddsr/client`.
 
+### Payload models in Java (#354)
+
+A typed Java consumer has the generated model. emf.osgi registers it,
+and nothing is fetched. A consumer that has only the contract, such as a
+gateway or a generic invoker, gets the TypeScript behaviour without
+asking for it:
+
+- **When:** after every lookup, `client.rest` checks the models the
+  contracts in the answer pin.
+- **What it fetches:** each one this framework cannot read comes from
+  `GET /models` in the pinned version. A package it refers to by nsURI
+  comes too, in whatever version the broker's source has, unless the
+  framework already has it.
+- **Where it ends up:** each fetched package is registered the way
+  emf.osgi registers a dynamic one: an `EPackage` and an
+  `EPackageConfigurator` service with `emf.registration=dynamic`, and the
+  global registry. Every ResourceSet the node reads payloads with knows
+  it from then on.
+- **When the broker lacks a model:** the client logs it once and does
+  not throw. An operation without a payload of that model still works.
+
+"Can read" means: in the global registry, or offered as an `EPackage`
+service with `emf.nsURI`. A fetched package stays until `client.rest`
+stops.
+
 ### Serving a contract in TypeScript
 
 A provider is an object and a flavor — no routing code, and no handler

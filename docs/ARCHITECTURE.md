@@ -122,6 +122,9 @@ org.eclipse.fennec.services.models.atlas        # the Model Atlas as the broker'
                                    #   of payload models (fennec.models=atlas, #256):
                                    #   released packages, read pinned by fp1 through
                                    #   the atlas client; read-only, only with base.uri
+org.eclipse.fennec.services.models.atlas.local  # the same, for an atlas in the same framework
+                                   #   (#354): reads through its RegistryReader
+                                   #   service; same PID, ranks above the REST one
 
 org.eclipse.fennec.services.broker.rest         # JAX-RS endpoints
                                    #   /catalog and /implementations are NOT

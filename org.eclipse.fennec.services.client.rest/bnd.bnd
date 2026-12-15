@@ -21,7 +21,8 @@ Bundle-Description: \
 	io.cloudevents.model;version=latest,\
 	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
 	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot,\
-	org.eclipse.fennec.services.client.java;version=snapshot
+	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.emf.osgi.api;version=latest
 
 # Plain JUnit 5 (no OSGi runtime). jersey-common provides the JAX-RS
 # RuntimeDelegate that Response.status(...).build() needs at runtime.

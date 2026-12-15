@@ -302,3 +302,6 @@ org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.rest.client.api:0.
 org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.rest.client.impl:0.1.0-SNAPSHOT
 org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.scope.api:0.1.0-SNAPSHOT
 org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.action.api:0.1.0-SNAPSHOT
+# The atlas in the same framework (#354): its RegistryReader service and the metadata it answers with.
+org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.registry.api:0.1.0-SNAPSHOT
+org.eclipse.fennec.model.atlas:org.eclipse.fennec.model.atlas.management:0.1.0-SNAPSHOT

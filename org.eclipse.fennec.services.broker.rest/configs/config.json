@@ -30,8 +30,7 @@
 	{
 		"domain": "$[env:DDSR_DOMAIN;default=]",
 		"models.strict": "$[env:DDSR_MODELS_STRICT;default=false]",
-		"models.target": "(fennec.models=$[env:DDSR_MODELS;default=embedded])",
-		"models.max.bytes": "$[env:DDSR_MODELS_MAX_BYTES;default=0]"
+		"models.target": "(fennec.models=$[env:DDSR_MODELS;default=embedded])"
 	},
 	"org.eclipse.fennec.services.models.atlas":
 	{
@@ -129,6 +128,17 @@
 		"model.bundle": "org.eclipse.fennec.services.broker.rest",
 		"model.entry": "broker-events-api.xmi",
 		"osgi.jakartars.application.base": "/events",
+		"fennec.auth": "$[env:DDSR_AUTH_MODE;default=$[prop:fennec.auth.mode;default=bearer]]",
+		"osgi.jakartars.extension.select": "(osgi.jakartars.name=fennec-auth-$[env:DDSR_AUTH_MODE;default=$[prop:fennec.auth.mode;default=bearer]])"
+	},
+	"org.eclipse.fennec.services.provider.rest~brokerModels":
+	{
+		"ddsr.contract": "BrokerModels",
+		"service.filter": "(ddsr.contract=BrokerModels)",
+		"model.bundle": "org.eclipse.fennec.services.broker.rest",
+		"model.entry": "broker-models-api.xmi",
+		"osgi.jakartars.application.base": "/models",
+		"max.body.bytes": "$[env:DDSR_MODELS_MAX_BYTES;default=0]",
 		"fennec.auth": "$[env:DDSR_AUTH_MODE;default=$[prop:fennec.auth.mode;default=bearer]]",
 		"osgi.jakartars.extension.select": "(osgi.jakartars.name=fennec-auth-$[env:DDSR_AUTH_MODE;default=$[prop:fennec.auth.mode;default=bearer]])"
 	},

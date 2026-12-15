@@ -62,7 +62,9 @@ class BrokerRoleMatrixTest {
 				Arguments.of("broker-implementations-api.xmi", "withdrawImplementation", List.of(BrokerRoles.PROVIDER)),
 				Arguments.of("broker-lookup-api.xmi", "getServiceReferences", List.of(BrokerRoles.CONSUMER)),
 				Arguments.of("broker-lookup-api.xmi", "heartbeat", List.of(BrokerRoles.PROVIDER)),
-				Arguments.of("broker-events-api.xmi", "events", List.of()));
+				Arguments.of("broker-events-api.xmi", "events", List.of()),
+				Arguments.of("broker-models-api.xmi", "handIn", List.of(BrokerRoles.PROVIDER)),
+				Arguments.of("broker-models-api.xmi", "fetch", List.of(BrokerRoles.CONSUMER)));
 	}
 
 	@ParameterizedTest(name = "{1} needs {2}")

@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -207,6 +208,69 @@ class RestDispatcherBodyTest {
 				.as("a reason in words, whatever the operation produces (#353)")
 				.isEqualTo("text/plain;charset=UTF-8");
 		assertThat(probe.received).as("nothing may reach the service").isNull();
+	}
+
+	/** A text body of exactly {@code size} bytes. */
+	private static InputStream text(int size) {
+		byte[] body = new byte[size];
+		Arrays.fill(body, (byte) 'x');
+		return new ByteArrayInputStream(body);
+	}
+
+	private RestDispatcher allowing(long maxBodyBytes) {
+		return new RestDispatcher(contract(false), () -> new OneService(probe), "Store", new ResourceSetObjects(),
+				CallTracer.NONE, false, maxBodyBytes);
+	}
+
+	@Test
+	void a_body_above_the_backstop_is_a_413_when_nothing_more_is_configured() {
+		Response response = allowing(0).dispatch("POST", "/store", name -> List.of(), name -> null,
+				text(WireBody.MAX_BYTES + 1));
+
+		assertThat(response.getStatus()).isEqualTo(413);
+		assertThat(probe.received).isNull();
+	}
+
+	@Test
+	void the_configured_limit_lets_a_larger_body_in_and_no_further() {
+		int limit = 3 * WireBody.MAX_BYTES;
+		RestDispatcher dispatcher = allowing(limit);
+
+		assertThat(dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null, text(limit)).getStatus())
+				.as("exactly at the limit").isEqualTo(200);
+		assertThat(dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null, text(limit + 1))
+				.getStatus()).as("one byte above it").isEqualTo(413);
+	}
+
+	@Test
+	void a_second_large_body_is_turned_away_while_one_is_being_read() {
+		RestDispatcher dispatcher = allowing(3 * WireBody.MAX_BYTES);
+		assertThat(dispatcher.largeBodies.tryAcquire()).as("the test holds the one large slot").isTrue();
+		try {
+			Response busy = dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null,
+					text(2 * WireBody.MAX_BYTES));
+			assertThat(busy.getStatus()).isEqualTo(503);
+			assertThat(busy.getHeaderString("Retry-After"))
+					.isEqualTo(String.valueOf(RestDispatcher.RETRY_AFTER_SECONDS));
+			assertThat(busy.getMediaType().getSubtype()).isEqualTo("plain");
+
+			Response small = dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null,
+					text(WireBody.MAX_BYTES));
+			assertThat(small.getStatus()).as("a body within the backstop never waits for the slot").isEqualTo(200);
+		} finally {
+			dispatcher.largeBodies.release();
+		}
+	}
+
+	@Test
+	void the_large_slot_is_free_again_after_a_call_whatever_its_outcome() {
+		RestDispatcher dispatcher = allowing(3 * WireBody.MAX_BYTES);
+
+		dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null, text(2 * WireBody.MAX_BYTES));
+		assertThat(dispatcher.largeBodies.availablePermits()).as("after an answered call").isEqualTo(1);
+
+		dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null, text(3 * WireBody.MAX_BYTES + 1));
+		assertThat(dispatcher.largeBodies.availablePermits()).as("after a refused body").isEqualTo(1);
 	}
 
 	@Test

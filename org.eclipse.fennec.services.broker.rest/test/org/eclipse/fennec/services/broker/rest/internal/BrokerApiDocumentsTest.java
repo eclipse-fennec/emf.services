@@ -55,7 +55,7 @@ class BrokerApiDocumentsTest {
 
 	static Stream<String> documents() {
 		return Stream.of("broker-catalog-api.xmi", "broker-implementations-api.xmi", "broker-lookup-api.xmi",
-				"broker-events-api.xmi");
+				"broker-events-api.xmi", "broker-models-api.xmi");
 	}
 
 	/**
@@ -191,8 +191,8 @@ class BrokerApiDocumentsTest {
 	}
 
 	@Test
-	void theFourContractsMountUnderDifferentPaths() throws IOException {
-		// They are four applications in one deployment; a shared base
+	void theContractsMountUnderDifferentPaths() throws IOException {
+		// They are five applications in one deployment; a shared base
 		// path would make them collide at the root.
 		assertThat(documents().map(document -> {
 			try {
@@ -200,7 +200,7 @@ class BrokerApiDocumentsTest {
 			} catch (IOException unreadable) {
 				throw new IllegalStateException(unreadable);
 			}
-		})).containsExactly("/catalog", "/implementations", "/references", "/events");
+		})).containsExactly("/catalog", "/implementations", "/references", "/events", "/models");
 	}
 
 	private static List<RestOperationFlavor> operationFlavors(List<EObject> roots) {

@@ -82,4 +82,12 @@ final class BrokerOwnApiDocuments {
 			super("broker-events-api.xmi");
 		}
 	}
+
+	/** {@code BrokerModels} (#355). */
+	@Component(service = BrokerApiDocument.class)
+	public static final class Models extends Packaged {
+		public Models() {
+			super("broker-models-api.xmi");
+		}
+	}
 }

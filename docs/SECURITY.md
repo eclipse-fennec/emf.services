@@ -560,8 +560,9 @@ requirements (`@DenyAll` is refused). The role configuration takes the
 node's identity — client credentials, and for a serving node the issuer
 it accepts — and derives the token supplier, the verifier and the
 distribution's scheme from it, first in the plan; the client id becomes
-the consumer id. The REST distribution promises `fennec.bearer` with an
-issuer, puts the scheme into a guarded contract's flavor, and the
+the consumer id. The REST distribution — and since #347 the MQTT and
+AMQP distributions, with the token in the envelope (§4) — promises
+`fennec.bearer` with an issuer, puts the scheme into a guarded contract's flavor, and the
 endpoint carries the intent where the contract demands a caller — on
 export and on the endpoints the topology manager builds from the broker.
 An imported proxy calls with the node's own credentials. See

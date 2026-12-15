@@ -65,6 +65,25 @@ class IdentityDerivationTest {
 	}
 
 	@Test
+	void aMessagingDistributionNamesTheSameIssuer() {
+		for (String flavor : List.of("fennec.mqtt", "fennec.amqp")) {
+			List<DerivedConfiguration> plan = Derivation.forProvider(new RsaSettings("http://broker:8887/ddsr/rest",
+					"", "", 9095, "0.0.0.0", "services", true, "ddsrHttp", "node-a", "1.0.0", "fennec.rest",
+					"promiscuous", "promiscuous", 30, 0, "", "tcp://localhost:1883", "ddsr/rpc", flavor, "",
+					IDENTITY));
+			String pid = flavor.equals("fennec.mqtt") ? Derivation.DISTRIBUTION_MQTT_PID
+					: Derivation.DISTRIBUTION_AMQP_PID;
+
+			assertThat(byLabel(plan, pid).properties())
+					.as("#347: a guarded export over %s names the issuer this node verifies", flavor)
+					.containsEntry("issuer", REALM)
+					.containsEntry("jwks.uri", REALM + "/protocol/openid-connect/certs")
+					.containsEntry("scope.claim", "realm_access.roles");
+			assertThat((String[]) byLabel(plan, pid).properties().get("audiences")).containsExactly("rsa-example");
+		}
+	}
+
+	@Test
 	void theClientIdIsTheConsumerIdUnlessOneIsSaid() {
 		assertThat(byLabel(Derivation.forProvider(provider(IDENTITY, "")), Derivation.CLIENT_PID).properties())
 				.containsEntry("consumer.id", "rsa-example");

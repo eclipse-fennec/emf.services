@@ -96,8 +96,10 @@ RSA example's `Ledger` interface says `@RolesAllowed("ledger-reader")`,
 `version`. One framework exports it over REST with the node's verifier,
 another binds it with a plain `@Reference` and calls as
 `rsa-example-consumer` — version and balance answer, `record` is `403`,
-and a broker token is `401` at the provider. Scenario I exports the same
-interface over MQTT and checks that it is refused there.
+and a broker token is `401` at the provider. Its second part exports
+the same interface over MQTT (#347): the token travels in the envelope
+and `record` is `403` again. Scenarios I and R, whose exporting node has
+no issuer, check that it is refused there rather than served open.
 
 **Scenario T** (host) is its TypeScript half: `ledger-ts.ts` serves a
 guarded `TsLedger` with a verifier of its own audience (`ts-ledger`).

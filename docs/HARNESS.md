@@ -34,6 +34,13 @@ GitHub runners among them) that nameserver is unreachable from inside
 and every lookup fails as `EAI_AGAIN`. Logs of failing scenarios land
 under `itest/work-podman/`.
 
+Both harnesses remove every container they start, together with its
+anonymous volumes (`podman rm -f -v`, also before a container of the
+same name is started again). Several images (Keycloak, Mosquitto,
+RabbitMQ) declare volumes, and `--replace` or a bare `rm -f` left about a
+dozen behind per run (#358). Nothing is pruned: other projects on the
+same machine keep volumes of their own.
+
 ## Secured by default
 
 Both harnesses run the broker the way a deployment should: in mode

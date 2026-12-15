@@ -115,9 +115,11 @@ public final class Derivation {
 		// rebuilt with it.
 		messagingConnections(plan, settings, true);
 		client(plan, settings);
-		distribution(plan, settings);
+		for (String type : settings.exports()) {
+			distribution(plan, settings, type);
+		}
 		discovery(plan, settings);
-		plan.add(admin(settings, "(ddsr.rsa.flavor=" + settings.effectiveDistributionFlavor() + ")"));
+		admins(plan, settings, true);
 		plan.add(topology(settings));
 		return List.copyOf(plan);
 	}
@@ -137,7 +139,7 @@ public final class Derivation {
 		messagingConnections(plan, settings, false);
 		client(plan, settings);
 		discovery(plan, settings);
-		plan.add(admin(settings, NO_DISTRIBUTION));
+		admins(plan, settings, false);
 		plan.add(topology(settings));
 		return List.copyOf(plan);
 	}
@@ -202,20 +204,33 @@ public final class Derivation {
 	}
 
 	/**
-	 * One admin per configuration type, named after the flavor — which is
-	 * what makes a second flavor (#98) a second line here rather than a
-	 * change to the admin.
+	 * One admin per configuration type (#349), named after it — which is
+	 * what makes another flavor another line here rather than a change to
+	 * the admin, and what keeps a transport that goes from taking the
+	 * others with it: each admin is its own condition.
+	 *
+	 * <p>An admin for a type the node exports binds that type's
+	 * distribution; one for a type it only imports binds the distribution
+	 * that exports nothing, so a node that calls over MQTT needs the
+	 * invoker for it and not the bundle that serves over it. An admin for
+	 * a type the node only exports imports nothing.
 	 */
-	private static DerivedConfiguration admin(RsaSettings settings, String distributionTarget) {
-		// The type an admin speaks is the one it exports with — an
-		// endpoint's configuration type is a fact about how it is
-		// reached, not about how it was announced. Discovery is pointed
-		// at separately for exactly that reason.
-		String type = settings.effectiveDistributionFlavor();
-		return DerivedConfiguration.ofFactory(ADMIN_FACTORY, factoryName(type), Map.of(
-				"remote.configs.supported", type,
-				"distribution.target", distributionTarget,
-				"discovery.target", "(ddsr.rsa.flavor=" + settings.effectiveDiscoveryFlavor() + ")"));
+	private static void admins(List<DerivedConfiguration> plan, RsaSettings settings, boolean serves) {
+		List<String> exports = serves ? settings.exports() : List.of();
+		List<String> types = new ArrayList<>(exports);
+		for (String type : settings.imports()) {
+			if (!types.contains(type)) {
+				types.add(type);
+			}
+		}
+		for (String type : types) {
+			plan.add(DerivedConfiguration.ofFactory(ADMIN_FACTORY, factoryName(type), Map.of(
+					"remote.configs.supported", type,
+					"distribution.target", exports.contains(type) ? "(ddsr.rsa.flavor=" + type + ")"
+							: NO_DISTRIBUTION,
+					"discovery.target", "(ddsr.rsa.flavor=" + settings.effectiveDiscoveryFlavor() + ")",
+					"imports", String.valueOf(settings.imports().contains(type)))));
+		}
 	}
 
 	/**
@@ -223,8 +238,8 @@ public final class Derivation {
 	 * over. One line per flavor, which is what #109 promised a second
 	 * flavor would cost.
 	 */
-	private static void distribution(List<DerivedConfiguration> plan, RsaSettings settings) {
-		if (RsaSettings.MQTT.equals(settings.effectiveDistributionFlavor())) {
+	private static void distribution(List<DerivedConfiguration> plan, RsaSettings settings, String type) {
+		if (RsaSettings.MQTT.equals(type)) {
 			Map<String, Object> mqtt = new LinkedHashMap<>();
 			mqtt.put("broker.url", settings.mqttUrl());
 			mqtt.put("topic.prefix", settings.topicPrefix());
@@ -233,12 +248,17 @@ public final class Derivation {
 			plan.add(DerivedConfiguration.of(DISTRIBUTION_MQTT_PID, Map.copyOf(mqtt)));
 			return;
 		}
-		if (RsaSettings.AMQP.equals(settings.effectiveDistributionFlavor())) {
+		if (RsaSettings.AMQP.equals(type)) {
 			Map<String, Object> amqp = new LinkedHashMap<>();
 			amqp.put("broker.url", settings.amqpUrl());
 			amqp.put("content.type", settings.encoding());
 			bearer(amqp, settings.identity());
 			plan.add(DerivedConfiguration.of(DISTRIBUTION_AMQP_PID, Map.copyOf(amqp)));
+			return;
+		}
+		if (!RsaSettings.REST.equals(type)) {
+			// A type this node knows no distribution for: the admin waits
+			// for one somebody else configures.
 			return;
 		}
 		Map<String, Object> rest = new LinkedHashMap<>();
@@ -335,8 +355,8 @@ public final class Derivation {
 	private static void messagingConnections(List<DerivedConfiguration> plan, RsaSettings settings,
 			boolean serves) {
 		NodeIdentity identity = settings.identity();
-		boolean servesOverMessaging = serves && overMessaging(settings.effectiveDistributionFlavor());
-		boolean messaging = overMessaging(settings.flavor()) || settings.hearsOverMessaging() || servesOverMessaging;
+		boolean servesOverMessaging = serves && settings.exportsOverMessaging();
+		boolean messaging = settings.importsOverMessaging() || settings.hearsOverMessaging() || servesOverMessaging;
 		// What the connections are told beside the certificate: how large
 		// a document they carry (#219). Either is a reason to configure
 		// them; a node with neither leaves both at their defaults.
@@ -401,10 +421,6 @@ public final class Derivation {
 	 */
 	private static String tokens(boolean shown) {
 		return "(fennec.tokens=" + (shown ? "oauth" : "none") + ")";
-	}
-
-	private static boolean overMessaging(String configType) {
-		return RsaSettings.MQTT.equals(configType) || RsaSettings.AMQP.equals(configType);
 	}
 
 	private static Map<String, Object> mqttTls(NodeIdentity identity) {

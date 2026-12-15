@@ -13,6 +13,7 @@
     ".tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]",
     "registry.name": "rsa-example-consumer",
     "flavor": "$[env:RSA_FLAVOR;default=fennec.rest]",
+    "import.flavors": "$[env:RSA_IMPORT_FLAVORS;default=;type=String[];delimiter=,]",
     "discovery.flavor": "$[env:RSA_DISCOVERY_FLAVOR;default=]",
     "mqtt.url": "$[env:RSA_MQTT_URL;default=tcp://localhost:1883]",
     "mqtt.version": "$[env:RSA_MQTT_VERSION;default=3]",

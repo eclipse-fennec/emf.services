@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.rsa.config;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -52,6 +53,10 @@ import java.util.Set;
  *        this node gives up (#297); 0 never, less than 0 the library's default
  * @param reconnectMaxDelaySeconds the longest wait between two connect attempts; 0 or less the
  *        library's default
+ * @param exportFlavors the configuration types this node serves over, comma-separated; empty is
+ *        {@code flavor} (#349)
+ * @param importFlavors the configuration types this node imports and calls, comma-separated; empty
+ *        is {@code flavor} (#349)
  */
 public record RsaSettings(
 		String brokerUrl,
@@ -72,7 +77,7 @@ public record RsaSettings(
 		String consumerId,
 		String mqttUrl,
 		String topicPrefix,
-		String distributionFlavor,
+		String exportFlavors,
 		String discoveryFlavor,
 		NodeIdentity identity,
 		String amqpUrl,
@@ -80,7 +85,8 @@ public record RsaSettings(
 		long maxBodyBytes,
 		int mqttVersion,
 		int reconnectMaxAttempts,
-		long reconnectMaxDelaySeconds) {
+		long reconnectMaxDelaySeconds,
+		String importFlavors) {
 
 	/** Where RabbitMQ listens when nobody says otherwise. */
 	public static final String DEFAULT_AMQP_URL = "amqp://localhost:5672";
@@ -90,6 +96,7 @@ public record RsaSettings(
 		amqpUrl = amqpUrl == null || amqpUrl.isBlank() ? DEFAULT_AMQP_URL : amqpUrl.strip();
 		encoding = encoding == null ? "" : encoding.strip();
 		mqttVersion = mqttVersion == 5 ? 5 : 3;
+		importFlavors = importFlavors == null ? "" : importFlavors.strip();
 	}
 
 	/** A node that does not say where its AMQP broker is — every node before #138. */
@@ -97,19 +104,19 @@ public record RsaSettings(
 			String contextPath, boolean manageHttp, String httpId, String registryName, String defaultVersion,
 			String flavor, String exportPolicy, String importPolicy, long heartbeatSeconds,
 			long sessionIntervalSeconds, String consumerId, String mqttUrl, String topicPrefix,
-			String distributionFlavor, String discoveryFlavor, NodeIdentity identity) {
+			String exportFlavors, String discoveryFlavor, NodeIdentity identity) {
 		this(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp, httpId, registryName,
 				defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds, sessionIntervalSeconds,
-				consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor, identity, null, null, 0, 3, -1, -1);
+				consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor, identity, null, null, 0, 3, -1, -1, "");
 	}
 
 	/** The same node, with its AMQP broker named. */
 	public RsaSettings withAmqpUrl(String url) {
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
-				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, url, encoding, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds);
+				reconnectMaxDelaySeconds, importFlavors);
 	}
 
 	/**
@@ -120,9 +127,9 @@ public record RsaSettings(
 	public RsaSettings withEncoding(String contentType) {
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
-				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, contentType, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds);
+				reconnectMaxDelaySeconds, importFlavors);
 	}
 
 	/**
@@ -133,9 +140,9 @@ public record RsaSettings(
 	public RsaSettings withMaxBodyBytes(long bytes) {
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
-				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, encoding, Math.max(0, bytes), mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds);
+				reconnectMaxDelaySeconds, importFlavors);
 	}
 
 	/**
@@ -145,9 +152,9 @@ public record RsaSettings(
 	public RsaSettings withMqttVersion(int version) {
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
-				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, encoding, maxBodyBytes, version == 5 ? 5 : 3, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds);
+				reconnectMaxDelaySeconds, importFlavors);
 	}
 
 	/**
@@ -158,8 +165,22 @@ public record RsaSettings(
 	public RsaSettings withReconnect(int maxAttempts, long maxDelaySeconds) {
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
-				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor,
-				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, maxAttempts, maxDelaySeconds);
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
+				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, maxAttempts, maxDelaySeconds, importFlavors);
+	}
+
+	/**
+	 * The same node, importing and calling over these configuration types
+	 * (#349), comma-separated: what its client asks the broker for, which
+	 * invokers it waits for, and which admins import. Empty is
+	 * {@link #flavor()}.
+	 */
+	public RsaSettings withImportFlavors(String flavors) {
+		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
+				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
+				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
+				reconnectMaxDelaySeconds, flavors);
 	}
 
 	/** A node without an identity — what every node was before SECURITY.md §6. */
@@ -167,10 +188,10 @@ public record RsaSettings(
 			String contextPath, boolean manageHttp, String httpId, String registryName, String defaultVersion,
 			String flavor, String exportPolicy, String importPolicy, long heartbeatSeconds,
 			long sessionIntervalSeconds, String consumerId, String mqttUrl, String topicPrefix,
-			String distributionFlavor, String discoveryFlavor) {
+			String exportFlavors, String discoveryFlavor) {
 		this(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp, httpId, registryName,
 				defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds, sessionIntervalSeconds,
-				consumerId, mqttUrl, topicPrefix, distributionFlavor, discoveryFlavor, NodeIdentity.NONE);
+				consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor, NodeIdentity.NONE);
 	}
 
 	/**
@@ -192,21 +213,67 @@ public record RsaSettings(
 	public static final String AMQP = "fennec.amqp";
 
 	/**
-	 * Which transport this node <em>serves</em> over, and which it
-	 * <em>announces</em> over. Two questions, because they are two
-	 * halves — a deployment may serve over MQTT and announce over REST,
-	 * and that pairing is the honest test of the seam between them. Each
-	 * falls back to {@link #flavor()}, so a node that speaks one
-	 * transport says it once.
+	 * Which configuration types this node <em>exports</em> over (#349):
+	 * one distribution and one admin each. Empty says {@link #flavor()},
+	 * so a node that speaks one transport says it once.
 	 */
-	public String effectiveDistributionFlavor() {
-		return distributionFlavor == null || distributionFlavor.isBlank() ? flavor : distributionFlavor.strip();
+	public List<String> exports() {
+		return listOr(exportFlavors, flavor);
 	}
 
 	/**
-	 * @see #effectiveDistributionFlavor()
+	 * Which configuration types this node <em>imports</em> and calls over
+	 * (#349): the flavors its client asks the broker for and waits for an
+	 * invoker of, and an admin each that imports. Independent of what it
+	 * exports — a node may serve over REST and call a service that is only
+	 * offered over MQTT. Empty says {@link #flavor()}.
+	 */
+	public List<String> imports() {
+		return listOr(importFlavors, flavor);
+	}
+
+	/** Every configuration type this node has an admin for: what it exports, then what else it imports. */
+	public List<String> admins() {
+		Set<String> types = new LinkedHashSet<>(exports());
+		types.addAll(imports());
+		return List.copyOf(types);
+	}
+
+	/** Whether this node serves over a messaging broker at all. */
+	public boolean exportsOverMessaging() {
+		return exports().contains(MQTT) || exports().contains(AMQP);
+	}
+
+	/** Whether it calls over a messaging broker at all. */
+	public boolean importsOverMessaging() {
+		return imports().contains(MQTT) || imports().contains(AMQP);
+	}
+
+	/**
+	 * The entries of a comma-separated list, or the fallback alone when it
+	 * names none. A list may arrive split already (a configuration's
+	 * {@code String[]}) and joined again, so commas are the one separator.
+	 */
+	private static List<String> listOr(String list, String fallback) {
+		Set<String> entries = new LinkedHashSet<>();
+		if (list != null) {
+			for (String entry : list.split(",")) {
+				if (!entry.isBlank()) {
+					entries.add(entry.strip());
+				}
+			}
+		}
+		if (entries.isEmpty() && fallback != null && !fallback.isBlank()) {
+			entries.add(fallback.strip());
+		}
+		return List.copyOf(entries);
+	}
+
+	/**
+	 * Which transport this node announces and hears over; {@link #flavor()}
+	 * unless said.
 	 *
-	 *      <p>No exception for AMQP any more (#138): the broker's events
+	 * <p>No exception for AMQP any more (#138): the broker's events
 	 *      travel over an AMQP broker as they do over an MQTT one, so a
 	 *      node whose one flavor is AMQP hears over AMQP. A deployment
 	 *      whose registry publishes no events there says
@@ -218,7 +285,7 @@ public record RsaSettings(
 
 	/** Whether this node serves over HTTP and therefore needs one. */
 	public boolean servesOverRest() {
-		return REST.equals(effectiveDistributionFlavor());
+		return exports().contains(REST);
 	}
 
 	/** Whether the broker's events reach this node over MQTT. */
@@ -251,19 +318,19 @@ public record RsaSettings(
 
 	/**
 	 * The flavors this node tells the broker it speaks, as the client
-	 * wants them.
+	 * wants them: the kinds of what it imports (#349).
 	 *
 	 * <p>Not a detail: a lookup filters by what the consumer says it can
 	 * speak, so a node that says REST is never shown a service reachable
 	 * only over MQTT — and nothing anywhere reports that, because from
-	 * the broker's side nothing went wrong. The union of what this node
-	 * serves and announces over is what it can actually reach, which
-	 * makes the mixed pairing work without saying it a third time.
+	 * the broker's side nothing went wrong. What it serves over and how it
+	 * hears the broker's events say nothing about what it calls.
 	 */
 	public String supportedFlavors() {
 		Set<String> kinds = new LinkedHashSet<>();
-		kinds.add(kindOf(effectiveDistributionFlavor()));
-		kinds.add(kindOf(effectiveDiscoveryFlavor()));
+		for (String type : imports()) {
+			kinds.add(kindOf(type));
+		}
 		kinds.remove(null);
 		return kinds.isEmpty() ? "REST" : String.join(",", kinds);
 	}

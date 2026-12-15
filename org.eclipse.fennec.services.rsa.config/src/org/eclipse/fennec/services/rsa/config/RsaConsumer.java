@@ -87,6 +87,12 @@ public class RsaConsumer extends NodeConfiguration {
 				description = "How this node names itself to the broker.")
 		String consumer_id() default "";
 
+		@AttributeDefinition(name = "Import flavors", required = false,
+				description = "Which configuration types this node imports and calls over, when that is not "
+						+ "the flavor above, e.g. fennec.rest, fennec.mqtt (#349): one admin each, and the "
+						+ "client asks the broker for all of them and waits for an invoker of each.")
+		String[] import_flavors() default {};
+
 		@AttributeDefinition(name = "Discovery flavor",
 				description = "Which transport this node ANNOUNCES and HEARS over, when that is not the "
 						+ "flavor above. The announcement is a publish to the broker either way; what this "
@@ -220,6 +226,7 @@ public class RsaConsumer extends NodeConfiguration {
 						"certificate".equals(config.broker_authentication().strip())))
 				.withAmqpUrl(config.amqp_url()).withMaxBodyBytes(config.max_body_bytes())
 				.withMqttVersion(config.mqtt_version())
-				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds());
+				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
+				.withImportFlavors(String.join(",", config.import_flavors()));
 	}
 }

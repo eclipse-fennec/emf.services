@@ -30,6 +30,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -179,6 +180,20 @@ public final class MessagingLink implements AutoCloseable {
 	private boolean everConnected;
 
 	private volatile boolean closed;
+
+	/**
+	 * What was handed to the broker last. A broker that refuses a message
+	 * as too large often does not say so - it drops the connection
+	 * (Moquette does, above 8092 bytes by default), and without this the
+	 * loss of the connection names no cause at all.
+	 */
+	private final AtomicReference<Published> lastPublished = new AtomicReference<>();
+
+	/** How soon after a publish a lost connection is laid at its door. */
+	private static final long SUSPECT_WITHIN_NANOS = TimeUnit.SECONDS.toNanos(5);
+
+	private record Published(String topic, int bytes, long atNanos) {
+	}
 
 	/** The instance gave up on its broker; why. Final: it never connects again. */
 	private Throwable givenUp;
@@ -350,6 +365,7 @@ public final class MessagingLink implements AutoCloseable {
 				// request carried, when it carried one. A requester that
 				// correlates by the request's own id sent none, and then
 				// the answer's envelope — which names that id — says it.
+				published(request.getReplyToChannel(), answer);
 				await(instance.publisher.publish(builder -> Envelopes.toMessage(builder,
 						request.getReplyToChannel(), answer, qos, request.getCorrelationId())),
 						REPLY_PUBLISH_TIMEOUT_MILLIS, request.getReplyToChannel());
@@ -392,6 +408,7 @@ public final class MessagingLink implements AutoCloseable {
 		} finally {
 			current.builders.ungetService(builder);
 		}
+		published(topic, message);
 		Promise<Message> answered = current.requests.publishWithReply(request);
 		// A little longer than the instance waits itself, so that its
 		// timeout — which names the reason — is the one that is reported.
@@ -432,6 +449,7 @@ public final class MessagingLink implements AutoCloseable {
 			} finally {
 				current.builders.ungetService(builder);
 			}
+			published(topic, message);
 			return stageOf(current.requests.publishWithReply(request)).thenApply(answered -> {
 				CloudEventCodec.Message answer = Envelopes.fromMessage(answered);
 				if (answer == null) {
@@ -717,6 +735,7 @@ public final class MessagingLink implements AutoCloseable {
 					.failedFuture(new IllegalStateException("no connection to " + settings.address() + " yet"));
 		}
 		try {
+			published(topic, message);
 			return stageOf(current.publisher
 					.publish(builder -> Envelopes.toMessage(builder, topic, message, qos, null)));
 		} catch (RuntimeException unsendable) {
@@ -800,6 +819,7 @@ public final class MessagingLink implements AutoCloseable {
 		if (current == null) {
 			throw new IllegalStateException("no connection to " + settings.address() + " yet");
 		}
+		published(topic, message);
 		Promise<Void> handedOver = current.publisher
 				.publish(builder -> Envelopes.toMessage(builder, topic, message, qos, null));
 		if (timeoutMillis > 0) {
@@ -1030,8 +1050,29 @@ public final class MessagingLink implements AutoCloseable {
 			tell(listeners, event.reconnect());
 		} else if (!now && before) {
 			LOG.warning("[DDSR-MSG] " + settings + " lost its connection"
-					+ (event.cause() == null ? "" : ": " + event.cause()));
+					+ (event.cause() == null ? "" : ": " + event.cause()) + suspect());
 		}
+	}
+
+	/** Remembers a message on its way to the broker: where, how large, when. */
+	private void published(String topic, CloudEventCodec.Message message) {
+		lastPublished.set(new Published(topic, message.data() == null ? 0 : message.data().length,
+				System.nanoTime()));
+	}
+
+	/**
+	 * The publish a lost connection most likely followed, said so that a
+	 * broker dropping a client for a message it would not take is not a
+	 * mystery; nothing when there was none just before.
+	 */
+	private String suspect() {
+		Published last = lastPublished.get();
+		if (last == null || System.nanoTime() - last.atNanos() > SUSPECT_WITHIN_NANOS) {
+			return "";
+		}
+		return " — right after publishing a document of " + last.bytes() + " bytes on " + last.topic()
+				+ "; a broker drops a client whose message is larger than it accepts"
+				+ " (Moquette: 8092 bytes unless configured otherwise)";
 	}
 
 	/**

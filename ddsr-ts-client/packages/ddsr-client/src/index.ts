@@ -67,7 +67,7 @@ export { serializeToXmi, deserializeFromXmi } from './xmi/xmi-support.js';
 export { resultRoots, resultValues, isEObject } from './xmi/result-document.js';
 export {
   encodeInvocation, decodeInvocation, encodeResult, encodeFailure, decodeResult,
-  propertyFor, valueOf,
+  propertyFor, valueOf, asDeclared,
 } from './invocation/invocation.js';
 export type { DecodedInvocation, DecodedResult } from './invocation/invocation.js';
 export { propertyValue, propertiesOf, propertyOf, props, FINGERPRINT_PROPERTY } from './properties.js';

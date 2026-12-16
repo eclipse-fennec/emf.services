@@ -16,7 +16,9 @@ package org.eclipse.fennec.services.invocation;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -72,6 +74,24 @@ public final class ServiceMethods {
 		return find(service, name, arity).orElseThrow(() -> new NoSuchMethodException("the service behind this"
 				+ " contract, a " + service.getClass().getName() + ", has no method '" + name + "' taking " + arity
 				+ " argument(s)"));
+	}
+
+	/**
+	 * The values of a call as a method takes them, each made into what its
+	 * parameter asks for ({@link JavaValues#fit}, #361): a list of numbers
+	 * that travelled as text becomes the {@code List<Long>} or
+	 * {@code long[]} the signature declares.
+	 *
+	 * <p>Only the values: the caller invokes the method itself, for the
+	 * reason {@link #call} gives.
+	 */
+	public static Object[] arguments(Method method, Collection<?> values) {
+		Type[] declared = method.getGenericParameterTypes();
+		Object[] fitted = values.toArray();
+		for (int i = 0; i < fitted.length && i < declared.length; i++) {
+			fitted[i] = JavaValues.fit(fitted[i], declared[i]);
+		}
+		return fitted;
 	}
 
 	/**

@@ -52,6 +52,7 @@ import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.flavor.rest.RestErrors;
 import org.eclipse.fennec.services.flavor.rest.RestPlacement;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
+import org.eclipse.fennec.services.invocation.JavaValues;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.invocation.ResultDocument;
@@ -446,7 +447,14 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			target = target.resolveTemplate(e.getKey(), String.valueOf(e.getValue()));
 		}
 		for (Map.Entry<String, Object> e : placement.query().entrySet()) {
-			target = target.queryParam(e.getKey(), String.valueOf(e.getValue()));
+			// Several values are the parameter repeated, one value each
+			// (#361) — what the dispatchers read as a list.
+			Object[] values = JavaValues.isSeveral(e.getValue())
+					? JavaValues.elementsOf(e.getValue()).stream().map(String::valueOf).toArray()
+					: new Object[] { String.valueOf(e.getValue()) };
+			if (values.length > 0) {
+				target = target.queryParam(e.getKey(), values);
+			}
 		}
 		if (apiKey != null && apiKey.in() == ApiKeyLocation.QUERY) {
 			target = target.queryParam(apiKey.name(), apiKey.value());

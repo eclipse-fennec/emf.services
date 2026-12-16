@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.invocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.StringListProperty;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -188,6 +190,60 @@ class InvocationsTest {
 		assertThat(travelled).asList().singleElement()
 				.isNotSameAs(owned)
 				.extracting(value -> ((ServiceInterface) value).getName()).isEqualTo("Owned");
+	}
+
+	private static Parameter areas() {
+		Parameter areas = F.createParameter();
+		areas.setName("areas");
+		areas.setType("long");
+		areas.setUpperBound(-1);
+		return areas;
+	}
+
+	private static ServiceOperation selectAreas() {
+		ServiceOperation operation = F.createServiceOperation();
+		operation.setName("selectAreas");
+		operation.getParameters().add(areas());
+		return operation;
+	}
+
+	@Test
+	void a_list_of_numbers_travels_as_one_text_per_number() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", List.of(10003L, 7)));
+
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOfSatisfying(StringListProperty.class,
+				list -> assertThat(list.getValue()).as("#361: never \"[10003]\"").containsExactly("10003", "7"));
+	}
+
+	@Test
+	void an_array_travels_like_a_list() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", new long[] { 1, 2 }));
+
+		assertThat(((StringListProperty) invocation.getArguments().get(0).getValue()).getValue())
+			.containsExactly("1", "2");
+	}
+
+	@Test
+	void the_receiver_reads_the_list_as_its_declared_type() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", List.of(10003L)));
+
+		Object arrived = Invocations.argumentsOf(invocation).get("areas");
+
+		assertThat(Invocations.asDeclared(arrived, areas())).isEqualTo(List.of(10003L));
+	}
+
+	@Test
+	void a_list_without_a_declared_type_travels_as_texts() {
+		ServiceInvocationResult result = Invocations.result(List.of(1L, 2L));
+
+		assertThat(result.getValue()).isInstanceOf(StringListProperty.class);
+		assertThat((String[]) Invocations.valueOf(result)).containsExactly("1", "2");
+	}
+
+	@Test
+	void a_list_with_null_in_it_is_refused() {
+		assertThatThrownBy(() -> Invocations.result(Arrays.asList(1L, null)))
+			.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

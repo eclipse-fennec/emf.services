@@ -385,7 +385,27 @@ in order and contained the same way. A model that belongs to a resource
 or a container is copied first (Java), so containment never takes it
 from its owner. An empty array from TypeScript says nothing about its
 element type and travels as an empty `StringListProperty`; a Java proxy
-whose method returns a `List` reads it as an empty list. The answer is a `ServiceInvocationResult`: a value, or a
+whose method returns a `List` reads it as an empty list.
+
+**Many primitive values (#361).** A slot of a primitive type (`long`,
+`int`, `double`, `boolean`, `string`, …) whose `upperBound` is not 1
+travels in one `StringListProperty`, one text per value in the form its
+declared type reads back from: `List<Long> [10003, 7]` is
+`["10003", "7"]`, never `"[10003, 7]"`. A Java array and any Java
+collection are written alike; a list with `null` in it, or with models
+mixed into it, is refused before anything is sent. The reader makes the
+values its declared type again: the Java provider by its own contract
+(`Invocations.asDeclared`, a `List` of the boxed type) and then by its
+method's signature (`JavaValues.fit`: `List`, `Set`, `Collection` or an
+array, numbers converted between widths); the Java proxy by its method's
+return type; TypeScript by the declared type of the parameter or the
+return value (`asDeclared` in `@ddsr/client`, numbers and booleans).
+Over REST the same slot bound to `QUERY` is the parameter repeated,
+`?areas=10003&areas=7`, which both dispatchers read as a list. The model
+has no typed list properties; whether it should get them is recorded in
+#362.
+
+The answer is a `ServiceInvocationResult`: a value, or a
 `Diagnostic` that says why there is none, which is how this registry
 reports failures everywhere else.
 The Diagnostic's `code` is the `code` of the

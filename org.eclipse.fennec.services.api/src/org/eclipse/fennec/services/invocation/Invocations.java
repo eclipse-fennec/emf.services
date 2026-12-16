@@ -14,7 +14,6 @@
 package org.eclipse.fennec.services.invocation;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -270,12 +269,8 @@ public final class Invocations {
 	}
 
 	private static Property typed(Object value, String declaredType) {
-		if (value instanceof Collection<?> several && several.stream().allMatch(EObject.class::isInstance)) {
-			// Many models (a model-typed slot with upperBound other than 1):
-			// in order, contained like a single one.
-			EObjectListProperty property = FACTORY.createEObjectListProperty();
-			several.forEach(model -> property.getValue().add(travelling((EObject) model)));
-			return property;
+		if (JavaValues.isSeveral(value)) {
+			return several(JavaValues.elementsOf(value), declaredType);
 		}
 		if (value instanceof EObject model) {
 			EObjectProperty property = FACTORY.createEObjectProperty();
@@ -322,14 +317,88 @@ public final class Invocations {
 		if (value instanceof Boolean b) {
 			return boolProperty(b);
 		}
-		if (value instanceof String[] strings) {
-			StringListProperty property = FACTORY.createStringListProperty();
-			for (String entry : strings) {
-				property.getValue().add(entry);
-			}
+		return stringProperty(value.toString());
+	}
+
+	/**
+	 * Several values (a slot with {@code upperBound} other than 1): models
+	 * in an {@link EObjectListProperty}, in order and contained like a
+	 * single one; anything else in a {@link StringListProperty}, each value
+	 * in the text its declared type reads back from (#361) — a list of
+	 * {@code long} is {@code ["10003"]}, never {@code "[10003]"}. The reader
+	 * makes it the declared type again ({@link #asDeclared}).
+	 *
+	 * <p>An empty list stays a list of models, as before: it carries no
+	 * element to say otherwise, and every reader takes it as an empty list.
+	 */
+	private static Property several(List<Object> values, String declaredType) {
+		if (values.stream().allMatch(EObject.class::isInstance)) {
+			EObjectListProperty property = FACTORY.createEObjectListProperty();
+			values.forEach(model -> property.getValue().add(travelling((EObject) model)));
 			return property;
 		}
-		return stringProperty(value.toString());
+		StringListProperty property = FACTORY.createStringListProperty();
+		for (Object value : values) {
+			if (value == null || value instanceof EObject) {
+				throw new IllegalArgumentException("a list of values travels without "
+						+ (value == null ? "null in it" : "models mixed into it"));
+			}
+			property.getValue().add(text(value, declaredType));
+		}
+		return property;
+	}
+
+	/** One value of a list as text, in the form of its declared type where there is one. */
+	private static String text(Object value, String declaredType) {
+		String declared = declaredType == null ? "" : declaredType.toLowerCase();
+		return switch (declared) {
+		case "int", "integer" -> Integer.toString(asNumber(value).intValue());
+		case "long" -> Long.toString(asNumber(value).longValue());
+		case "short" -> Short.toString(asNumber(value).shortValue());
+		case "float" -> Float.toString(asNumber(value).floatValue());
+		case "double" -> Double.toString(asNumber(value).doubleValue());
+		case "boolean", "bool" -> Boolean.toString(value instanceof Boolean b ? b : Boolean.parseBoolean(value.toString()));
+		default -> value.toString();
+		};
+	}
+
+	/**
+	 * A value as the parameter that receives it declares it (#361): several
+	 * values of a primitive type — a slot with {@code upperBound} other than
+	 * 1, which travels as a {@link StringListProperty} — become a
+	 * {@code List} of that type ({@code List<Long>} for {@code long}),
+	 * whatever form they arrived in. Anything else is returned as it is.
+	 *
+	 * <p>The receiver's own contract decides, not the caller's description:
+	 * it is the receiver that has to call something with the value.
+	 */
+	public static Object asDeclared(Object value, Parameter parameter) {
+		if (parameter == null || parameter.getUpperBound() == 1 || !JavaValues.isSeveral(value)) {
+			return value;
+		}
+		Class<?> element = elementClassOf(parameter.getType());
+		if (element == null) {
+			return value;
+		}
+		List<Object> typed = new ArrayList<>();
+		for (Object one : JavaValues.elementsOf(value)) {
+			typed.add(JavaValues.fit(one, element));
+		}
+		return typed;
+	}
+
+	private static Class<?> elementClassOf(String declaredType) {
+		String declared = declaredType == null ? "" : declaredType.toLowerCase();
+		return switch (declared) {
+		case "int", "integer" -> Integer.class;
+		case "long" -> Long.class;
+		case "short" -> Short.class;
+		case "float" -> Float.class;
+		case "double" -> Double.class;
+		case "boolean", "bool" -> Boolean.class;
+		case "string" -> String.class;
+		default -> null;
+		};
 	}
 
 	/**

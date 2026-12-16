@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import java.util.Locale;
 
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
@@ -62,9 +63,14 @@ final class RestFlavors {
 	private RestFlavors() {
 	}
 
-	/** Whether a slot carries a model rather than a scalar. */
+	/**
+	 * Whether a slot carries a model rather than a scalar. A slot typed by
+	 * an EDataType is a scalar that happens to be named in a metamodel: it
+	 * has a literal and no document. The same reading as the dispatcher's,
+	 * which decodes a body as a model only for an EClass.
+	 */
 	private static boolean isModel(Parameter slot) {
-		return slot.getEType() != null;
+		return slot.getEType() instanceof EClass;
 	}
 
 	/** Whether a slot's values arrive one after another, each in a document of its own. */

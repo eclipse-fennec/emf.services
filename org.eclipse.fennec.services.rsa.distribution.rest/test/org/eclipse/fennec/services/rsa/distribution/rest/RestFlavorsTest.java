@@ -18,11 +18,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.Flow;
 
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.fennec.services.HttpMethod;
+import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.ServiceOperation;
+import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.derive.Broadcast;
 import org.eclipse.fennec.services.derive.JavaContracts;
@@ -130,6 +134,39 @@ class RestFlavorsTest {
 
 		assertThat(operation(flavor, "count").getProduces()).containsExactly("application/xml");
 		assertThat(operation(flavor, "beats").getProduces()).containsExactly("application/xml");
+	}
+
+	/**
+	 * A slot typed by an Ecore data type — a date, an enum — names its
+	 * type in the metamodel and is a scalar all the same (#364): it has a
+	 * literal, which fits in a URL, and no document a body could carry.
+	 */
+	@Test
+	void aSlotTypedByADataTypeIsAScalar() {
+		ServiceInterface contract = ServicesFactory.eINSTANCE.createServiceInterface();
+		contract.setName("Calendar");
+		contract.setVersion("1.0.0");
+		ServiceOperation between = ServicesFactory.eINSTANCE.createServiceOperation();
+		between.setName("between");
+		between.getParameters().add(dateSlot("from", 0));
+		between.getParameters().add(dateSlot("to", 1));
+		between.setReturnValue(dateSlot("result", 0));
+		contract.getOperations().add(between);
+
+		RestOperationFlavor flavor = operation(RestFlavors.flavorFor(contract, "/calendar"), "between");
+
+		assertThat(flavor.getParameterBindings()).extracting(binding -> binding.getBinding())
+				.containsExactly(ParameterBinding.QUERY, ParameterBinding.QUERY);
+		assertThat(flavor.getConsumes()).as("no body, so no body type").isEmpty();
+		assertThat(flavor.getProduces()).containsExactly("text/plain");
+	}
+
+	private static Parameter dateSlot(String name, int index) {
+		Parameter slot = ServicesFactory.eINSTANCE.createParameter();
+		slot.setName(name);
+		slot.setIndex(index);
+		slot.setEType(EcorePackage.eINSTANCE.getEDate());
+		return slot;
 	}
 
 	@Test

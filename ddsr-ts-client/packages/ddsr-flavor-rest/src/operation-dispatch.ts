@@ -432,7 +432,7 @@ function readArguments(
         args[name] = coerce(pathValues[wireName], parameter);
         break;
       case ParameterBinding.QUERY:
-        args[name] = coerce(query.get(wireName) ?? undefined, parameter);
+        args[name] = fromQuery(query, wireName, parameter);
         break;
       case ParameterBinding.HEADER:
         args[name] = coerce(headerValue(headers, wireName), parameter);
@@ -445,9 +445,8 @@ function readArguments(
 
   for (const parameter of unbound) {
     const name = parameter.name ?? '';
-    const fromQuery = query.get(name);
-    if (fromQuery !== null) {
-      args[name] = coerce(fromQuery, parameter);
+    if (query.has(name)) {
+      args[name] = fromQuery(query, name, parameter);
       continue;
     }
     if (unbound.length === 1 && body !== undefined && body !== '') {
@@ -477,6 +476,17 @@ function headerValue(
  * text it arrived as, because decoding it needs the resource set the
  * caller has and this module deliberately does not.
  */
+/**
+ * A query argument: every value of a parameter with `upperBound` other
+ * than 1 (the parameter repeated, #361), else the first.
+ */
+function fromQuery(query: URLSearchParams, wireName: string, parameter: Parameter): unknown {
+  if (Number(parameter.upperBound ?? 1) !== 1) {
+    return query.getAll(wireName).map(one => coerce(one, parameter));
+  }
+  return coerce(query.get(wireName) ?? undefined, parameter);
+}
+
 function coerce(value: string | undefined, parameter: Parameter): unknown {
   if (value === undefined) {
     return undefined;

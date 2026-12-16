@@ -17,7 +17,6 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +49,7 @@ import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.eclipse.fennec.services.client.TrackedServiceLocator;
 import org.eclipse.fennec.services.common.CallerIdentity;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.invocation.JavaValues;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
@@ -523,10 +523,15 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			if (effective.isInstance(result)) {
 				return result;
 			}
-			// A list the other side wrote without knowing its element type —
-			// an empty one from TypeScript travels as a string list.
-			if (List.class.isAssignableFrom(rt) && result instanceof Object[] values) {
-				return new ArrayList<>(Arrays.asList(values));
+			// Several values as the signature declares them (#361): a list
+			// of numbers travels as text and is asked for as List<Long>,
+			// Set<Long> or long[]; an empty list from TypeScript travels as
+			// a string list.
+			if (JavaValues.isSeveral(result)) {
+				Object fitted = JavaValues.fit(result, method.getGenericReturnType());
+				if (rt.isInstance(fitted)) {
+					return fitted;
+				}
 			}
 			// Common case from JSON / text responses: result is a String
 			// that needs to be parsed into a primitive.

@@ -178,8 +178,11 @@ function httpMethodString(method: HttpMethod): string {
 function appendQueryParams(url: string, params: Record<string, unknown>): string {
   const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null);
   if (entries.length === 0) return url;
+  // Several values are the parameter repeated, one value each (#361) —
+  // what the dispatchers read as a list.
   const qs = entries
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+    .flatMap(([k, v]) => (Array.isArray(v) ? v : [v])
+      .map(one => `${encodeURIComponent(k)}=${encodeURIComponent(String(one))}`))
     .join('&');
   return url + (url.includes('?') ? '&' : '?') + qs;
 }

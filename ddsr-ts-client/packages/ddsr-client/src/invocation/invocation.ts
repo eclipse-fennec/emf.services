@@ -91,6 +91,13 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
     property.value = value;
     return property;
   }
+  if (Array.isArray(value)) {
+    // Several values (a slot with upperBound other than 1, #361): one text
+    // each, in the form its declared type reads back from — a list of
+    // long is ["10003"], never "[10003]" or Number([10003]). The reader
+    // makes it the declared type again (asDeclared).
+    return props.stringList(name, value.map(one => textOf(one, declaredType)));
+  }
   switch ((declaredType ?? '').toLowerCase()) {
     case 'int':
     case 'integer':
@@ -113,8 +120,51 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
   }
   if (typeof value === 'boolean') return props.bool(name, value);
   if (typeof value === 'number') return props.double(name, value);
-  if (Array.isArray(value)) return props.stringList(name, value.map(String));
   return props.string(name, String(value));
+}
+
+function textOf(value: unknown, declaredType?: string): string {
+  if (value === undefined || value === null || isEObject(value)) {
+    throw new Error(`a list of values travels without ${isEObject(value) ? 'models mixed into it' : 'null in it'}`);
+  }
+  switch ((declaredType ?? '').toLowerCase()) {
+    case 'int':
+    case 'integer':
+    case 'long':
+    case 'short':
+      return String(Math.trunc(Number(value)));
+    case 'float':
+    case 'double':
+      return String(Number(value));
+    case 'boolean':
+    case 'bool':
+      return String(value === true || value === 'true');
+    default:
+      return String(value);
+  }
+}
+
+/**
+ * A value as its declared type (#361): several values of a primitive
+ * type, which travel as texts, become numbers or booleans again. Anything
+ * else is returned as it is.
+ */
+export function asDeclared(value: unknown, declaredType?: string): unknown {
+  if (!Array.isArray(value)) return value;
+  switch ((declaredType ?? '').toLowerCase()) {
+    case 'int':
+    case 'integer':
+    case 'long':
+    case 'short':
+    case 'float':
+    case 'double':
+      return value.map(one => (typeof one === 'number' ? one : Number(one)));
+    case 'boolean':
+    case 'bool':
+      return value.map(one => one === true || one === 'true');
+    default:
+      return value;
+  }
 }
 
 /** The value a Property carries, models included. */
@@ -182,7 +232,7 @@ export function decodeInvocation(document: string): DecodedInvocation {
   const args: Record<string, unknown> = {};
   for (const argument of toArray<Argument>(invocation.arguments)) {
     const name = argument.parameter?.name;
-    if (name) args[name] = valueOf(argument.value);
+    if (name) args[name] = asDeclared(valueOf(argument.value), argument.parameter?.type);
   }
   return { operation: invocation.operation?.name ?? '', args };
 }

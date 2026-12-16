@@ -15,7 +15,7 @@ import type { TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
 import type { FlavorPlugin } from '@ddsr/client';
 import {
-  CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, DdsrClientError, DdsrServiceError, bearerScheme, declaredByCode,
+  CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, DdsrClientError, asDeclared, DdsrServiceError, bearerScheme, declaredByCode,
   demandsAuthentication, readStructured, toArray,
 } from '@ddsr/client';
 import type { TokenSupplier } from '@ddsr/client';
@@ -256,7 +256,7 @@ export class MqttFlavorPlugin implements FlavorPlugin {
         if (declared) throw new DdsrServiceError(response.error, declared);
         throw new Error(`MQTT call failed: ${operation.name} — ${response.error}`);
       }
-      return response.value;
+      return asDeclared(response.value, operation.returnValue?.type);
     } finally {
       // The subscription stays: it is the consumer's inbox, not this
       // call's. What goes is the expectation of an answer.

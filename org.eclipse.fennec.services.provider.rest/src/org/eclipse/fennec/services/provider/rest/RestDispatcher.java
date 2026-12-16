@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -671,7 +672,8 @@ public class RestDispatcher {
 		if (service instanceof OperationHandler handler) {
 			return ServiceMethods.call(handler, operation.getName(), ordered);
 		}
-		return ServiceMethods.require(service, operation.getName(), ordered.size()).invoke(service, ordered.values().toArray());
+		Method method = ServiceMethods.require(service, operation.getName(), ordered.size());
+		return method.invoke(service, ServiceMethods.arguments(method, ordered.values()));
 	}
 
 	/**

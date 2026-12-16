@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.provider.messaging;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -376,12 +377,13 @@ public final class MessagingOperationDispatcher {
 		Map<String, Object> arguments = Invocations.argumentsOf(invocation);
 		Map<String, Object> ordered = new LinkedHashMap<>();
 		for (Parameter parameter : operation.getParameters()) {
-			ordered.put(parameter.getName(), arguments.get(parameter.getName()));
+			ordered.put(parameter.getName(), Invocations.asDeclared(arguments.get(parameter.getName()), parameter));
 		}
 		if (target instanceof OperationHandler handler) {
 			return ServiceMethods.call(handler, operation.getName(), ordered);
 		}
-		return ServiceMethods.require(target, operation.getName(), ordered.size()).invoke(target, ordered.values().toArray());
+		Method method = ServiceMethods.require(target, operation.getName(), ordered.size());
+		return method.invoke(target, ServiceMethods.arguments(method, ordered.values()));
 	}
 
 	private void answer(CloudEvent request, String channel, MessagingRoute.Operation placed,

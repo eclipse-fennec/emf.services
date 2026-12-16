@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
+import org.eclipse.emf.common.util.EList;
 import org.junit.jupiter.api.Test;
 
 /** #361: a value as the Java signature that receives it asks for. */
@@ -37,6 +38,8 @@ class JavaValuesTest {
 		void selectAny(Collection<String> names);
 
 		void one(long area);
+
+		void selectModelled(EList<Long> areas);
 	}
 
 	private static Method method(String name) throws NoSuchMethodException {
@@ -84,5 +87,16 @@ class JavaValuesTest {
 	void what_cannot_be_converted_is_left_for_the_call_to_refuse() throws Exception {
 		assertThat(fitted("one", "many")).isEqualTo("many");
 		assertThat(fitted("selectArray", List.of("x"))).isEqualTo(List.of("x"));
+	}
+
+	/**
+	 * A method EMF generated takes its many-valued parameter as an EList
+	 * (#368). A list that is no EList cannot be passed to it.
+	 */
+	@Test
+	void a_list_becomes_an_elist_where_generated_code_asks_for_one() throws Exception {
+		Object fitted = fitted("selectModelled", new String[] { "10003", "7" });
+
+		assertThat(fitted).isInstanceOf(EList.class).isEqualTo(List.of(10003L, 7L));
 	}
 }

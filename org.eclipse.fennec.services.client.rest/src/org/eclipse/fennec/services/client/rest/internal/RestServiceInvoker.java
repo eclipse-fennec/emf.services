@@ -182,7 +182,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				if (result.getDiagnostic() != null) {
 					throw failureOf(operation, result.getDiagnostic(), operationName);
 				}
-				return Invocations.valueOf(result);
+				return Invocations.asDeclared(Invocations.valueOf(result), operation.getReturnValue());
 			}
 
 			@Override
@@ -305,7 +305,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 		// that body adheres to (dataschema), the way a call over a
 		// messaging broker does. One without a body says nothing — query
 		// parameters have no schema to name.
-		RestPlacement placement = RestPlacement.of(op, safeArgs);
+		RestPlacement placement = RestPlacement.of(op, asWritten(op, safeArgs));
 		if (placement.body().orElse(null) instanceof EObject body) {
 			CloudEvents.describing(envelope, body);
 		}
@@ -426,6 +426,22 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			return null;
 		}
 		return new ApiKey(scheme.getIn(), scheme.getParameterName(), key);
+	}
+
+	/**
+	 * The arguments as they travel (#368): a value typed by an Ecore data
+	 * type as the literal of that type, wherever the flavor puts it —
+	 * which is what the dispatcher's {@code RestArguments} reads back.
+	 */
+	private static Map<String, Object> asWritten(RestOperationFlavor operationFlavor, Map<String, Object> arguments) {
+		if (operationFlavor.getOperation() == null) {
+			return arguments;
+		}
+		Map<String, Object> written = new LinkedHashMap<>(arguments);
+		for (Parameter parameter : operationFlavor.getOperation().getParameters()) {
+			written.computeIfPresent(parameter.getName(), (name, value) -> Invocations.asWritten(value, parameter));
+		}
+		return written;
 	}
 
 	/** {@code scheme://host[:port]} of a URL. */
@@ -551,7 +567,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			if (mt != null && response.hasEntity() && readsAsModel(response, mt)) {
 				return response.readEntity(EObject.class);
 			}
-			return Optional.ofNullable(response.readEntity(String.class)).orElse(null);
+			return Invocations.asDeclared(response.readEntity(String.class), returned);
 		} finally {
 			response.close();
 		}

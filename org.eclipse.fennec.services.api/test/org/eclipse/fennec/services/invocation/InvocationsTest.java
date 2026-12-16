@@ -17,14 +17,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.fennec.services.DoubleProperty;
 import org.eclipse.fennec.services.EObjectListProperty;
+import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.IntProperty;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ServiceInterface;
@@ -32,7 +36,9 @@ import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.StringListProperty;
+import org.eclipse.fennec.services.StringProperty;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -250,5 +256,98 @@ class InvocationsTest {
 	void a_call_without_an_operation_is_refused() {
 		assertThatThrownBy(() -> Invocations.invocation(null, args()))
 			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	// -- values typed by an Ecore data type (#368) --
+
+	private static final Date MOMENT = new Date(1_797_422_400_123L);
+
+	private static Parameter slot(String name, EClassifier eType, int upperBound) {
+		Parameter slot = F.createParameter();
+		slot.setName(name);
+		slot.setEType(eType);
+		slot.setUpperBound(upperBound);
+		return slot;
+	}
+
+	private static ServiceOperation operationTaking(Parameter slot) {
+		ServiceOperation operation = F.createServiceOperation();
+		operation.setName("op");
+		operation.getParameters().add(slot);
+		return operation;
+	}
+
+	/**
+	 * A Date has no neutral name, so nothing but its data type knows how
+	 * it is written. What Date.toString() says no reader can take back.
+	 */
+	@Test
+	void a_value_of_a_data_type_travels_as_the_literal_of_that_type() {
+		Parameter since = slot("since", EcorePackage.eINSTANCE.getEDate(), 1);
+
+		ServiceInvocation invocation = Invocations.invocation(operationTaking(since), args("since", MOMENT));
+
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOf(StringProperty.class);
+		assertThat(Invocations.argumentsOf(invocation).get("since"))
+				.isEqualTo(EcorePackage.eINSTANCE.getEFactoryInstance()
+						.convertToString(EcorePackage.eINSTANCE.getEDate(), MOMENT));
+	}
+
+	@Test
+	void the_receiver_reads_a_literal_as_the_value_of_its_data_type() {
+		Parameter since = slot("since", EcorePackage.eINSTANCE.getEDate(), 1);
+		ServiceInvocation invocation = Invocations.invocation(operationTaking(since), args("since", MOMENT));
+
+		Object arrived = Invocations.asDeclared(Invocations.argumentsOf(invocation).get("since"), since);
+
+		assertThat(arrived).isEqualTo(MOMENT);
+	}
+
+	@Test
+	void an_enum_arrives_as_the_enum() {
+		Parameter method = slot("method", ServicesPackage.eINSTANCE.getHttpMethod(), 1);
+		ServiceInvocation invocation = Invocations.invocation(operationTaking(method),
+				args("method", HttpMethod.DELETE));
+
+		assertThat(Invocations.asDeclared(Invocations.argumentsOf(invocation).get("method"), method))
+				.isSameAs(HttpMethod.DELETE);
+	}
+
+	@Test
+	void several_values_of_a_data_type_travel_as_one_literal_each() {
+		Parameter days = slot("days", EcorePackage.eINSTANCE.getEDate(), -1);
+		Date later = new Date(MOMENT.getTime() + 86_400_000L);
+
+		ServiceInvocation invocation = Invocations.invocation(operationTaking(days),
+				args("days", List.of(MOMENT, later)));
+
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOf(StringListProperty.class);
+		assertThat(Invocations.asDeclared(Invocations.argumentsOf(invocation).get("days"), days))
+				.isEqualTo(List.of(MOMENT, later));
+	}
+
+	@Test
+	void an_answer_of_a_data_type_travels_and_arrives_like_an_argument() {
+		Parameter returned = slot("result", EcorePackage.eINSTANCE.getEDate(), 1);
+
+		ServiceInvocationResult result = Invocations.result(MOMENT, returned);
+
+		assertThat(result.getValue()).isInstanceOf(StringProperty.class);
+		assertThat(Invocations.asDeclared(Invocations.valueOf(result), returned)).isEqualTo(MOMENT);
+	}
+
+	/**
+	 * A contract may type an int by EInt rather than by the neutral name.
+	 * It travelled as an IntProperty before, and still does: only a type
+	 * without a property of its own needs its literal.
+	 */
+	@Test
+	void a_data_type_with_a_property_of_its_own_keeps_it() {
+		Parameter count = slot("count", EcorePackage.eINSTANCE.getEInt(), 1);
+
+		ServiceInvocation invocation = Invocations.invocation(operationTaking(count), args("count", 3));
+
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOf(IntProperty.class);
+		assertThat(Invocations.asDeclared(3, count)).isEqualTo(3);
 	}
 }

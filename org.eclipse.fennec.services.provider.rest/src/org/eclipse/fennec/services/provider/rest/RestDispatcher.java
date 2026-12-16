@@ -577,7 +577,7 @@ public class RestDispatcher {
 
 			@Override
 			public String value(Object value) throws Exception {
-				return message(Invocations.result(value));
+				return message(Invocations.result(value, operation.getReturnValue()));
 			}
 
 			@Override
@@ -839,7 +839,11 @@ public class RestDispatcher {
 					Response.status(RestErrors.statusFor(operationFlavor, (Diagnostic) result)).entity(result));
 		}
 		int status = operationFlavor.getReturnCodes().isEmpty() ? 200 : operationFlavor.getReturnCodes().get(0);
-		return withMediaType(operationFlavor, Response.status(status).entity(withContext(result)));
+		// A value of an Ecore data type as the literal of that type (#368):
+		// the text a reader's data type takes back, not what toString says.
+		Object written = Invocations.asWritten(result,
+				operationFlavor.getOperation() == null ? null : operationFlavor.getOperation().getReturnValue());
+		return withMediaType(operationFlavor, Response.status(status).entity(withContext(written)));
 	}
 
 	/**

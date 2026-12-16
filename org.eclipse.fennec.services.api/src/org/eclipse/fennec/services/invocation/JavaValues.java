@@ -26,6 +26,9 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
+import org.eclipse.emf.common.util.BasicEList;
+import org.eclipse.emf.common.util.EList;
+
 /**
  * A value as the Java signature that receives it asks for (#361).
  *
@@ -124,6 +127,10 @@ public final class JavaValues {
 			collection = new TreeSet<>();
 		} else if (Set.class.isAssignableFrom(raw)) {
 			collection = new LinkedHashSet<>();
+		} else if (EList.class.isAssignableFrom(raw)) {
+			// What generated EMF code takes its many-valued parameters as
+			// (#368); an ArrayList is no EList.
+			collection = new BasicEList<>();
 		} else {
 			collection = new ArrayList<>();
 		}

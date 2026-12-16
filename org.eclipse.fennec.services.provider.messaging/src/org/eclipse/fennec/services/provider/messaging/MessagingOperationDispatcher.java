@@ -236,10 +236,10 @@ public final class MessagingOperationDispatcher {
 					// with the dispatch — a scope is closed on the thread it
 					// was opened on, and that is this one.
 					AsyncReturns.whenDone(value, (settled, failure) -> answer(request, channel, placed,
-							failure != null ? thrown(placed.operation(), failure) : resultOf(settled), reply));
+							failure != null ? thrown(placed.operation(), failure) : resultOf(settled, placed.operation()), reply));
 					return;
 				}
-				result = resultOf(value);
+				result = resultOf(value, placed.operation());
 			} catch (InvocationTargetException failed) {
 				span.failed(failed.getCause());
 				result = thrown(placed.operation(), failed.getCause());
@@ -274,9 +274,9 @@ public final class MessagingOperationDispatcher {
 	 * it as its Diagnostic, code and all, and not as a value that happens
 	 * to be one.
 	 */
-	private static ServiceInvocationResult resultOf(Object value) {
+	private static ServiceInvocationResult resultOf(Object value, ServiceOperation operation) {
 		return DeclaredErrors.isFailure(value) ? Invocations.failure((Diagnostic) value)
-				: Invocations.result(value);
+				: Invocations.result(value, operation == null ? null : operation.getReturnValue());
 	}
 
 	/**
@@ -480,7 +480,7 @@ public final class MessagingOperationDispatcher {
 		String contentType = placed.produces();
 		Flow.Publisher<CloudEventCodec.Message> messages = Flows.map(values, value -> {
 			try {
-				return broadcastMessage(resultOf(value), contentType);
+				return broadcastMessage(resultOf(value, placed.operation()), contentType);
 			} catch (Exception unwritable) {
 				throw new IllegalStateException("a value of the broadcast could not be written: "
 						+ unwritable.getMessage(), unwritable);
@@ -597,7 +597,7 @@ public final class MessagingOperationDispatcher {
 		String contentType = placed.produces();
 		Flow.Publisher<CloudEventCodec.Message> answers = Flows.map(values, value -> {
 			try {
-				return message(request, resultOf(value), contentType);
+				return message(request, resultOf(value, placed.operation()), contentType);
 			} catch (Exception unwritable) {
 				throw new IllegalStateException("a value of the stream could not be written: " + unwritable.getMessage(),
 						unwritable);

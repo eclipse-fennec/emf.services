@@ -17,7 +17,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.Argument;
@@ -74,6 +77,10 @@ public final class Invocations {
 
 	private static final ServicesFactory FACTORY = ServicesFactory.eINSTANCE;
 
+	/** The Java types a Property of its own carries: a data type of one of them needs no literal. */
+	private static final Set<Class<?>> WITH_A_PROPERTY = Set.of(String.class, Boolean.class, Character.class,
+			Byte.class, Short.class, Integer.class, Long.class, Float.class, Double.class);
+
 	/**
 	 * A call to {@code operation} with these arguments, ready to be
 	 * written.
@@ -100,8 +107,9 @@ public final class Invocations {
 		for (Parameter parameter : description.getParameters()) {
 			Argument argument = FACTORY.createArgument();
 			argument.setParameter(parameter);
+			Object value = arguments == null ? null : arguments.get(parameter.getName());
 			argument.setValue(property(parameter.getName(),
-					arguments == null ? null : arguments.get(parameter.getName()), parameter.getType()));
+					asWritten(value, declaredParameter(operation, parameter.getName())), parameter.getType()));
 			invocation.getArguments().add(argument);
 		}
 		return invocation;
@@ -149,6 +157,16 @@ public final class Invocations {
 			result.setValue(property("result", value, null));
 		}
 		return result;
+	}
+
+	/**
+	 * An answer whose value is written as its slot declares it
+	 * ({@link #asWritten}).
+	 *
+	 * @param returned the operation's return slot, or {@code null}
+	 */
+	public static ServiceInvocationResult result(Object value, Parameter returned) {
+		return result(asWritten(value, returned));
 	}
 
 	/**
@@ -373,6 +391,17 @@ public final class Invocations {
 	 * it is the receiver that has to call something with the value.
 	 */
 	public static Object asDeclared(Object value, Parameter parameter) {
+		EDataType dataType = dataTypeOf(parameter);
+		if (dataType != null) {
+			if (!JavaValues.isSeveral(value)) {
+				return read(dataType, value);
+			}
+			List<Object> read = new ArrayList<>();
+			for (Object one : JavaValues.elementsOf(value)) {
+				read.add(read(dataType, one));
+			}
+			return read;
+		}
 		if (parameter == null || parameter.getUpperBound() == 1 || !JavaValues.isSeveral(value)) {
 			return value;
 		}
@@ -385,6 +414,60 @@ public final class Invocations {
 			typed.add(JavaValues.fit(one, element));
 		}
 		return typed;
+	}
+
+	/**
+	 * A value as it travels (#368): one typed by an Ecore data type — a
+	 * date, an enum, a data type of the service's own model — as the
+	 * literal of that type, several of them as one literal each. Only the
+	 * data type knows that form; {@code toString()} of a Date is nothing a
+	 * reader can take back. {@link #asDeclared} is the other direction.
+	 *
+	 * <p>Anything else is returned as it is, and so is a value of a data
+	 * type that has a Property of its own: a slot typed by EInt travels as
+	 * the int it always was.
+	 *
+	 * @param slot the parameter or return value that declares the type,
+	 *             or {@code null}
+	 */
+	public static Object asWritten(Object value, Parameter slot) {
+		EDataType dataType = dataTypeOf(slot);
+		if (dataType == null || value == null) {
+			return value;
+		}
+		if (!JavaValues.isSeveral(value)) {
+			return written(dataType, value);
+		}
+		List<Object> written = new ArrayList<>();
+		for (Object one : JavaValues.elementsOf(value)) {
+			written.add(written(dataType, one));
+		}
+		return written;
+	}
+
+	private static Object written(EDataType dataType, Object value) {
+		return dataType.isInstance(value) ? EcoreUtil.convertToString(dataType, value) : value;
+	}
+
+	private static Object read(EDataType dataType, Object value) {
+		return value instanceof String literal ? EcoreUtil.createFromString(dataType, literal) : value;
+	}
+
+	/**
+	 * The data type that writes and reads a slot's values, or {@code null}
+	 * where there is none to ask: no slot, a slot typed by a class or by
+	 * a neutral name, a type this side cannot resolve, and a type whose
+	 * values a Property of their own carries.
+	 */
+	private static EDataType dataTypeOf(Parameter slot) {
+		if (slot == null || !(slot.getEType() instanceof EDataType dataType) || dataType.eIsProxy()) {
+			return null;
+		}
+		if (dataType instanceof EEnum) {
+			return dataType;
+		}
+		Class<?> instance = dataType.getInstanceClass();
+		return instance == null || instance.isPrimitive() || WITH_A_PROPERTY.contains(instance) ? null : dataType;
 	}
 
 	private static Class<?> elementClassOf(String declaredType) {

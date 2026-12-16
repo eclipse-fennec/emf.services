@@ -405,6 +405,21 @@ Over REST the same slot bound to `QUERY` is the parameter repeated,
 has no typed list properties; whether it should get them is recorded in
 #362.
 
+**Values of an Ecore data type (#368).** A slot whose `eType` is an
+`EDataType` without a `Property` of its own — `EDate`, an `EEnum`, a data
+type of the service's own model — travels as the literal that data type
+writes (`EcoreUtil.convertToString`), in a `StringProperty`, or one
+literal per value in a `StringListProperty`. The reader's data type makes
+it the value again (`EcoreUtil.createFromString`): a `java.util.Date` is
+`2026-12-16T13:00:00.123+0100` on the wire, never what `toString()` says.
+Java writes and reads it through `Invocations.asWritten` and
+`Invocations.asDeclared`, for arguments and answers, over messaging and
+over REST (query, path and header; a `text/plain` answer). A slot typed by
+`EInt`, `EString` or another type with a `Property` of its own travels as
+it always did. A many-valued slot reaches generated code as the `EList`
+its signature declares (`JavaValues.fit`). TypeScript does not do this
+yet.
+
 The answer is a `ServiceInvocationResult`: a value, or a
 `Diagnostic` that says why there is none, which is how this registry
 reports failures everywhere else.

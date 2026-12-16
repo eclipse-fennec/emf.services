@@ -576,7 +576,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 					if (result.getDiagnostic() != null) {
 						throw failureOf(operation, result.getDiagnostic(), operationName);
 					}
-					return Invocations.valueOf(result);
+					return Invocations.asDeclared(Invocations.valueOf(result), operation.getReturnValue());
 				}
 			}
 			throw new DdsrException("a value of " + describe + " carried no result");
@@ -820,7 +820,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				if (result.getDiagnostic() != null) {
 					throw failureOf(operation, result.getDiagnostic(), operationName);
 				}
-				return Invocations.valueOf(result);
+				return Invocations.asDeclared(Invocations.valueOf(result), operation.getReturnValue());
 			}
 		}
 		throw new DdsrException("the answer to " + operationName + " carried no result");

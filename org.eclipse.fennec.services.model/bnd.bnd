@@ -9,7 +9,8 @@ src=${^src},src-gen
 	model/services.genmodel;\
 		generate=fennecEMF;\
 		genmodel=model/services.genmodel;\
-		output=src-gen
+		output=src-gen;\
+		lineEndings=lf
 # Add this attribute to find some logging information
 #		logfile=test.log;\
 

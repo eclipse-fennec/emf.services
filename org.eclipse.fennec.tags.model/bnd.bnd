@@ -9,7 +9,8 @@ src=${^src},src-gen
 	model/tags.genmodel;\
 		generate=fennecEMF;\
 		genmodel=model/tags.genmodel;\
-		output=src-gen
+		output=src-gen;\
+		lineEndings=lf
 
 -includeresource.model: model=model
 

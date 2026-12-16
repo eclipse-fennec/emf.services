@@ -7,7 +7,8 @@
 	model/example.genmodel;\
 		generate=fennecEMF;\
 		genmodel=model/example.genmodel;\
-		output=src/
+		output=src/;\
+		lineEndings=lf
 # Add this attribute to find some logging information
 #		logfile=test.log;\
 

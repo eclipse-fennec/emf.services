@@ -26,13 +26,19 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EOperation;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EParameter;
+import org.eclipse.emf.ecore.ETypedElement;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.OverflowPolicy;
 import org.eclipse.fennec.services.Parameter;
@@ -70,6 +76,18 @@ import org.eclipse.fennec.services.invocation.AsyncReturns;
  *     worth knowing before it happens.</li>
  * </ul>
  *
+ * <p><strong>An interface EMF generated</strong> (#364) is an
+ * {@link EObject}, and reflection finds everything EObject and Notifier
+ * declare along with it. None of that is an operation: the consumer
+ * holds the same interface, its proxy is an EObject of its own, and only
+ * what the interface itself declares crosses the wire. Where the
+ * interface is the instance class of an {@link EClass} with EOperations,
+ * those are the operations, and the model is asked what reflection
+ * cannot answer — the parameter names, which are there without
+ * {@code -parameters}, and which EDataType a Java type stands for.
+ * Everything else, the security annotations and how a result is
+ * delivered included, is still read from the Java method.
+ *
  * <p>What it refuses, it refuses loudly. A contract that quietly says
  * less than the interface does is worse than none: the provider would
  * serve something no consumer can address.
@@ -78,6 +96,9 @@ public final class JavaContracts {
 
     /** How a Java type is named when the model has no metamodel type for it. */
     private static final Map<Class<?>, String> NEUTRAL_TYPES = neutralTypes();
+
+    /** Whose methods are how an EMF object works, not what a service offers. */
+    private static final Set<Class<?>> EMF_OWN = Set.of(EObject.class, InternalEObject.class, Notifier.class);
 
     private JavaContracts() {
     }
@@ -118,9 +139,10 @@ public final class JavaContracts {
         contract.setVersion(version);
         contract.setSecurity(requirementOf(service));
 
+        EClass model = modelOf(service, types);
         Map<String, ServiceException> errors = new LinkedHashMap<>();
-        for (Method method : operations(service)) {
-            contract.getOperations().add(operationOf(method, types, errors));
+        for (Method method : operations(service, model)) {
+            contract.getOperations().add(operationOf(method, modelled(model, method), types, errors));
         }
         contract.getExceptions().addAll(errors.values());
         return contract;
@@ -134,15 +156,29 @@ public final class JavaContracts {
      * A {@code default} method is: a caller cannot tell it apart from
      * any other, and the service answers it.
      */
-    private static List<Method> operations(Class<?> service) {
+    private static List<Method> operations(Class<?> service, EClass model) {
         List<Method> methods = new ArrayList<>();
         for (Method method : service.getMethods()) {
-            if (!Modifier.isStatic(method.getModifiers())) {
+            if (Modifier.isStatic(method.getModifiers()) || EMF_OWN.contains(method.getDeclaringClass())) {
+                continue;
+            }
+            // Of a modelled interface only its EOperations: the accessors
+            // of its features are how the object is read, like eGet.
+            if (model == null || modelled(model, method) != null) {
                 methods.add(method);
             }
         }
         methods.sort(Comparator.comparing(Method::getName).thenComparing(JavaContracts::signature));
-
+        if (model != null) {
+            for (EOperation declared : model.getEAllOperations()) {
+                if (methods.stream().noneMatch(method -> matches(declared, method))) {
+                    throw new IllegalArgumentException(service.getName() + " is modelled as " + model.getName()
+                            + ", whose operation " + declared.getName() + " with " + declared.getEParameters().size()
+                            + " parameter(s) the interface does not declare — the model and the generated code"
+                            + " have drifted apart");
+                }
+            }
+        }
 
         // An operation is addressed by name — in a flavor's path, in a
         // proxy's call, in the consumer's lookup. Two methods of one name
@@ -163,20 +199,74 @@ public final class JavaContracts {
         return methods;
     }
 
+    /**
+     * The EClass a service interface was generated from, where that says
+     * what it offers: it has to be the class of exactly this interface,
+     * and to declare operations. A modelled type without any is a data
+     * class someone registered as a service, and is read like any other
+     * interface.
+     */
+    private static EClass modelOf(Class<?> service, Function<Class<?>, EClassifier> types) {
+        if (types == null || !EObject.class.isAssignableFrom(service)) {
+            return null;
+        }
+        return types.apply(service) instanceof EClass eClass
+                && service.equals(eClass.getInstanceClass())
+                && !eClass.getEAllOperations().isEmpty() ? eClass : null;
+    }
+
+    /** The EOperation a method implements, or {@code null} where the interface is not modelled. */
+    private static EOperation modelled(EClass model, Method method) {
+        if (model == null) {
+            return null;
+        }
+        for (EOperation declared : model.getEAllOperations()) {
+            if (matches(declared, method)) {
+                return declared;
+            }
+        }
+        return null;
+    }
+
+    /** By name and number of parameters — which is all an operation is addressed by. */
+    private static boolean matches(EOperation declared, Method method) {
+        return method.getName().equals(declared.getName())
+                && method.getParameterCount() == declared.getEParameters().size();
+    }
+
+    /**
+     * What the model says about a slot that the Java type cannot. The
+     * type is the model's own — a java.util.Date is an EDate because the
+     * model says so, not because something registered happens to have
+     * that instance class — and so is how many values there may be.
+     */
+    private static Parameter modelled(Parameter slot, ETypedElement declared) {
+        if (declared.isMany()) {
+            slot.setUpperBound(declared.getUpperBound());
+        }
+        return slot;
+    }
+
     /** The part of a signature that tells two same-named methods apart. */
     private static String signature(Method method) {
         return Arrays.stream(method.getParameterTypes()).map(Class::getName).collect(Collectors.joining(","));
     }
 
-    private static ServiceOperation operationOf(Method method, Function<Class<?>, EClassifier> types,
-            Map<String, ServiceException> errors) {
+    private static ServiceOperation operationOf(Method method, EOperation declared,
+            Function<Class<?>, EClassifier> types, Map<String, ServiceException> errors) {
         ServiceOperation operation = ServicesFactory.eINSTANCE.createServiceOperation();
         operation.setName(method.getName());
         operation.setSecurity(requirementOf(method));
 
         java.lang.reflect.Parameter[] parameters = method.getParameters();
         for (int i = 0; i < parameters.length; i++) {
-            operation.getParameters().add(parameterOf(parameters[i], i, method, types));
+            if (declared == null) {
+                operation.getParameters().add(parameterOf(parameters[i], parameters[i].getName(), i, method, types));
+            } else {
+                EParameter said = declared.getEParameters().get(i);
+                operation.getParameters().add(modelled(
+                        parameterOf(parameters[i], said.getName(), i, method, any -> said.getEType()), said));
+            }
         }
         // A method that answers later returns what its holder holds
         // (osgi.async): Promise<String> is a string to the contract. That
@@ -190,7 +280,9 @@ public final class JavaContracts {
             returned = AsyncReturns.rawOf(generic);
         }
         if (returned != void.class) {
-            Parameter result = slot("result", returned, generic, method, types);
+            Parameter result = declared == null
+                    ? slot("result", returned, generic, method, types)
+                    : modelled(slot("result", returned, generic, method, any -> declared.getEType()), declared);
             if (promised && result.getDelivery() == Delivery.VALUE) {
                 // Said in the contract, and not part of its identity: a
                 // reader may still take the value synchronously (sd1
@@ -221,12 +313,12 @@ public final class JavaContracts {
         }
         for (Class<?> raised : sorted(method.getExceptionTypes())) {
             operation.getExceptions().add(errors.computeIfAbsent(raised.getSimpleName(), name -> {
-                ServiceException declared = ServicesFactory.eINSTANCE.createServiceException();
-                declared.setName(name);
+                ServiceException error = ServicesFactory.eINSTANCE.createServiceException();
+                error.setName(name);
                 // Symbolic, not the Java FQN: what a consumer in another
                 // language sees on the wire is a name, not a class.
-                declared.setType(name);
-                return declared;
+                error.setType(name);
+                return error;
             }));
         }
         return operation;
@@ -313,10 +405,9 @@ public final class JavaContracts {
         return all;
     }
 
-    private static Parameter parameterOf(java.lang.reflect.Parameter parameter, int index, Method method,
-            Function<Class<?>, EClassifier> types) {
-        Parameter slot = slot(parameter.getName(), parameter.getType(), parameter.getParameterizedType(), method,
-                types);
+    private static Parameter parameterOf(java.lang.reflect.Parameter parameter, String name, int index,
+            Method method, Function<Class<?>, EClassifier> types) {
+        Parameter slot = slot(name, parameter.getType(), parameter.getParameterizedType(), method, types);
         slot.setIndex(index);
         return slot;
     }

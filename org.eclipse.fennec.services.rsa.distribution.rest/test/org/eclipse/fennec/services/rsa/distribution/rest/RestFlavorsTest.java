@@ -14,7 +14,6 @@
 package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.Flow;
 
@@ -30,6 +29,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.derive.Broadcast;
 import org.eclipse.fennec.services.derive.JavaContracts;
+import org.eclipse.fennec.services.flavor.rest.RestPlacement;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -169,10 +169,15 @@ class RestFlavorsTest {
 		return slot;
 	}
 
+	/** #365: both go into the body, which is then one ServiceInvocation. */
 	@Test
-	void twoModelledArgumentsAreRefusedRatherThanSqueezedIntoAQueryString() {
-		assertThatThrownBy(() -> flavorOf(TwoDocuments.class))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("one body");
+	void twoModelledArgumentsShareTheBody() {
+		RestFlavor flavor = flavorOf(TwoDocuments.class);
+		RestOperationFlavor operation = (RestOperationFlavor) flavor.getOperationFlavors().get(0);
+
+		assertThat(operation.getParameterBindings()).extracting(binding -> binding.getBinding())
+				.containsExactly(ParameterBinding.BODY, ParameterBinding.BODY);
+		assertThat(operation.getConsumes()).containsExactly("application/xml");
+		assertThat(RestPlacement.bodyIsAnInvocation(operation)).isTrue();
 	}
 }

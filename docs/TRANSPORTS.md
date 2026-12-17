@@ -29,6 +29,17 @@ binding. A `RestParameterBinding` says where an argument travels —
 `RestExceptionBinding` says which HTTP status a declared error
 travels as.
 
+A request has one body. When a flavor binds **more than one** argument
+to `BODY` (#365), the body is one `ServiceInvocation` document with an
+`Argument` per value: the shape a call has over messaging, so models
+and values of any kind fit, and a missing optional argument is simply
+absent. Both ends decide this from the flavor alone (Java
+`RestPlacement.bodyIsAnInvocation`, TS `bodyIsAnInvocation`); a flavor
+with one body argument keeps the wire it always had. A contract derived
+for RSA binds every modelled argument to `BODY`, so an operation such as
+`deleteObject(ObjectAddress, boolean, Precondition)` is exported over
+`fennec.rest` as it is over messaging.
+
 ### Declared errors
 
 A contract names the errors an operation can raise, and may give each

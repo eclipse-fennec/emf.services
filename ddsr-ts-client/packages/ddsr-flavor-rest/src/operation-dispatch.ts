@@ -21,11 +21,12 @@ import type {
 } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
-  bearerScheme, checkCall, demandsAuthentication, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
+  bearerScheme, checkCall, decodeInvocation, demandsAuthentication, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
   serializeToXmi,
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
+import { bodyIsAnInvocation } from './request-builder.js';
 
 /**
  * The provider side of a REST flavor, in TypeScript (#154).
@@ -418,6 +419,10 @@ function readArguments(
   const parameters = parametersOf(operation);
   const args: Record<string, unknown> = {};
   const unbound: Parameter[] = [];
+  // Several BODY arguments arrive as one ServiceInvocation (#365).
+  const invocationArgs = bodyIsAnInvocation(opFlavor) && body !== undefined && body !== ''
+    ? decodeInvocation(body).args
+    : undefined;
 
   for (const parameter of parameters) {
     const name = parameter.name ?? '';
@@ -438,7 +443,8 @@ function readArguments(
         args[name] = coerce(headerValue(headers, wireName), parameter);
         break;
       default:
-        args[name] = body === undefined || body === '' ? undefined : body;
+        args[name] = invocationArgs ? invocationArgs[name]
+          : body === undefined || body === '' ? undefined : body;
         break;
     }
   }

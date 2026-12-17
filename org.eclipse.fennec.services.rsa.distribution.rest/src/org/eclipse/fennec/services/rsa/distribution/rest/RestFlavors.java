@@ -121,16 +121,14 @@ final class RestFlavors {
 			binding.setParameter(parameter);
 			if (!isModel(parameter)) {
 				binding.setBinding(ParameterBinding.QUERY);
-			} else if (!bodyTaken) {
-				binding.setBinding(ParameterBinding.BODY);
-				operationFlavor.getConsumes().add(XMI);
-				bodyTaken = true;
 			} else {
-				// A request has one body. Saying so is better than
-				// putting a document into a query string.
-				throw new IllegalArgumentException(operation.getName()
-						+ " takes more than one modelled argument, and a derived REST flavor has one body to"
-						+ " put them in. Write the flavor by hand, or take a single document.");
+				// A second model in the body makes the body one
+				// ServiceInvocation document (#365, RestPlacement).
+				binding.setBinding(ParameterBinding.BODY);
+				if (!bodyTaken) {
+					operationFlavor.getConsumes().add(XMI);
+					bodyTaken = true;
+				}
 			}
 			operationFlavor.getParameterBindings().add(binding);
 		}

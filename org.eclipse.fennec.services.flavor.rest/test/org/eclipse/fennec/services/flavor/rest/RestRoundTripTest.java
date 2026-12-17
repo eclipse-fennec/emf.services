@@ -15,9 +15,11 @@ package org.eclipse.fennec.services.flavor.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
@@ -25,7 +27,11 @@ import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.RestParameterBinding;
 import org.eclipse.fennec.services.ServiceOperation;
+import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.flavor.rest.RestArguments.BodyArguments;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -184,5 +190,63 @@ class RestRoundTripTest {
 				name -> List.of(), name -> null, payload);
 
 		assertThat(read).containsEntry("contract", payload);
+	}
+
+	/**
+	 * #365: two arguments bound to BODY travel as one ServiceInvocation,
+	 * a model and a value alike, and a missing one arrives as null.
+	 */
+	@Test
+	void severalBodyArgumentsTravelAsOneInvocation() {
+		ServiceOperation delete = F.createServiceOperation();
+		delete.setName("deleteObject");
+		RestOperationFlavor operationFlavor = F.createRestOperationFlavor();
+		operationFlavor.setName("deleteObject");
+		operationFlavor.setMethod(HttpMethod.POST);
+		operationFlavor.setPath("/deleteObject");
+		operationFlavor.setOperation(delete);
+		Parameter address = parameter(delete, "address", null);
+		address.setEType(ServicesPackage.Literals.DIAGNOSTIC);
+		Parameter precondition = parameter(delete, "precondition", null);
+		precondition.setEType(ServicesPackage.Literals.DIAGNOSTIC);
+		bind(operationFlavor, address, ParameterBinding.BODY, null);
+		bind(operationFlavor, precondition, ParameterBinding.BODY, null);
+		bind(operationFlavor, parameter(delete, "force", "boolean"), ParameterBinding.QUERY, null);
+		Diagnostic sent = F.createDiagnostic();
+		sent.setMessage("the address");
+		Map<String, Object> arguments = new LinkedHashMap<>();
+		arguments.put("address", sent);
+		arguments.put("precondition", null);
+		arguments.put("force", true);
+
+		RestPlacement placement = RestPlacement.of(operationFlavor, arguments);
+
+		assertThat(placement.bodyIsInvocation()).isTrue();
+		assertThat(placement.query()).containsOnlyKeys("force");
+		ServiceInvocation body = (ServiceInvocation) placement.body().orElseThrow();
+		Map<String, Object> read = RestArguments.of(operationFlavor, Map.of(),
+				name -> name.equals("force") ? List.of("true") : null, name -> null,
+				new BodyArguments(Invocations.argumentsOf(body)));
+		assertThat(read.get("address")).isInstanceOfSatisfying(Diagnostic.class,
+				arrived -> assertThat(arrived.getMessage()).isEqualTo("the address"));
+		assertThat(read).containsEntry("precondition", null).containsEntry("force", true);
+	}
+
+	@Test
+	void oneBodyArgumentKeepsTheWireItHad() {
+		ServiceOperation op = F.createServiceOperation();
+		op.setName("op");
+		RestOperationFlavor operationFlavor = F.createRestOperationFlavor();
+		operationFlavor.setName("op");
+		operationFlavor.setOperation(op);
+		Parameter only = parameter(op, "only", null);
+		only.setEType(ServicesPackage.Literals.DIAGNOSTIC);
+		bind(operationFlavor, only, ParameterBinding.BODY, null);
+		Diagnostic sent = F.createDiagnostic();
+
+		RestPlacement placement = RestPlacement.of(operationFlavor, Map.of("only", sent));
+
+		assertThat(placement.bodyIsInvocation()).isFalse();
+		assertThat(placement.body()).containsSame(sent);
 	}
 }

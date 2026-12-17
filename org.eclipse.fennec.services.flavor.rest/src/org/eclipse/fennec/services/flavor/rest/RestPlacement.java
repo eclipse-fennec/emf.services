@@ -26,6 +26,9 @@ import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.RestParameterBinding;
+import org.eclipse.fennec.services.ServiceOperation;
+import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.invocation.Invocations;
 
 /**
  * Where the arguments of one call travel, as the operation's flavor
@@ -46,6 +49,13 @@ import org.eclipse.fennec.services.RestParameterBinding;
  * model names {@code BODY} as the default, but there is no encoding for
  * several primitive arguments in one payload, so an undeclared parameter
  * travels the way it always has until that wire shape exists.
+ *
+ * <p><strong>Several arguments bound to {@code BODY} (#365)</strong> travel
+ * as one {@code ServiceInvocation} document, one {@code Argument} each -
+ * the shape a call has over messaging, so models and values of any kind
+ * fit. Whether a body is one is a statement of the flavor
+ * ({@link #bodyIsAnInvocation}), read the same way by both ends; a flavor
+ * with one body argument keeps the wire it always had.
  */
 public final class RestPlacement {
 
@@ -53,7 +63,9 @@ public final class RestPlacement {
 	private final Map<String, Object> query = new LinkedHashMap<>();
 	private final Map<String, Object> header = new LinkedHashMap<>();
 	private final Map<String, Object> declaredBody = new LinkedHashMap<>();
+	private final Map<String, Object> bodyByParameter = new LinkedHashMap<>();
 	private final Map<String, Object> undeclared = new LinkedHashMap<>();
+	private ServiceOperation invocationOf;
 
 	private RestPlacement() {
 	}
@@ -67,6 +79,9 @@ public final class RestPlacement {
 		if (operationFlavor == null || arguments == null) {
 			return placement;
 		}
+		if (bodyIsAnInvocation(operationFlavor)) {
+			placement.invocationOf = operationOf(operationFlavor);
+		}
 		for (Map.Entry<String, Object> argument : arguments.entrySet()) {
 			RestParameterBinding binding = bindingFor(operationFlavor, argument.getKey());
 			if (binding == null) {
@@ -79,10 +94,18 @@ public final class RestPlacement {
 			case PATH -> placement.path.put(wireName, argument.getValue());
 			case QUERY -> placement.query.put(wireName, argument.getValue());
 			case HEADER -> placement.header.put(wireName, argument.getValue());
-			case BODY -> placement.declaredBody.put(wireName, argument.getValue());
+			case BODY -> {
+				placement.declaredBody.put(wireName, argument.getValue());
+				placement.bodyByParameter.put(argument.getKey(), argument.getValue());
+			}
 			}
 		}
 		return placement;
+	}
+
+	/** Whether {@link #body()} is a {@code ServiceInvocation} carrying several arguments (#365). */
+	public boolean bodyIsInvocation() {
+		return invocationOf != null;
 	}
 
 	/** Values for the {@code {name}} segments of the operation's path. */
@@ -118,6 +141,9 @@ public final class RestPlacement {
 	 *         would be worse than saying so
 	 */
 	public Optional<Object> body() {
+		if (invocationOf != null) {
+			return Optional.of(Invocations.invocation(invocationOf, bodyByParameter));
+		}
 		Map<String, Object> candidates = declaredBody.isEmpty() ? undeclared : declaredBody;
 		if (candidates.size() == 1) {
 			Object only = candidates.values().iterator().next();
@@ -131,6 +157,29 @@ public final class RestPlacement {
 					+ " for that yet; bind them as QUERY, HEADER or PATH");
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * Whether the body of this operation is a {@code ServiceInvocation}
+	 * (#365): it is when the flavor binds more than one parameter to
+	 * {@code BODY}. A request has one body, and that document is the one
+	 * shape that holds several arguments of any kind.
+	 */
+	public static boolean bodyIsAnInvocation(RestOperationFlavor operationFlavor) {
+		return operationFlavor != null && operationFlavor.getParameterBindings().stream()
+				.filter(binding -> binding.getBinding() == null || binding.getBinding() == ParameterBinding.BODY)
+				.count() > 1;
+	}
+
+	/** The operation a call names: the flavor's own, or one of the flavor's name where it is not at hand. */
+	private static ServiceOperation operationOf(RestOperationFlavor operationFlavor) {
+		ServiceOperation operation = operationFlavor.getOperation();
+		if (operation != null && !operation.eIsProxy()) {
+			return operation;
+		}
+		ServiceOperation named = ServicesFactory.eINSTANCE.createServiceOperation();
+		named.setName(operationFlavor.getName());
+		return named;
 	}
 
 	/**

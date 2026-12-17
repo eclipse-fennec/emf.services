@@ -262,7 +262,12 @@ export function encodeInvocation(
     const argument: Argument = factory.createArgument();
     argument.parameter = parameter;
     const declaredType = declared.find(p => p.name === parameter.name)?.type ?? parameter.type;
-    argument.value = propertyFor(parameter.name!, args[parameter.name!], declaredType);
+    // No value is no Property, as in Java: an absent optional argument
+    // must not arrive as the text "undefined".
+    const value = args[parameter.name!];
+    if (value !== undefined && value !== null) {
+      argument.value = propertyFor(parameter.name!, value, declaredType);
+    }
     invocation.arguments.push(argument);
   }
   return serializeToXmi(invocation as unknown as EObject, description as unknown as EObject);

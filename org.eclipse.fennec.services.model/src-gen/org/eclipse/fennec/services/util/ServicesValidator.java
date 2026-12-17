@@ -111,6 +111,8 @@ public class ServicesValidator extends EObjectValidator {
 				return validateEObjectProperty((EObjectProperty)value, diagnostics, context);
 			case ServicesPackage.EOBJECT_LIST_PROPERTY:
 				return validateEObjectListProperty((EObjectListProperty)value, diagnostics, context);
+			case ServicesPackage.VALUE_LIST_PROPERTY:
+				return validateValueListProperty((ValueListProperty)value, diagnostics, context);
 			case ServicesPackage.SERVICE_OPERATION:
 				return validateServiceOperation((ServiceOperation)value, diagnostics, context);
 			case ServicesPackage.PARAMETER:
@@ -444,6 +446,84 @@ public class ServicesValidator extends EObjectValidator {
 	 */
 	public boolean validateEObjectListProperty(EObjectListProperty eObjectListProperty, DiagnosticChain diagnostics, Map<Object, Object> context) {
 		return validate_EveryDefaultConstraint(eObjectListProperty, diagnostics, context);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateValueListProperty(ValueListProperty valueListProperty, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		if (!validate_NoCircularContainment(valueListProperty, diagnostics, context)) return false;
+		boolean result = validate_EveryMultiplicityConforms(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryDataValueConforms(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryReferenceIsContained(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryBidirectionalReferenceIsPaired(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryProxyResolves(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_UniqueID(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryKeyUnique(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryMapEntryUnique(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validateValueListProperty_typeOrEType(valueListProperty, diagnostics, context);
+		if (result || diagnostics != null) result &= validateValueListProperty_nullsWithinValues(valueListProperty, diagnostics, context);
+		return result;
+	}
+
+	/**
+	 * The cached validation expression for the typeOrEType constraint of '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String VALUE_LIST_PROPERTY__TYPE_OR_ETYPE__EEXPRESSION = "type <> null or eType <> null";
+
+	/**
+	 * Validates the typeOrEType constraint of '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateValueListProperty_typeOrEType(ValueListProperty valueListProperty, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ServicesPackage.Literals.VALUE_LIST_PROPERTY,
+				 valueListProperty,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "typeOrEType",
+				 VALUE_LIST_PROPERTY__TYPE_OR_ETYPE__EEXPRESSION,
+				 org.eclipse.emf.common.util.Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * The cached validation expression for the nullsWithinValues constraint of '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String VALUE_LIST_PROPERTY__NULLS_WITHIN_VALUES__EEXPRESSION = "nullAt->forAll(i | i >= 0 and i < value->size())";
+
+	/**
+	 * Validates the nullsWithinValues constraint of '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateValueListProperty_nullsWithinValues(ValueListProperty valueListProperty, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ServicesPackage.Literals.VALUE_LIST_PROPERTY,
+				 valueListProperty,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "nullsWithinValues",
+				 VALUE_LIST_PROPERTY__NULLS_WITHIN_VALUES__EEXPRESSION,
+				 org.eclipse.emf.common.util.Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
 	}
 
 	/**

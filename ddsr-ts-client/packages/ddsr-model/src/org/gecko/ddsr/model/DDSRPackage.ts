@@ -58,6 +58,11 @@ export class DDSRPackage extends BasicEPackage {
     E_OBJECT_PROPERTY__VALUE: null as unknown as EAttribute | EReference,
     E_OBJECT_LIST_PROPERTY: null as unknown as EClass,
     E_OBJECT_LIST_PROPERTY__VALUE: null as unknown as EAttribute | EReference,
+    VALUE_LIST_PROPERTY: null as unknown as EClass,
+    VALUE_LIST_PROPERTY__TYPE: null as unknown as EAttribute | EReference,
+    VALUE_LIST_PROPERTY__E_TYPE: null as unknown as EAttribute | EReference,
+    VALUE_LIST_PROPERTY__VALUE: null as unknown as EAttribute | EReference,
+    VALUE_LIST_PROPERTY__NULL_AT: null as unknown as EAttribute | EReference,
     SERVICE_OPERATION: null as unknown as EClass,
     SERVICE_OPERATION__DESCRIPTION: null as unknown as EAttribute | EReference,
     SERVICE_OPERATION__PARAMETERS: null as unknown as EAttribute | EReference,
@@ -573,6 +578,48 @@ export class DDSRPackage extends BasicEPackage {
     eObjectListProperty_value.setUpperBound(-1);
     eObjectListPropertyClass.getEStructuralFeatures().push(eObjectListProperty_value);
     DDSRPackage.Literals.E_OBJECT_LIST_PROPERTY__VALUE = eObjectListProperty_value;
+
+    // Create ValueListProperty class
+    const valueListPropertyClass = new BasicEClass();
+    valueListPropertyClass.setName('ValueListProperty');
+    valueListPropertyClass.setAbstract(false);
+    valueListPropertyClass.setInterface(false);
+    this.getEClassifiers().push(valueListPropertyClass);
+    valueListPropertyClass.setEPackage(this);
+    DDSRPackage.Literals.VALUE_LIST_PROPERTY = valueListPropertyClass;
+
+    // Create type feature
+    const valueListProperty_type = new BasicEAttribute();
+    valueListProperty_type.setName('type');
+    valueListProperty_type.setLowerBound(0);
+    valueListProperty_type.setUpperBound(1);
+    valueListPropertyClass.getEStructuralFeatures().push(valueListProperty_type);
+    DDSRPackage.Literals.VALUE_LIST_PROPERTY__TYPE = valueListProperty_type;
+
+    // Create eType feature
+    const valueListProperty_eType = new BasicEReference();
+    valueListProperty_eType.setContainment(false);
+    valueListProperty_eType.setName('eType');
+    valueListProperty_eType.setLowerBound(0);
+    valueListProperty_eType.setUpperBound(1);
+    valueListPropertyClass.getEStructuralFeatures().push(valueListProperty_eType);
+    DDSRPackage.Literals.VALUE_LIST_PROPERTY__E_TYPE = valueListProperty_eType;
+
+    // Create value feature
+    const valueListProperty_value = new BasicEAttribute();
+    valueListProperty_value.setName('value');
+    valueListProperty_value.setLowerBound(0);
+    valueListProperty_value.setUpperBound(-1);
+    valueListPropertyClass.getEStructuralFeatures().push(valueListProperty_value);
+    DDSRPackage.Literals.VALUE_LIST_PROPERTY__VALUE = valueListProperty_value;
+
+    // Create nullAt feature
+    const valueListProperty_nullAt = new BasicEAttribute();
+    valueListProperty_nullAt.setName('nullAt');
+    valueListProperty_nullAt.setLowerBound(0);
+    valueListProperty_nullAt.setUpperBound(-1);
+    valueListPropertyClass.getEStructuralFeatures().push(valueListProperty_nullAt);
+    DDSRPackage.Literals.VALUE_LIST_PROPERTY__NULL_AT = valueListProperty_nullAt;
 
     // Create ServiceOperation class
     const serviceOperationClass = new BasicEClass();
@@ -2982,6 +3029,7 @@ export class DDSRPackage extends BasicEPackage {
     (DDSRPackage.Literals.STRING_LIST_PROPERTY as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.PROPERTY);
     (DDSRPackage.Literals.E_OBJECT_PROPERTY as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.PROPERTY);
     (DDSRPackage.Literals.E_OBJECT_LIST_PROPERTY as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.PROPERTY);
+    (DDSRPackage.Literals.VALUE_LIST_PROPERTY as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.PROPERTY);
     (DDSRPackage.Literals.SERVICE_OPERATION as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.NAMED_ELEMENT);
     (DDSRPackage.Literals.PARAMETER as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.NAMED_ELEMENT);
     (DDSRPackage.Literals.REQUIRED_CONSTRAINT as BasicEClass).getESuperTypes().push(DDSRPackage.Literals.PARAMETER_CONSTRAINT);
@@ -3041,6 +3089,10 @@ export class DDSRPackage extends BasicEPackage {
     (DDSRPackage.Literals.STRING_LIST_PROPERTY__VALUE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (DDSRPackage.Literals.E_OBJECT_PROPERTY__VALUE as BasicEReference).setEType(getEcorePackage().getEClassifier('EObject')!);
     (DDSRPackage.Literals.E_OBJECT_LIST_PROPERTY__VALUE as BasicEReference).setEType(getEcorePackage().getEClassifier('EObject')!);
+    (DDSRPackage.Literals.VALUE_LIST_PROPERTY__TYPE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (DDSRPackage.Literals.VALUE_LIST_PROPERTY__E_TYPE as BasicEReference).setEType(getEcorePackage().getEClassifier('EDataType')!);
+    (DDSRPackage.Literals.VALUE_LIST_PROPERTY__VALUE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (DDSRPackage.Literals.VALUE_LIST_PROPERTY__NULL_AT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
     (DDSRPackage.Literals.SERVICE_OPERATION__DESCRIPTION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (DDSRPackage.Literals.SERVICE_OPERATION__PARAMETERS as BasicEReference).setEType(DDSRPackage.Literals.PARAMETER);
     (DDSRPackage.Literals.SERVICE_OPERATION__RETURN_VALUE as BasicEReference).setEType(DDSRPackage.Literals.PARAMETER);

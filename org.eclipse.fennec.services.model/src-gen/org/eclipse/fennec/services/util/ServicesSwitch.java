@@ -165,6 +165,14 @@ public class ServicesSwitch<T> extends Switch<T> {
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
+			case ServicesPackage.VALUE_LIST_PROPERTY: {
+				ValueListProperty valueListProperty = (ValueListProperty)theEObject;
+				T result = caseValueListProperty(valueListProperty);
+				if (result == null) result = caseProperty(valueListProperty);
+				if (result == null) result = caseNamedElement(valueListProperty);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
 			case ServicesPackage.SERVICE_OPERATION: {
 				ServiceOperation serviceOperation = (ServiceOperation)theEObject;
 				T result = caseServiceOperation(serviceOperation);
@@ -781,6 +789,21 @@ public class ServicesSwitch<T> extends Switch<T> {
 	 * @generated
 	 */
 	public T caseEObjectListProperty(EObjectListProperty object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Value List Property</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseValueListProperty(ValueListProperty object) {
 		return null;
 	}
 

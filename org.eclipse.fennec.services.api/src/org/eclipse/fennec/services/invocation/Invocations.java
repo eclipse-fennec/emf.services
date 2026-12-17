@@ -42,6 +42,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ShortProperty;
 import org.eclipse.fennec.services.StringListProperty;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.ValueListProperty;
 
 /**
  * A call as a message, and its answer — {@link ServiceInvocation} and
@@ -108,8 +109,9 @@ public final class Invocations {
 			Argument argument = FACTORY.createArgument();
 			argument.setParameter(parameter);
 			Object value = arguments == null ? null : arguments.get(parameter.getName());
-			argument.setValue(property(parameter.getName(),
-					asWritten(value, declaredParameter(operation, parameter.getName())), parameter.getType()));
+			Parameter declared = declaredParameter(operation, parameter.getName());
+			argument.setValue(property(parameter.getName(), asWritten(value, declared), parameter.getType(),
+					dataTypeOf(declared)));
 			invocation.getArguments().add(argument);
 		}
 		return invocation;
@@ -159,6 +161,14 @@ public final class Invocations {
 		return result;
 	}
 
+	private static ServiceInvocationResult result(Object value, String declaredType, EDataType dataType) {
+		ServiceInvocationResult result = FACTORY.createServiceInvocationResult();
+		if (value != null) {
+			result.setValue(property("result", value, declaredType, dataType));
+		}
+		return result;
+	}
+
 	/**
 	 * An answer whose value is written as its slot declares it
 	 * ({@link #asWritten}).
@@ -166,7 +176,7 @@ public final class Invocations {
 	 * @param returned the operation's return slot, or {@code null}
 	 */
 	public static ServiceInvocationResult result(Object value, Parameter returned) {
-		return result(asWritten(value, returned));
+		return result(asWritten(value, returned), returned == null ? null : returned.getType(), dataTypeOf(returned));
 	}
 
 	/**
@@ -214,7 +224,11 @@ public final class Invocations {
 	 * @param declaredType the model's type name, or {@code null}
 	 */
 	public static Property property(String name, Object value, String declaredType) {
-		Property property = typed(value, declaredType);
+		return property(name, value, declaredType, null);
+	}
+
+	private static Property property(String name, Object value, String declaredType, EDataType dataType) {
+		Property property = typed(value, declaredType, dataType);
 		if (property != null) {
 			property.setName(name);
 		}
@@ -249,6 +263,9 @@ public final class Invocations {
 		}
 		if (property instanceof StringListProperty p) {
 			return p.getValue().toArray(String[]::new);
+		}
+		if (property instanceof ValueListProperty p) {
+			return valuesOf(p);
 		}
 		if (property instanceof EObjectProperty p) {
 			return p.getValue();
@@ -286,9 +303,9 @@ public final class Invocations {
 		return null;
 	}
 
-	private static Property typed(Object value, String declaredType) {
+	private static Property typed(Object value, String declaredType, EDataType dataType) {
 		if (JavaValues.isSeveral(value)) {
-			return several(JavaValues.elementsOf(value), declaredType);
+			return several(JavaValues.elementsOf(value), declaredType, dataType);
 		}
 		if (value instanceof EObject model) {
 			EObjectProperty property = FACTORY.createEObjectProperty();
@@ -341,29 +358,96 @@ public final class Invocations {
 	/**
 	 * Several values (a slot with {@code upperBound} other than 1): models
 	 * in an {@link EObjectListProperty}, in order and contained like a
-	 * single one; anything else in a {@link StringListProperty}, each value
-	 * in the text its declared type reads back from (#361) — a list of
-	 * {@code long} is {@code ["10003"]}, never {@code "[10003]"}. The reader
-	 * makes it the declared type again ({@link #asDeclared}).
+	 * single one; values in a {@link ValueListProperty} (#362), which says
+	 * their type — the neutral name the slot declares, the slot's own data
+	 * type where it has one, or else the one the Java values have — and
+	 * holds one literal per value, a {@code null} named in
+	 * {@code nullAt}. A list of {@code long} is {@code ["10003"]} with
+	 * type {@code long}, never {@code "[10003]"}.
 	 *
-	 * <p>An empty list stays a list of models, as before: it carries no
-	 * element to say otherwise, and every reader takes it as an empty list.
+	 * <p>An empty list of no known type stays a list of models, as before:
+	 * it carries no element to say otherwise, and every reader takes it as
+	 * an empty list.
 	 */
-	private static Property several(List<Object> values, String declaredType) {
-		if (values.stream().allMatch(EObject.class::isInstance)) {
+	private static Property several(List<Object> values, String declaredType, EDataType dataType) {
+		boolean models = values.stream().anyMatch(EObject.class::isInstance);
+		if (models) {
+			if (!values.stream().allMatch(EObject.class::isInstance)) {
+				throw new IllegalArgumentException("a list of models travels without "
+						+ (values.contains(null) ? "null in it" : "values mixed into it"));
+			}
 			EObjectListProperty property = FACTORY.createEObjectListProperty();
 			values.forEach(model -> property.getValue().add(travelling((EObject) model)));
 			return property;
 		}
-		StringListProperty property = FACTORY.createStringListProperty();
-		for (Object value : values) {
-			if (value == null || value instanceof EObject) {
-				throw new IllegalArgumentException("a list of values travels without "
-						+ (value == null ? "null in it" : "models mixed into it"));
+		String type = elementClassOf(declaredType) != null ? declaredType.toLowerCase() : null;
+		if (type == null && dataType == null) {
+			if (values.isEmpty()) {
+				return FACTORY.createEObjectListProperty();
 			}
-			property.getValue().add(text(value, declaredType));
+			type = values.stream().filter(v -> v != null).findFirst().map(Invocations::neutralTypeOf).orElse("string");
+		}
+		ValueListProperty property = FACTORY.createValueListProperty();
+		property.setType(type);
+		property.setEType(dataType);
+		for (int i = 0; i < values.size(); i++) {
+			Object value = values.get(i);
+			if (value == null) {
+				property.getNullAt().add(i);
+				property.getValue().add("");
+			} else {
+				property.getValue().add(text(value, type));
+			}
 		}
 		return property;
+	}
+
+	/** The neutral type name of a Java value, as a contract would write it. */
+	private static String neutralTypeOf(Object value) {
+		if (value instanceof Integer) {
+			return "int";
+		}
+		if (value instanceof Long) {
+			return "long";
+		}
+		if (value instanceof Short) {
+			return "short";
+		}
+		if (value instanceof Float) {
+			return "float";
+		}
+		if (value instanceof Double) {
+			return "double";
+		}
+		if (value instanceof Boolean) {
+			return "boolean";
+		}
+		return "string";
+	}
+
+	/**
+	 * The values a {@link ValueListProperty} carries, each made its type
+	 * again: by the data type where this side can resolve it, else by the
+	 * neutral name, else as the literal itself. A position named in
+	 * {@code nullAt} is {@code null}.
+	 */
+	private static List<Object> valuesOf(ValueListProperty property) {
+		EDataType dataType = property.getEType() != null && !property.getEType().eIsProxy() ? property.getEType() : null;
+		Class<?> element = elementClassOf(property.getType());
+		List<Object> values = new ArrayList<>();
+		for (int i = 0; i < property.getValue().size(); i++) {
+			String literal = property.getValue().get(i);
+			if (property.getNullAt().contains(i)) {
+				values.add(null);
+			} else if (dataType != null) {
+				values.add(EcoreUtil.createFromString(dataType, literal));
+			} else if (element != null) {
+				values.add(JavaValues.fit(literal, element));
+			} else {
+				values.add(literal);
+			}
+		}
+		return values;
 	}
 
 	/** One value of a list as text, in the form of its declared type where there is one. */

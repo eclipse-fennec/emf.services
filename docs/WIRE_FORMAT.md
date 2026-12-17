@@ -387,29 +387,36 @@ from its owner. An empty array from TypeScript says nothing about its
 element type and travels as an empty `StringListProperty`; a Java proxy
 whose method returns a `List` reads it as an empty list.
 
-**Many primitive values (#361).** A slot of a primitive type (`long`,
-`int`, `double`, `boolean`, `string`, …) whose `upperBound` is not 1
-travels in one `StringListProperty`, one text per value in the form its
-declared type reads back from: `List<Long> [10003, 7]` is
-`["10003", "7"]`, never `"[10003, 7]"`. A Java array and any Java
-collection are written alike; a list with `null` in it, or with models
-mixed into it, is refused before anything is sent. The reader makes the
-values its declared type again: the Java provider by its own contract
-(`Invocations.asDeclared`, a `List` of the boxed type) and then by its
-method's signature (`JavaValues.fit`: `List`, `Set`, `Collection` or an
-array, numbers converted between widths); the Java proxy by its method's
-return type; TypeScript by the declared type of the parameter or the
-return value (`asDeclared` in `@ddsr/client`, numbers and booleans).
-Over REST the same slot bound to `QUERY` is the parameter repeated,
-`?areas=10003&areas=7`, which both dispatchers read as a list. The model
-has no typed list properties; whether it should get them is recorded in
-#362.
+**Many values (#361, #362).** A slot typed by a data type (`long`,
+`int`, `double`, `boolean`, `string`, a date, …) whose `upperBound` is not
+1 travels in one `ValueListProperty`. It says the type of its values —
+`type`, the neutral name the slot declares or else the one the values
+have, and for a data type the neutral names do not cover `eType`, the
+data type itself (Java only; the TS track writes no cross-document
+reference) — and holds one literal per value in order:
+`List<Long> [10003, 7, 7]` is `type="long"` with `["10003", "7", "7"]`,
+never `"[10003, 7]"`. A value may repeat. A `null` is named in `nullAt`
+(its zero-based position) and its literal is an empty placeholder; an
+explicit list rather than a nil element, so every codec carries it the
+same way. A Java array and any Java collection are written alike; models
+mixed into values are refused before anything is sent. Because the type
+travels, a receiver without a contract (an `OperationHandler`, a bridge)
+reads numbers as numbers. A receiver with a contract still makes the
+values its declared type: the Java provider by its own contract
+(`Invocations.asDeclared`) and then by its method's signature
+(`JavaValues.fit`: `List`, `Set`, `Collection` or an array, numbers
+converted between widths); the Java proxy by its method's return type;
+TypeScript by the declared type of the parameter or the return value
+(`asDeclared` in `@ddsr/client`). Readers still take a
+`StringListProperty` (the form before #362) the same way. Over REST the
+same slot bound to `QUERY` is the parameter repeated,
+`?areas=10003&areas=7`, which both dispatchers read as a list.
 
 **Values of an Ecore data type (#368).** A slot whose `eType` is an
 `EDataType` without a `Property` of its own — `EDate`, an `EEnum`, a data
 type of the service's own model — travels as the literal that data type
 writes (`EcoreUtil.convertToString`), in a `StringProperty`, or one
-literal per value in a `StringListProperty`. The reader's data type makes
+literal per value in a `ValueListProperty` that names the data type. The reader's data type makes
 it the value again (`EcoreUtil.createFromString`): a `java.util.Date` is
 `2026-12-16T13:00:00.123+0100` on the wire, never what `toString()` says.
 Java writes and reads it through `Invocations.asWritten` and

@@ -58,9 +58,27 @@ describe('a list of primitive values (#361)', () => {
 
     const document = encodeInvocation(operation, { areas: [10003, 7] });
 
-    expect(document).toContain('services:StringListProperty');
+    expect(document).toContain('services:ValueListProperty');
+    expect(document).toContain('type="long"');
     expect(document).not.toContain('[10003');
     expect(decodeInvocation(document).args.areas).toEqual([10003, 7]);
+  });
+
+  it('keeps a repeated value (#362)', () => {
+    const { operation } = selectAreas();
+
+    const document = encodeInvocation(operation, { areas: [7, 7] });
+
+    expect(decodeInvocation(document).args.areas).toEqual([7, 7]);
+  });
+
+  it('reads numbers as numbers without a declared type (#362)', () => {
+    const operation = f.createServiceOperation();
+    operation.name = 'anything';
+
+    const document = encodeInvocation(operation, { areas: [true, false] });
+
+    expect(decodeInvocation(document).args.areas).toEqual([true, false]);
   });
 
   it('reads an answer of texts as its declared type', () => {
@@ -70,10 +88,12 @@ describe('a list of primitive values (#361)', () => {
     expect(asDeclared('1', 'long')).toBe('1');
   });
 
-  it('refuses null inside a list', () => {
+  it('carries null in its position (#362)', () => {
     const { operation } = selectAreas();
 
-    expect(() => encodeInvocation(operation, { areas: [1, null] })).toThrow(/null/);
+    const document = encodeInvocation(operation, { areas: [1, null, 3] });
+
+    expect(decodeInvocation(document).args.areas).toEqual([1, null, 3]);
   });
 
   it('travels over REST as the query parameter repeated', async () => {

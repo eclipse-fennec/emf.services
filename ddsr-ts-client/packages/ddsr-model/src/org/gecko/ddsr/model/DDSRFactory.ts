@@ -28,6 +28,8 @@ import type { EObjectProperty } from './EObjectProperty.js';
 import { EObjectPropertyImpl } from './EObjectPropertyImpl.js';
 import type { EObjectListProperty } from './EObjectListProperty.js';
 import { EObjectListPropertyImpl } from './EObjectListPropertyImpl.js';
+import type { ValueListProperty } from './ValueListProperty.js';
+import { ValueListPropertyImpl } from './ValueListPropertyImpl.js';
 import type { ServiceOperation } from './ServiceOperation.js';
 import { ServiceOperationImpl } from './ServiceOperationImpl.js';
 import type { Parameter } from './Parameter.js';
@@ -219,6 +221,13 @@ export class DDSRFactory extends BasicEFactory {
    */
   createEObjectListProperty(): EObjectListProperty {
     return new EObjectListPropertyImpl();
+  }
+
+  /**
+   * Create a new ValueListProperty instance
+   */
+  createValueListProperty(): ValueListProperty {
+    return new ValueListPropertyImpl();
   }
 
   /**
@@ -603,6 +612,8 @@ export class DDSRFactory extends BasicEFactory {
         return this.createEObjectProperty();
       case 'EObjectListProperty':
         return this.createEObjectListProperty();
+      case 'ValueListProperty':
+        return this.createValueListProperty();
       case 'ServiceOperation':
         return this.createServiceOperation();
       case 'Parameter':

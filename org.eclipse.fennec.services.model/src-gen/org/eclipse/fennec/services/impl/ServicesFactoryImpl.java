@@ -67,6 +67,7 @@ public class ServicesFactoryImpl extends EFactoryImpl implements ServicesFactory
 			case ServicesPackage.STRING_LIST_PROPERTY: return createStringListProperty();
 			case ServicesPackage.EOBJECT_PROPERTY: return createEObjectProperty();
 			case ServicesPackage.EOBJECT_LIST_PROPERTY: return createEObjectListProperty();
+			case ServicesPackage.VALUE_LIST_PROPERTY: return createValueListProperty();
 			case ServicesPackage.SERVICE_OPERATION: return createServiceOperation();
 			case ServicesPackage.PARAMETER: return createParameter();
 			case ServicesPackage.REQUIRED_CONSTRAINT: return createRequiredConstraint();
@@ -361,6 +362,17 @@ public class ServicesFactoryImpl extends EFactoryImpl implements ServicesFactory
 	public EObjectListProperty createEObjectListProperty() {
 		EObjectListPropertyImpl eObjectListProperty = new EObjectListPropertyImpl();
 		return eObjectListProperty;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public ValueListProperty createValueListProperty() {
+		ValueListPropertyImpl valueListProperty = new ValueListPropertyImpl();
+		return valueListProperty;
 	}
 
 	/**

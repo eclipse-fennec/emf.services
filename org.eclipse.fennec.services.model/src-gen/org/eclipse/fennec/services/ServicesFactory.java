@@ -115,6 +115,15 @@ public interface ServicesFactory extends EFactory {
 	EObjectListProperty createEObjectListProperty();
 
 	/**
+	 * Returns a new object of class '<em>Value List Property</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Value List Property</em>'.
+	 * @generated
+	 */
+	ValueListProperty createValueListProperty();
+
+	/**
 	 * Returns a new object of class '<em>Service Operation</em>'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->

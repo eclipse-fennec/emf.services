@@ -35,7 +35,7 @@ public interface StringListProperty extends Property {
 	 * <!-- end-user-doc -->
 	 * @return the value of the '<em>Value</em>' attribute list.
 	 * @see org.eclipse.fennec.services.ServicesPackage#getStringListProperty_Value()
-	 * @model
+	 * @model unique="false"
 	 * @generated
 	 */
 	EList<String> getValue();

@@ -306,8 +306,8 @@
     <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
       <details key="documentation" value="Property carrying an ordered list of strings. Used where OSGi would use String[] (e.g. configuration PIDs, accepted content types). Empty list = no values; null = no value at all."/>
     </eAnnotations>
-    <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" upperBound="-1"
-        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" unique="false"
+        upperBound="-1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="EObjectProperty" eSuperTypes="#//Property">
     <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
@@ -328,6 +328,40 @@
         eType="ecore:EClass http://www.eclipse.org/emf/2002/Ecore#//EObject" containment="true">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
         <details key="documentation" value="The models this property carries, in order. What each is allowed to be is stated by the slot it fills - the Parameter's eType."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="ValueListProperty" eSuperTypes="#//Property">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
+      <details key="constraints" value="typeOrEType nullsWithinValues"/>
+    </eAnnotations>
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="Property carrying an ordered list of values of one data type, for an argument or a result whose slot is typed by a data type and many-valued (upperBound other than 1). The twin of EObjectListProperty for values: the type travels with the values, so a receiver without a contract reads numbers as numbers. Each value is the literal of its data type (EcoreUtil.convertToString / createFromString); the list keeps its order and may hold the same value twice. Empty list = no values."/>
+    </eAnnotations>
+    <eAnnotations source="http://www.eclipse.org/fennec/m2x/ocl/1.0">
+      <details key="typeOrEType" value="type &lt;> null or eType &lt;> null"/>
+      <details key="nullsWithinValues" value="nullAt->forAll(i | i >= 0 and i &lt; value->size())"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="type" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="Language-neutral type name of every value, as Parameter.type writes it ('long', 'int', 'double', 'boolean', 'string', …). A writer sets it whenever the type is one of these; 'eType' is the precise statement for any other data type. At least one of the two MUST be set."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="eType" eType="ecore:EClass http://www.eclipse.org/emf/2002/Ecore#//EDataType">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="The data type of every value, for a type the neutral names do not cover (an EDataType or EEnum of a payload model). Serialized as a cross-document href '&lt;nsURI>#//&lt;Name>'; a reader that cannot resolve it falls back to 'type', and without 'type' reads the literals as text."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" unique="false"
+        upperBound="-1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="One literal per position, in order. At a position named in 'nullAt' the entry is a placeholder (written as the empty string) and is not read."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="nullAt" upperBound="-1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="Zero-based positions in 'value' that hold null. Explicit rather than a nil element, so every codec (XMI, Protobuf, JSON, the TS track) carries it the same way. Empty = no null."/>
       </eAnnotations>
     </eStructuralFeatures>
   </eClassifiers>

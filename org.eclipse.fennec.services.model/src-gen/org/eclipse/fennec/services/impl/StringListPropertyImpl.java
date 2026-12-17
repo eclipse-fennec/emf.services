@@ -8,7 +8,7 @@ import org.eclipse.emf.common.util.EList;
 
 import org.eclipse.emf.ecore.EClass;
 
-import org.eclipse.emf.ecore.util.EDataTypeUniqueEList;
+import org.eclipse.emf.ecore.util.EDataTypeEList;
 
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.StringListProperty;
@@ -64,7 +64,7 @@ public class StringListPropertyImpl extends PropertyImpl implements StringListPr
 	@Override
 	public EList<String> getValue() {
 		if (value == null) {
-			value = new EDataTypeUniqueEList<String>(String.class, this, ServicesPackage.STRING_LIST_PROPERTY__VALUE);
+			value = new EDataTypeEList<String>(String.class, this, ServicesPackage.STRING_LIST_PROPERTY__VALUE);
 		}
 		return value;
 	}

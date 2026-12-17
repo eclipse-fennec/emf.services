@@ -113,6 +113,7 @@ import org.eclipse.fennec.services.TypeMapping;
 import org.eclipse.fennec.services.TypeScriptBinding;
 import org.eclipse.fennec.services.UnsatisfiedReference;
 import org.eclipse.fennec.services.UpdatePolicy;
+import org.eclipse.fennec.services.ValueListProperty;
 import org.eclipse.fennec.services.VersionedElement;
 
 import org.eclipse.fennec.services.util.ServicesValidator;
@@ -214,6 +215,13 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 	 * @generated
 	 */
 	private EClass eObjectListPropertyEClass = null;
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	private EClass valueListPropertyEClass = null;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -1142,6 +1150,56 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 	@Override
 	public EReference getEObjectListProperty_Value() {
 		return (EReference)eObjectListPropertyEClass.getEStructuralFeatures().get(0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EClass getValueListProperty() {
+		return valueListPropertyEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getValueListProperty_Type() {
+		return (EAttribute)valueListPropertyEClass.getEStructuralFeatures().get(0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EReference getValueListProperty_EType() {
+		return (EReference)valueListPropertyEClass.getEStructuralFeatures().get(1);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getValueListProperty_Value() {
+		return (EAttribute)valueListPropertyEClass.getEStructuralFeatures().get(2);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getValueListProperty_NullAt() {
+		return (EAttribute)valueListPropertyEClass.getEStructuralFeatures().get(3);
 	}
 
 	/**
@@ -4521,6 +4579,12 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		eObjectListPropertyEClass = createEClass(EOBJECT_LIST_PROPERTY);
 		createEReference(eObjectListPropertyEClass, EOBJECT_LIST_PROPERTY__VALUE);
 
+		valueListPropertyEClass = createEClass(VALUE_LIST_PROPERTY);
+		createEAttribute(valueListPropertyEClass, VALUE_LIST_PROPERTY__TYPE);
+		createEReference(valueListPropertyEClass, VALUE_LIST_PROPERTY__ETYPE);
+		createEAttribute(valueListPropertyEClass, VALUE_LIST_PROPERTY__VALUE);
+		createEAttribute(valueListPropertyEClass, VALUE_LIST_PROPERTY__NULL_AT);
+
 		serviceOperationEClass = createEClass(SERVICE_OPERATION);
 		createEAttribute(serviceOperationEClass, SERVICE_OPERATION__DESCRIPTION);
 		createEReference(serviceOperationEClass, SERVICE_OPERATION__PARAMETERS);
@@ -4955,6 +5019,7 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		stringListPropertyEClass.getESuperTypes().add(this.getProperty());
 		eObjectPropertyEClass.getESuperTypes().add(this.getProperty());
 		eObjectListPropertyEClass.getESuperTypes().add(this.getProperty());
+		valueListPropertyEClass.getESuperTypes().add(this.getProperty());
 		serviceOperationEClass.getESuperTypes().add(this.getNamedElement());
 		parameterEClass.getESuperTypes().add(this.getNamedElement());
 		requiredConstraintEClass.getESuperTypes().add(this.getParameterConstraint());
@@ -5028,13 +5093,19 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		initEAttribute(getBoolProperty_Value(), ecorePackage.getEBoolean(), "value", null, 0, 1, BoolProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(stringListPropertyEClass, StringListProperty.class, "StringListProperty", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
-		initEAttribute(getStringListProperty_Value(), ecorePackage.getEString(), "value", null, 0, -1, StringListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getStringListProperty_Value(), ecorePackage.getEString(), "value", null, 0, -1, StringListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, !IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(eObjectPropertyEClass, EObjectProperty.class, "EObjectProperty", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEReference(getEObjectProperty_Value(), ecorePackage.getEObject(), null, "value", null, 0, 1, EObjectProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(eObjectListPropertyEClass, EObjectListProperty.class, "EObjectListProperty", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEReference(getEObjectListProperty_Value(), ecorePackage.getEObject(), null, "value", null, 0, -1, EObjectListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+
+		initEClass(valueListPropertyEClass, ValueListProperty.class, "ValueListProperty", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
+		initEAttribute(getValueListProperty_Type(), ecorePackage.getEString(), "type", null, 0, 1, ValueListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEReference(getValueListProperty_EType(), ecorePackage.getEDataType(), null, "eType", null, 0, 1, ValueListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_COMPOSITE, IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getValueListProperty_Value(), ecorePackage.getEString(), "value", null, 0, -1, ValueListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, !IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getValueListProperty_NullAt(), ecorePackage.getEInt(), "nullAt", null, 0, -1, ValueListProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(serviceOperationEClass, ServiceOperation.class, "ServiceOperation", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getServiceOperation_Description(), ecorePackage.getEString(), "description", null, 0, 1, ServiceOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -5908,6 +5979,36 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		   source,
 		   new String[] {
 			   "documentation", "The models this property carries, in order. What each is allowed to be is stated by the slot it fills - the Parameter\'s eType."
+		   });
+		addAnnotation
+		  (valueListPropertyEClass,
+		   source,
+		   new String[] {
+			   "documentation", "Property carrying an ordered list of values of one data type, for an argument or a result whose slot is typed by a data type and many-valued (upperBound other than 1). The twin of EObjectListProperty for values: the type travels with the values, so a receiver without a contract reads numbers as numbers. Each value is the literal of its data type (EcoreUtil.convertToString / createFromString); the list keeps its order and may hold the same value twice. Empty list = no values."
+		   });
+		addAnnotation
+		  (getValueListProperty_Type(),
+		   source,
+		   new String[] {
+			   "documentation", "Language-neutral type name of every value, as Parameter.type writes it (\'long\', \'int\', \'double\', \'boolean\', \'string\', \u2026). A writer sets it whenever the type is one of these; \'eType\' is the precise statement for any other data type. At least one of the two MUST be set."
+		   });
+		addAnnotation
+		  (getValueListProperty_EType(),
+		   source,
+		   new String[] {
+			   "documentation", "The data type of every value, for a type the neutral names do not cover (an EDataType or EEnum of a payload model). Serialized as a cross-document href \'<nsURI>#//<Name>\'; a reader that cannot resolve it falls back to \'type\', and without \'type\' reads the literals as text."
+		   });
+		addAnnotation
+		  (getValueListProperty_Value(),
+		   source,
+		   new String[] {
+			   "documentation", "One literal per position, in order. At a position named in \'nullAt\' the entry is a placeholder (written as the empty string) and is not read."
+		   });
+		addAnnotation
+		  (getValueListProperty_NullAt(),
+		   source,
+		   new String[] {
+			   "documentation", "Zero-based positions in \'value\' that hold null. Explicit rather than a nil element, so every codec (XMI, Protobuf, JSON, the TS track) carries it the same way. Empty = no null."
 		   });
 		addAnnotation
 		  (serviceOperationEClass,
@@ -7927,6 +8028,12 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 			   "constraints", "validSemver"
 		   });
 		addAnnotation
+		  (valueListPropertyEClass,
+		   source,
+		   new String[] {
+			   "constraints", "typeOrEType nullsWithinValues"
+		   });
+		addAnnotation
 		  (serviceOperationEClass,
 		   source,
 		   new String[] {
@@ -8025,6 +8132,13 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		   source,
 		   new String[] {
 			   "validSemver", "version = null or version.matches(\'^\\\\d+\\\\.\\\\d+\\\\.\\\\d+(-[0-9A-Za-z.-]+)?$\')"
+		   });
+		addAnnotation
+		  (valueListPropertyEClass,
+		   source,
+		   new String[] {
+			   "typeOrEType", "type <> null or eType <> null",
+			   "nullsWithinValues", "nullAt->forAll(i | i >= 0 and i < value->size())"
 		   });
 		addAnnotation
 		  (serviceOperationEClass,

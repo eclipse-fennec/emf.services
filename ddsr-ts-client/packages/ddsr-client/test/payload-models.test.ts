@@ -60,6 +60,31 @@ describe('payload models', () => {
     expect(models.map(m => [m.nsURI, m.fingerprint])).toEqual([['http://example.org/readings/pin/1.0', `fp1:${document.length}`]]);
   });
 
+  it('a contract pinned when it was made keeps its pin when it matches (#359)', async () => {
+    const broker = new FakeModelBroker();
+    const si = contract();
+    const document = ecore('http://example.org/readings/kept/1.0');
+    const pinned = DDSRFactory.eINSTANCE.createModelReference();
+    pinned.nsURI = 'http://example.org/readings/kept/1.0';
+    pinned.fingerprint = `fp1:${document.length}`;
+    si.models.push(pinned);
+
+    await pinModels(si, [document], broker);
+
+    expect([...(si.models as unknown as Iterable<unknown>)]).toHaveLength(1);
+  });
+
+  it('a pin that is not the broker fingerprint stops the contract (#359)', async () => {
+    const si = contract();
+    const pinned = DDSRFactory.eINSTANCE.createModelReference();
+    pinned.nsURI = 'http://example.org/readings/other/1.0';
+    pinned.fingerprint = 'fp1:another-version';
+    si.models.push(pinned);
+
+    await expect(pinModels(si, [ecore('http://example.org/readings/other/1.0')], new FakeModelBroker()))
+      .rejects.toThrow(/fp1:another-version/);
+  });
+
   it('a broker that takes no models leaves the contract as it was', async () => {
     const si = contract();
     await pinModels(si, [ecore('http://example.org/readings/none/1.0')], new FakeModelBroker(false));

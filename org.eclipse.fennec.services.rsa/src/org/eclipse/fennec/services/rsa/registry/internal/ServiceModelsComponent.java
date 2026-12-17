@@ -27,8 +27,10 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.derive.JavaContracts;
+import org.eclipse.fennec.services.models.ContractPins;
 import org.eclipse.fennec.services.rsa.registry.ServiceModelCapability;
 import org.eclipse.fennec.services.rsa.registry.ServiceModels;
+import org.osgi.framework.BundleContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Modified;
@@ -82,9 +84,11 @@ public class ServiceModelsComponent implements ServiceModels {
 
 	private LocalServiceRegistry registry;
 	private Config config;
+	private BundleContext context;
 
 	@Activate
-	void activate(Config config) {
+	void activate(BundleContext context, Config config) {
+		this.context = context;
 		this.config = config;
 		this.registry = ServicesFactory.eINSTANCE.createLocalServiceRegistry();
 		registry.setName(config.registry_name());
@@ -134,6 +138,9 @@ public class ServiceModelsComponent implements ServiceModels {
 		}
 		ServiceInterface derived = JavaContracts.contractOf(serviceInterface, version(properties));
 		derived.setName(name);
+		// Pinned now (#359), from the packages registered here: its
+		// address is then the same before and after it is published.
+		ContractPins.pin(derived, ContractPins.registered(context));
 		writer.put(DERIVED, name, derived, Map.of("interface", serviceInterface.getName()));
 		LOG.info("[DDSR] derived a contract for " + serviceInterface.getName() + " as " + name);
 		return derived;

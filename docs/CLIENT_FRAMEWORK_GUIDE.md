@@ -250,20 +250,25 @@ Four things to know:
   (the language-neutral string) for everything non-EMF; at least one of
   the two must be set.
 - **Your payload models go to the broker with the contract (#256).**
-  Before the contract is registered, the client hands in every package
-  its slots are typed with (`PUT /models`) and pins each in
-  `ServiceInterface.models` with the `fp1` fingerprint the broker
-  answered. The package is written from the resource it was generated
-  into, so the fingerprint is the one fennec EMF generated
-  (`EPackageConfigurator.FINGERPRINT`). A different version of a
-  payload model then moves the contract's sd1, and a consumer without
-  your model fetches it from the broker. Nothing to do in provider
-  code; a pin you set yourself stays. The pins are added to the very
-  object you pass to `addCatalogEntry`, and they are part of sd1: the
-  contract's address (`ContractAddressing.fingerprint`) is that object's,
-  taken after the call. Passing a copy and computing on the original
-  gives the address of a contract without pins, which the broker does
-  not hold (#359).
+  A contract pins every package its slots are typed with in
+  `ServiceInterface.models`, by nsURI and `fp1`, and the pins are part
+  of sd1. **Pin it when you make it (#359):** every `EPackage` service
+  carries its `fp1` as `emf.fingerprint` (generated packages from
+  `EPackageConfigurator.FINGERPRINT`, dynamic ones from emf.osgi), and
+  `ContractPins.pin(contract, ContractPins.registered(bundleContext))`
+  writes the missing pins from there. The RSA path does this for every
+  contract it derives. A pinned contract has one address
+  (`ContractAddressing.fingerprint`): before it is published, after it,
+  and as a copy. Before the contract is registered, the client hands
+  every package in (`PUT /models`); the broker computes the same `fp1`,
+  and a pin that differs from it stops the contract with an error
+  `Diagnostic` - it describes a model version the broker does not get.
+  A package the contract does not pin at all (a hand-written document)
+  is pinned there with the broker's fingerprint, on the object you pass
+  to `addCatalogEntry`; such a contract's address is that object's,
+  taken after the call. A different version of a payload model moves
+  the contract's sd1, and a consumer without your model fetches it from
+  the broker.
 - **`upperBound = -1` is what separates `list` from `get`.** Both reach
   the sd1 fingerprint, so changing a result from one instance to a list
   is a contract change and shows up as one.
@@ -619,7 +624,8 @@ fetches every payload model a contract pins when it finds the contract
 (`consumer.find`/`findOne`) and registers it as a dynamic package, so a
 payload of it can be read. A provider hands its Ecore documents in with
 the contract — the broker computes the fingerprint, so this side need
-not:
+not. A pin the contract's document already carries must match it, or
+`pinModels` refuses the contract (#359):
 
 ```ts
 await client.catalog.ensureEntry(contract, undefined, {

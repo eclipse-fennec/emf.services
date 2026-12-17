@@ -36,19 +36,20 @@ public interface BrokerCatalog {
 	 * The answer names the broker's fingerprint of the entry in its
 	 * message ({@code fingerprint=sd1:...}).
 	 *
-	 * <p>The contract is completed in place before it is sent: a client
-	 * that talks to a broker which takes payload models hands in the
-	 * packages the contract's slots are typed with and adds a
-	 * {@code ModelReference} for each to
-	 * {@code serviceInterface} itself (#256). The pins are part of sd1, so
-	 * the address of the published contract is
-	 * {@link ContractAddressing#fingerprint} of the object passed here,
-	 * taken after the call, not of a copy taken before it, nor of the
-	 * original of a copy handed in (#359).
+	 * <p>A contract pins its payload models when it is made (#359,
+	 * {@link org.eclipse.fennec.services.models.ContractPins}), so its
+	 * address ({@link ContractAddressing#fingerprint}) is the same before
+	 * and after this call, and a copy has it too. A client that talks to a
+	 * broker which takes payload models (#256) hands the packages in first
+	 * and refuses the contract when a pin is not the broker's fingerprint
+	 * of the package. Only a package the contract does not pin at all - a
+	 * hand-written document - is pinned here, in place, with the broker's
+	 * fingerprint; the address of such a contract is the one of the object
+	 * passed here, taken after the call.
 	 *
 	 * @param serviceInterface the interface to add; must be fully
 	 *                         populated (operations, parameters,
-	 *                         exceptions); gains its payload-model pins
+	 *                         exceptions); gains the pins it lacks
 	 * @param requestor        symbolic identity that requested the
 	 *                         change; carried through future hook
 	 *                         pipelines

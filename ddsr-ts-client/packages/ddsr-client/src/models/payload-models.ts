@@ -56,9 +56,12 @@ export function knowsModel(nsURI: string): boolean {
 }
 
 /**
- * Hands each Ecore document to the broker and pins it in the contract with
- * the broker's fingerprint. A pin the contract carries stays. A broker that
- * takes no models leaves the contract as it was.
+ * Hands each Ecore document to the broker. A contract may pin its models
+ * when it is made (#359, the pin written in its document): such a pin must
+ * be the broker's fingerprint of the package, or the contract is refused
+ * before it is sent. A package the contract does not pin is pinned here
+ * with the broker's fingerprint. A broker that takes no models leaves the
+ * contract as it was.
  */
 export async function pinModels(contract: ServiceInterface, ecores: string[], broker: ModelBroker): Promise<void> {
   for (const ecore of ecores) {
@@ -67,7 +70,15 @@ export async function pinModels(contract: ServiceInterface, ecores: string[], br
     const ePackage = registerModel(ecore);
     const nsURI = (ePackage as unknown as { getNsURI: () => string }).getNsURI();
     const models = (contract as unknown as { models: { push(m: unknown): void } & Iterable<unknown> }).models;
-    if (toArray<{ nsURI?: string }>(models).some(model => model.nsURI === nsURI)) continue;
+    const existing = toArray<{ nsURI?: string; fingerprint?: string | null }>(models)
+      .find(model => model.nsURI === nsURI);
+    if (existing) {
+      if (existing.fingerprint && existing.fingerprint !== fingerprint) {
+        throw new Error(`${contract.name} pins ${nsURI} at ${existing.fingerprint}, `
+          + `but the package this node has is ${fingerprint}`);
+      }
+      continue;
+    }
     const pinned = DDSRFactory.eINSTANCE.createModelReference();
     pinned.nsURI = nsURI;
     pinned.fingerprint = fingerprint;

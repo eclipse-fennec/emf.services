@@ -68,9 +68,15 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 
 	@Override
 	public Diagnostic addCatalogEntry(ServiceInterface serviceInterface, String requestor) {
-		// The payload models first (#256): the contract then pins each
-		// with the fingerprint the broker computed, which its gate checks.
-		PayloadModelPins.pin(serviceInterface, this::handInModel);
+		// The payload models first (#256). The contract pins them already
+		// (#359); a pin that is not the broker's stops it here.
+		Optional<String> mismatch = PayloadModelPins.pin(serviceInterface, this::handInModel);
+		if (mismatch.isPresent()) {
+			Diagnostic refused = ServicesFactory.eINSTANCE.createDiagnostic();
+			refused.setSeverity(DiagnosticSeverity.ERROR);
+			refused.setMessage(mismatch.get());
+			return refused;
+		}
 		Response r = tx.send("BrokerCatalog/addCatalogEntry",
 				tx.target().path("catalog")
 						.request(MediaType.APPLICATION_XML)

@@ -313,6 +313,7 @@ public final class PayloadModelFetch {
 		resources.getResourceFactoryRegistry().getExtensionToFactoryMap()
 				.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new EcoreResourceFactoryImpl());
 		Map<String, EPackage> batch = new LinkedHashMap<>();
+		Map<String, String> fingerprints = new LinkedHashMap<>();
 		Deque<Map.Entry<String, String>> queue = new ArrayDeque<>(wanted.entrySet());
 		while (!queue.isEmpty()) {
 			Map.Entry<String, String> next = queue.poll();
@@ -325,6 +326,9 @@ public final class PayloadModelFetch {
 				continue;
 			}
 			batch.put(nsURI, ePackage.get());
+			if (next.getValue() != null && !next.getValue().isBlank()) {
+				fingerprints.put(nsURI, next.getValue());
+			}
 			// What it refers to by nsURI: from this framework when it has
 			// it, otherwise from the broker in the version its source has.
 			for (String referred : referredNsURIs(ePackage.get().eResource())) {
@@ -343,7 +347,7 @@ public final class PayloadModelFetch {
 		batch.forEach((nsURI, ePackage) -> {
 			// Asked again: the framework may have got its own meanwhile.
 			if (known.apply(nsURI) == null) {
-				register(nsURI, ePackage);
+				register(nsURI, ePackage, fingerprints.get(nsURI));
 			}
 		});
 	}
@@ -392,13 +396,22 @@ public final class PayloadModelFetch {
 		return Optional.of(ePackage);
 	}
 
-	private void register(String nsURI, EPackage ePackage) {
+	/**
+	 * @param fingerprint the {@code fp1} it was fetched at, or {@code null}
+	 *                    for a package fetched without a pin; carried as
+	 *                    {@code emf.fingerprint} like every other EPackage
+	 *                    service (#359)
+	 */
+	private void register(String nsURI, EPackage ePackage, String fingerprint) {
 		Map<String, Object> properties = new LinkedHashMap<>();
 		if (ePackage.getName() != null) {
 			properties.put(EMFNamespaces.EMF_NAME, ePackage.getName());
 		}
 		properties.put(EMFNamespaces.EMF_MODEL_NSURI, nsURI);
 		properties.put(EMFNamespaces.EMF_MODEL_REGISTRATION, EMFNamespaces.MODEL_REGISTRATION_DYNAMIC);
+		if (fingerprint != null) {
+			properties.put(EMFNamespaces.EMF_MODEL_FINGERPRINT, fingerprint);
+		}
 		EPackage.Registry.INSTANCE.putIfAbsent(nsURI, ePackage);
 		List<ServiceRegistration<?>> services = context == null ? List.of()
 				: List.of(context.registerService(EPackageConfigurator.class, new Configurator(ePackage),

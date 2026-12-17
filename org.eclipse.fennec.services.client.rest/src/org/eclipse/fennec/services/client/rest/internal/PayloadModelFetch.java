@@ -48,6 +48,9 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.framework.ServiceEvent;
+import org.osgi.framework.ServiceListener;
+import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -74,8 +77,20 @@ import jakarta.ws.rs.core.Response;
  * <p>A fetched package is registered the way emf.osgi registers a dynamic
  * one: as an {@link EPackage} and an {@link EPackageConfigurator} service
  * with {@code emf.registration=dynamic}, so that every ResourceSet emf.osgi
- * hands out can read it, and in the global registry. It stays for the
- * life of this component.
+ * hands out can read it, and in the global registry.
+ *
+ * <p><strong>A fetched package always yields (#371).</strong> It stands in
+ * for a model this framework does not have, and only for as long as it does
+ * not: as soon as someone else registers the nsURI — an {@link EPackage}
+ * service that is not one of these, which is how emf.osgi offers a
+ * generated model, or another package in the global registry — the fetched
+ * one is withdrawn everywhere. Two packages with one nsURI side by side
+ * mean two {@code EClass}es of one name, and an object of the one is not
+ * an object of the other (an application that creates instances of its
+ * generated model and a resource set that reads the fetched one cannot
+ * save). Nor does a fetched package ever replace an entry it finds: not
+ * in the global registry, not in a registry emf.osgi configures, and its
+ * configurator takes out only itself.
  *
  * <p>A model the broker does not have is logged, not thrown: the
  * operations that carry no payload of it still work, and the one that
@@ -117,6 +132,79 @@ public final class PayloadModelFetch {
 		this.broker = broker;
 		this.known = known;
 		this.context = context;
+		this.arrivals = context == null ? null : this::arrived;
+		if (context != null) {
+			try {
+				context.addServiceListener(arrivals, "(&(" + "objectClass=" + EPackage.class.getName() + ")("
+						+ EMFNamespaces.EMF_MODEL_NSURI + "=*))");
+			} catch (InvalidSyntaxException impossible) {
+				throw new IllegalStateException(impossible);
+			}
+		}
+	}
+
+	/** Hears every EPackage service that names its nsURI, to give way to it. */
+	private final ServiceListener arrivals;
+
+	private void arrived(ServiceEvent event) {
+		if (event.getType() != ServiceEvent.REGISTERED) {
+			return;
+		}
+		ServiceReference<?> reference = event.getServiceReference();
+		for (String nsURI : nsURIsOf(reference.getProperty(EMFNamespaces.EMF_MODEL_NSURI))) {
+			Registered own = registered.get(nsURI);
+			if (own != null && own.services().stream().noneMatch(service -> reference.equals(service.getReference()))) {
+				yieldTo(nsURI, "an EPackage service of bundle " + reference.getBundle().getSymbolicName());
+			}
+		}
+	}
+
+	private static List<String> nsURIsOf(Object property) {
+		if (property instanceof String one) {
+			return List.of(one);
+		}
+		if (property instanceof String[] several) {
+			return List.of(several);
+		}
+		if (property instanceof Collection<?> several) {
+			return several.stream().map(String::valueOf).toList();
+		}
+		return List.of();
+	}
+
+	/**
+	 * Withdraws a fetched package because the framework now has its own:
+	 * its services go, and it leaves the global registry if it is still the
+	 * one there.
+	 */
+	synchronized void yieldTo(String nsURI, String other) {
+		Registered own = registered.remove(nsURI);
+		if (own == null) {
+			return;
+		}
+		withdraw(nsURI, own);
+		LOG.info(() -> "[DDSR-Client] payload model " + nsURI + " fetched from the broker gives way to " + other);
+	}
+
+	private static void withdraw(String nsURI, Registered own) {
+		for (ServiceRegistration<?> service : own.services()) {
+			try {
+				service.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the framework is stopping
+			}
+		}
+		EPackage.Registry.INSTANCE.remove(nsURI, own.ePackage());
+	}
+
+	/** Gives way to every package someone else has put into the global registry since it was fetched. */
+	private void yieldToTheGlobalRegistry() {
+		for (Map.Entry<String, Registered> entry : List.copyOf(registered.entrySet())) {
+			Object now = EPackage.Registry.INSTANCE.get(entry.getKey());
+			if (now != null && now != entry.getValue().ePackage()) {
+				yieldTo(entry.getKey(), "the package in the global registry");
+			}
+		}
 	}
 
 	private static Broker viaRest(RestTransport tx) {
@@ -182,17 +270,15 @@ public final class PayloadModelFetch {
 	}
 
 	@Deactivate
-	void deactivate() {
-		for (Map.Entry<String, Registered> entry : registered.entrySet()) {
-			for (ServiceRegistration<?> service : entry.getValue().services()) {
-				try {
-					service.unregister();
-				} catch (IllegalStateException alreadyGone) {
-					// the framework is stopping
-				}
+	synchronized void deactivate() {
+		if (context != null) {
+			try {
+				context.removeServiceListener(arrivals);
+			} catch (IllegalStateException stopping) {
+				// the framework is stopping
 			}
-			EPackage.Registry.INSTANCE.remove(entry.getKey(), entry.getValue().ePackage());
 		}
+		registered.forEach(PayloadModelFetch::withdraw);
 		registered.clear();
 	}
 
@@ -206,6 +292,7 @@ public final class PayloadModelFetch {
 	 * cannot read. Cheap when nothing is missing: no broker call is made.
 	 */
 	public synchronized void ensure(Collection<ServiceInterface> contracts) {
+		yieldToTheGlobalRegistry();
 		Map<String, String> wanted = new LinkedHashMap<>();
 		for (ServiceInterface contract : contracts) {
 			if (contract == null) {
@@ -253,7 +340,12 @@ public final class PayloadModelFetch {
 			}
 		}
 		EcoreUtil.resolveAll(resources);
-		batch.forEach(this::register);
+		batch.forEach((nsURI, ePackage) -> {
+			// Asked again: the framework may have got its own meanwhile.
+			if (known.apply(nsURI) == null) {
+				register(nsURI, ePackage);
+			}
+		});
 	}
 
 	private boolean lacks(String nsURI) {
@@ -307,7 +399,7 @@ public final class PayloadModelFetch {
 		}
 		properties.put(EMFNamespaces.EMF_MODEL_NSURI, nsURI);
 		properties.put(EMFNamespaces.EMF_MODEL_REGISTRATION, EMFNamespaces.MODEL_REGISTRATION_DYNAMIC);
-		EPackage.Registry.INSTANCE.put(nsURI, ePackage);
+		EPackage.Registry.INSTANCE.putIfAbsent(nsURI, ePackage);
 		List<ServiceRegistration<?>> services = context == null ? List.of()
 				: List.of(context.registerService(EPackageConfigurator.class, new Configurator(ePackage),
 						FrameworkUtil.asDictionary(properties)),
@@ -321,12 +413,15 @@ public final class PayloadModelFetch {
 
 		@Override
 		public void configureEPackage(EPackage.Registry registry) {
-			registry.put(ePackage.getNsURI(), ePackage);
+			// Never over an entry that is there: a registry that already
+			// knows the nsURI knows it from the model itself.
+			registry.putIfAbsent(ePackage.getNsURI(), ePackage);
 		}
 
 		@Override
 		public void unconfigureEPackage(EPackage.Registry registry) {
-			registry.remove(ePackage.getNsURI());
+			// Only itself, never what another configurator put there.
+			registry.remove(ePackage.getNsURI(), ePackage);
 		}
 	}
 

@@ -47,6 +47,7 @@ import org.eclipse.fennec.services.RestExceptionBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceException;
+import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
@@ -64,11 +65,13 @@ import org.eclipse.fennec.services.invocation.PushStreams;
 import org.eclipse.fennec.services.invocation.OperationHandler;
 import org.eclipse.fennec.services.invocation.ServiceMethods;
 import org.eclipse.fennec.services.flavor.rest.RestArguments;
+import org.eclipse.fennec.services.flavor.rest.RestArguments.BodyArguments;
 import org.eclipse.fennec.services.invocation.ResultDocument;
 import org.eclipse.fennec.services.telemetry.CallSpan;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.telemetry.TraceCarrier;
 import org.eclipse.fennec.services.flavor.rest.RestErrors;
+import org.eclipse.fennec.services.flavor.rest.RestPlacement;
 import org.eclipse.fennec.services.flavor.rest.RestRoute;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
@@ -714,6 +717,9 @@ public class RestDispatcher {
 	 * has no slot to put it in.
 	 */
 	private Object body(RestOperationFlavor operationFlavor, InputStream entity, LargeBody large) throws IOException {
+		if (RestPlacement.bodyIsAnInvocation(operationFlavor)) {
+			return entity == null ? null : invocationBody(operationFlavor, entity, large);
+		}
 		Parameter bound = RestArguments.bodyParameter(operationFlavor);
 		if (bound == null || entity == null) {
 			return null;
@@ -768,6 +774,32 @@ public class RestDispatcher {
 			throw XmiHttpErrors.toHttp(refusal);
 		}
 		return text.isEmpty() ? null : text;
+	}
+
+	/**
+	 * Several arguments in one body (#365): a {@code ServiceInvocation}
+	 * document, read like a call over messaging - its arguments by
+	 * parameter name, typed by the contract afterwards like any other.
+	 */
+	private BodyArguments invocationBody(RestOperationFlavor operationFlavor, InputStream entity, LargeBody large)
+			throws IOException {
+		List<EObject> roots;
+		try {
+			byte[] body = readBody(entity, large);
+			String contentType = operationFlavor.getConsumes().isEmpty() ? null
+					: operationFlavor.getConsumes().get(0);
+			roots = XmiCodec.readBundle(new ByteArrayInputStream(body), resourceSets, contentType, maxBodyBytes)
+					.roots();
+		} catch (XmiCodecException refusal) {
+			throw XmiHttpErrors.toHttp(refusal);
+		}
+		ServiceInvocation invocation = roots.stream()
+				.filter(ServiceInvocation.class::isInstance)
+				.map(ServiceInvocation.class::cast)
+				.findFirst()
+				.orElseThrow(() -> new IllegalArgumentException(
+						"the body carries no ServiceInvocation, and the operation takes several arguments in it"));
+		return new BodyArguments(Invocations.argumentsOf(invocation));
 	}
 
 	/**

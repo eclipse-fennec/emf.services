@@ -35,6 +35,7 @@ import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
+import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocationResult;
@@ -456,7 +457,12 @@ public final class RestServiceInvoker implements ServiceInvoker {
 		// consumed as the payload or still has to travel as a query
 		// parameter.
 		Entity<?> body = placement.body()
-				.map(payload -> Entity.entity(payload, contentType))
+				// Several body arguments are one ServiceInvocation (#365):
+				// written with the description of the operation it points at.
+				.map(payload -> payload instanceof ServiceInvocation invocation
+						&& placement.bodyIsInvocation()
+								? Entity.entity(new XmiBundle(Invocations.roots(invocation)), contentType)
+								: Entity.entity(payload, contentType))
 				.orElse(null);
 
 		for (Map.Entry<String, Object> e : placement.path().entrySet()) {

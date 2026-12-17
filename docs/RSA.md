@@ -602,6 +602,9 @@ without a mapping in between.
   otherwise be told a lie. What nothing checks is that a transport
   promising `osgi.basic` actually behaves that way — only that it
   promised.
+- **Several modelled arguments over REST** (#365) share one body, a
+  `ServiceInvocation` document (see [Transports](TRANSPORTS.md)); a
+  derived flavor no longer refuses them.
 - **A contract derived from a Java interface** covers what reflection
   can see. Generics beyond the simple cases, and anything depending on
   parameter names at runtime, are the places to look first when a

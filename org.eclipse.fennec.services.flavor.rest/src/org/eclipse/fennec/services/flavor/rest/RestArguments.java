@@ -79,11 +79,20 @@ public final class RestArguments {
 			arguments.put(parameter.getName(), switch (where) {
 				case PATH -> single(parameter, pathVariables.get(wireName));
 				case HEADER -> single(parameter, headerValue.apply(wireName));
-				case BODY -> body instanceof String text ? single(parameter, text) : body;
+				case BODY -> body instanceof BodyArguments several ? several.values().get(parameter.getName())
+						: body instanceof String text ? single(parameter, text) : body;
 				case QUERY -> fromQuery(parameter, queryValues.apply(wireName));
 			});
 		}
 		return arguments;
+	}
+
+	/**
+	 * The arguments a {@code ServiceInvocation} body carried (#365), by
+	 * parameter name - what a transport hands to {@link #of} as the body
+	 * when {@link RestPlacement#bodyIsAnInvocation} says the body is one.
+	 */
+	public record BodyArguments(Map<String, Object> values) {
 	}
 
 	/**

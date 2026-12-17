@@ -25,6 +25,8 @@ import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.RestParameterBinding;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServiceInvocation;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -139,8 +141,9 @@ class RestPlacementTest {
 				.isEmpty();
 	}
 
+	/** #365: several values in the body are one ServiceInvocation, each as its declared type (here string). */
 	@Test
-	void severalBodyParametersHaveNoWireEncodingYet() {
+	void severalBodyParametersAreOneInvocation() {
 		ServiceOperation operation = F.createServiceOperation();
 		operation.setName("charge");
 		Parameter amount = parameter(operation, "amount");
@@ -153,8 +156,8 @@ class RestPlacementTest {
 
 		RestPlacement placement = RestPlacement.of(flavor, args("amount", 12.5, "currency", "EUR"));
 
-		assertThatThrownBy(placement::body)
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("no wire encoding");
+		assertThat(placement.body()).get().isInstanceOfSatisfying(ServiceInvocation.class,
+				invocation -> assertThat(Invocations.argumentsOf(invocation))
+						.containsEntry("amount", "12.5").containsEntry("currency", "EUR"));
 	}
 }

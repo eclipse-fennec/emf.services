@@ -14,6 +14,7 @@
 import type { ServiceOperation, RestFlavor, RestOperationFlavor, RestParameterBinding } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import type { EObject } from '@emfts/core';
+import { encodeInvocation } from '@ddsr/client';
 import { serializeToXmi } from './xmi-support.js';
 
 export interface RestRequest {
@@ -39,7 +40,7 @@ export interface RestRequest {
  * undeclared parameter travels the way it always has.
  */
 export function buildRequest(
-  _operation: ServiceOperation,
+  operation: ServiceOperation,
   params: Record<string, unknown>,
   flavor: RestFlavor,
   opFlavor: RestOperationFlavor
@@ -78,6 +79,16 @@ export function buildRequest(
     ...Object.fromEntries(Object.entries(placed.header).map(([k, v]) => [k, String(v)])),
   };
 
+  // Several arguments bound to BODY are one ServiceInvocation document
+  // (#365), the shape a call has over messaging - the same rule as Java's
+  // RestPlacement.bodyIsAnInvocation.
+  if (bodyIsAnInvocation(opFlavor)) {
+    headers['Content-Type'] = 'application/xml';
+    const body = encodeInvocation(operationOf(operation, opFlavor), placed.bodyByName);
+    const url = appendQueryParams(base + path, { ...placed.query, ...params });
+    return { url, init: { method, headers, body } };
+  }
+
   // A declared BODY argument wins; otherwise an undeclared EObject is the
   // body, as it always was.
   const bodyObj = findEObject(placed.body) ?? findEObject(params);
@@ -93,18 +104,38 @@ export function buildRequest(
   return { url, init: { method, headers } };
 }
 
+/**
+ * Whether the body of this operation is a ServiceInvocation (#365): it is
+ * when the flavor binds more than one parameter to BODY.
+ */
+export function bodyIsAnInvocation(opFlavor: RestOperationFlavor): boolean {
+  return toArray<RestParameterBinding>(opFlavor.parameterBindings)
+    .filter(b => b.binding === undefined || b.binding === null || b.binding === ParameterBinding.BODY)
+    .length > 1;
+}
+
+/** The operation a call names: the one given, else one of the flavor's name. */
+function operationOf(operation: ServiceOperation | undefined, opFlavor: RestOperationFlavor): ServiceOperation {
+  if (operation?.name) return operation;
+  const flavorOperation = opFlavor.operation as ServiceOperation | undefined;
+  if (flavorOperation?.name) return flavorOperation;
+  return { name: opFlavor.name, parameters: [] } as unknown as ServiceOperation;
+}
+
 interface Placed {
   path: Record<string, unknown>;
   query: Record<string, unknown>;
   header: Record<string, unknown>;
   body: Record<string, unknown>;
+  /** The BODY arguments by parameter name, for a body that is a ServiceInvocation. */
+  bodyByName: Record<string, unknown>;
   /** Arguments whose parameter carries no binding. */
   rest: Record<string, unknown>;
 }
 
 /** Sort the arguments into the places the flavor declares for them. */
 function place(params: Record<string, unknown>, opFlavor: RestOperationFlavor): Placed {
-  const placed: Placed = { path: {}, query: {}, header: {}, body: {}, rest: {} };
+  const placed: Placed = { path: {}, query: {}, header: {}, body: {}, bodyByName: {}, rest: {} };
   const bindings = toArray<RestParameterBinding>(opFlavor.parameterBindings);
 
   const operationParameters = toArray<{ name?: string }>(
@@ -122,7 +153,10 @@ function place(params: Record<string, unknown>, opFlavor: RestOperationFlavor): 
       case ParameterBinding.PATH: placed.path[wireName] = value; break;
       case ParameterBinding.QUERY: placed.query[wireName] = value; break;
       case ParameterBinding.HEADER: placed.header[wireName] = value; break;
-      default: placed.body[wireName] = value; break;
+      default:
+        placed.body[wireName] = value;
+        placed.bodyByName[name] = value;
+        break;
     }
   }
   return placed;

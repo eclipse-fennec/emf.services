@@ -652,8 +652,19 @@ asking for it:
   not throw. An operation without a payload of that model still works.
 
 "Can read" means: in the global registry, or offered as an `EPackage`
-service with `emf.nsURI`. A fetched package stays until `client.rest`
-stops.
+service with `emf.nsURI`.
+
+A fetched package only stands in for a model the node does not have
+(#371). It gives way as soon as the node gets its own: when another
+`EPackage` service with the same `emf.nsURI` is registered, or another
+package appears in the global registry under that nsURI, the fetched one
+is withdrawn everywhere. Until then it never replaces an entry it finds,
+neither in the global registry nor in a registry emf.osgi configures, and
+its configurator removes only itself. Two packages of one nsURI side by
+side would mean two `EClass`es of one name: an application that creates
+instances of its generated model could not save them through a resource
+set that reads the fetched one. Otherwise a fetched package stays until
+`client.rest` stops.
 
 ### Serving a contract in TypeScript
 

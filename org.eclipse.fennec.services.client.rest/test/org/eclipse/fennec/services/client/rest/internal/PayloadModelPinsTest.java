@@ -37,6 +37,7 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.models.ContractPins;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.junit.jupiter.api.Test;
 
@@ -109,39 +110,45 @@ class PayloadModelPinsTest {
 		assertThat(contract.getModels()).isEmpty();
 	}
 
+	private static ServiceInterface pinnedAt(String fingerprint) {
+		return ContractPins.pin(typedWith((EClass) readings().getEClassifier("Reading")),
+				nsURI -> Optional.of(fingerprint));
+	}
+
 	@Test
-	void aPinTheContractCarriesStays() {
-		ServiceInterface contract = typedWith((EClass) readings().getEClassifier("Reading"));
-		ModelReference pinned = ServicesFactory.eINSTANCE.createModelReference();
-		pinned.setNsURI("http://example.org/readings/1.0");
-		pinned.setFingerprint("fp1:the-providers-own");
-		contract.getModels().add(pinned);
+	void aPinThatMatchesTheBrokersFingerprintIsKept() {
+		ServiceInterface contract = pinnedAt("fp1:from-the-broker");
 
-		PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker"));
+		assertThat(PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker"))).isEmpty();
 
-		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint).containsExactly("fp1:the-providers-own");
+		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint)
+				.containsExactly("fp1:from-the-broker");
+	}
+
+	@Test
+	void aPinThatDiffersFromTheBrokersFingerprintStopsTheContract() {
+		ServiceInterface contract = pinnedAt("fp1:another-version");
+
+		assertThat(PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker")))
+				.hasValueSatisfying(reason -> assertThat(reason).contains("fp1:another-version", "fp1:from-the-broker"));
+		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint)
+				.as("never corrected silently").containsExactly("fp1:another-version");
 	}
 
 	/**
-	 * The pins are part of sd1, and they land on the object handed to
-	 * addCatalogEntry (#359): its address after the call is the broker's,
-	 * while a copy taken before, or the original of a copy handed in,
-	 * keeps the address of a contract without pins.
+	 * #359: a contract pinned when it was made has one address - before
+	 * it is published, after, and as a copy, which is what emf.matter
+	 * hands to addCatalogEntry.
 	 */
 	@Test
-	void theAddressOfTheContractAfterPinningIsTheOneWithItsPins() {
-		ServiceInterface original = typedWith((EClass) readings().getEClassifier("Reading"));
+	void aContractPinnedWhenItWasMadeKeepsItsAddress() {
+		ServiceInterface original = pinnedAt("fp1:from-the-broker");
+		String before = ContractAddressing.fingerprint(original);
 		ServiceInterface sent = EcoreUtil.copy(original);
 
 		PayloadModelPins.pin(sent, ecore -> Optional.of("fp1:from-the-broker"));
 
-		assertThat(ContractAddressing.fingerprint(sent)).as("the pins move the address")
-				.isNotEqualTo(ContractAddressing.fingerprint(original));
-		ServiceInterface asTheBrokerHoldsIt = EcoreUtil.copy(original);
-		ModelReference pin = ServicesFactory.eINSTANCE.createModelReference();
-		pin.setNsURI("http://example.org/readings/1.0");
-		pin.setFingerprint("fp1:from-the-broker");
-		asTheBrokerHoldsIt.getModels().add(pin);
-		assertThat(ContractAddressing.fingerprint(sent)).isEqualTo(ContractAddressing.fingerprint(asTheBrokerHoldsIt));
+		assertThat(ContractAddressing.fingerprint(sent)).isEqualTo(before);
+		assertThat(ContractAddressing.fingerprint(original)).isEqualTo(before);
 	}
 }

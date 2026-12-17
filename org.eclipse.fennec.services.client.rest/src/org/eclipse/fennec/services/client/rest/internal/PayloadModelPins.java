@@ -15,7 +15,6 @@ package org.eclipse.fennec.services.client.rest.internal;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -23,30 +22,27 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
-import org.eclipse.fennec.services.ModelReference;
-import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceOperation;
-import org.eclipse.fennec.services.ServicesFactory;
-import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.models.ContractPins;
 
 /**
  * A provider's half of payload models (#256): before a contract goes to
- * the broker, every package its slots are typed with is handed in, and
- * the contract pins it with the fingerprint the broker answered.
+ * the broker, every package its slots are typed with is handed in.
  *
- * <p>The broker's fingerprint, not one computed here: it is the one its
- * gate checks, so a pin written from it always resolves. A package the
- * contract pins already keeps its pin; it is handed in all the same, so
- * a broker that restarted has it again. A broker that takes no models
- * (one older than #256) leaves the contract as it was.
+ * <p>A contract is pinned when it is made (#359, {@link ContractPins}),
+ * so here a pin is checked, not written: the broker's fingerprint must be
+ * the one the contract pins, or the contract describes a model the broker
+ * does not have - that is refused before the contract is sent. Only a
+ * package the contract does not pin at all (a hand-written document) is
+ * pinned here, with the broker's fingerprint, as before. A package is
+ * handed in even when it is pinned, so a broker that restarted has it
+ * again. A broker that takes no models (one older than #256) leaves the
+ * contract as it was.
  */
 final class PayloadModelPins {
 
@@ -58,9 +54,10 @@ final class PayloadModelPins {
 	/**
 	 * @param handIn hands one Ecore document to the broker and answers its
 	 *               fingerprint, or empty when the broker takes no models
+	 * @return why the contract cannot go, or empty when it can
 	 */
-	static void pin(ServiceInterface contract, Function<byte[], Optional<String>> handIn) {
-		for (EPackage ePackage : packagesOf(contract).values()) {
+	static Optional<String> pin(ServiceInterface contract, Function<byte[], Optional<String>> handIn) {
+		for (EPackage ePackage : ContractPins.packagesOf(contract).values()) {
 			byte[] ecore;
 			try {
 				ecore = ecoreOf(ePackage);
@@ -71,43 +68,18 @@ final class PayloadModelPins {
 			}
 			Optional<String> fingerprint = handIn.apply(ecore);
 			if (fingerprint.isEmpty()) {
-				return;
+				return Optional.empty();
 			}
-			if (contract.getModels().stream().noneMatch(m -> ePackage.getNsURI().equals(m.getNsURI()))) {
-				ModelReference model = ServicesFactory.eINSTANCE.createModelReference();
-				model.setNsURI(ePackage.getNsURI());
-				model.setFingerprint(fingerprint.get());
-				contract.getModels().add(model);
+			Optional<String> pinned = ContractPins.pinOf(contract, ePackage.getNsURI());
+			if (pinned.isPresent() && !pinned.get().equals(fingerprint.get())) {
+				return Optional.of(contract.getName() + " pins " + ePackage.getNsURI() + " at " + pinned.get()
+						+ ", but the package this node has is " + fingerprint.get());
 			}
-		}
-	}
-
-	/** The packages the contract's slots are typed with and this side has: Ecore's and the registry's own left out. */
-	static Map<String, EPackage> packagesOf(ServiceInterface contract) {
-		Map<String, EPackage> packages = new LinkedHashMap<>();
-		for (ServiceOperation operation : contract.getOperations()) {
-			add(packages, operation.getReturnValue());
-			for (Parameter parameter : operation.getParameters()) {
-				add(packages, parameter);
+			if (pinned.isEmpty()) {
+				ContractPins.pin(contract, nsURI -> fingerprint);
 			}
 		}
-		return packages;
-	}
-
-	private static void add(Map<String, EPackage> packages, Parameter slot) {
-		EClassifier type = slot == null ? null : slot.getEType();
-		if (type == null || type.eIsProxy() || type.getEPackage() == null) {
-			return;
-		}
-		EPackage ePackage = type.getEPackage();
-		while (ePackage.getESuperPackage() != null) {
-			ePackage = ePackage.getESuperPackage();
-		}
-		// Ecore and the registry's own model are on every node already.
-		if (ePackage.getNsURI() != null && !EcorePackage.eNS_URI.equals(ePackage.getNsURI())
-				&& !ServicesPackage.eNS_URI.equals(ePackage.getNsURI())) {
-			packages.putIfAbsent(ePackage.getNsURI(), ePackage);
-		}
+		return Optional.empty();
 	}
 
 	/**

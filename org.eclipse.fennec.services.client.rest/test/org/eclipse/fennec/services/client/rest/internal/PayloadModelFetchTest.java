@@ -129,6 +129,52 @@ class PayloadModelFetchTest {
 		assertThat(EPackage.Registry.INSTANCE.getEPackage(UNITS)).isNull();
 	}
 
+	@Test
+	void aFetchedPackageGivesWayToTheOneTheFrameworkGetsLater() throws IOException {
+		holdReadingsAndUnits();
+		fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+		EPackage generated = EcoreFactory.eINSTANCE.createEPackage();
+		generated.setNsURI(READINGS);
+		EPackage.Registry.INSTANCE.put(READINGS, generated);
+		try {
+			fetch.ensure(List.of());
+
+			assertThat(fetch.fetched()).as("#371: the fetched one stands in only while there is none")
+				.containsExactly(UNITS);
+			assertThat(EPackage.Registry.INSTANCE.get(READINGS)).isSameAs(generated);
+		} finally {
+			EPackage.Registry.INSTANCE.remove(READINGS, generated);
+		}
+	}
+
+	@Test
+	void aFetchedPackageGivesWayToAnEPackageServiceOfTheSameNsURI() throws IOException {
+		holdReadingsAndUnits();
+		fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+
+		fetch.yieldTo(READINGS, "the generated model");
+
+		assertThat(fetch.fetched()).containsExactly(UNITS);
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).as("withdrawn from the global registry").isNull();
+	}
+
+	@Test
+	void aFetchedPackageNeverReplacesAnEntryOfTheGlobalRegistry() throws IOException {
+		holdReadingsAndUnits();
+		EPackage other = EcoreFactory.eINSTANCE.createEPackage();
+		other.setNsURI(READINGS);
+		// Not known to this fetch (a registration it cannot see), yet in
+		// the global registry when the fetched package would go there.
+		EPackage.Registry.INSTANCE.put(READINGS, other);
+		try {
+			fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+
+			assertThat(EPackage.Registry.INSTANCE.get(READINGS)).isSameAs(other);
+		} finally {
+			EPackage.Registry.INSTANCE.remove(READINGS, other);
+		}
+	}
+
 	private void holdReadingsAndUnits() throws IOException {
 		Map<String, EPackage> packages = readingsAndUnits();
 		broker.put(READINGS, ecoreOf(packages.get(READINGS)));

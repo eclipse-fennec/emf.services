@@ -16,6 +16,9 @@ package org.eclipse.fennec.services.invocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -24,8 +27,12 @@ import java.util.Map;
 
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.services.DoubleProperty;
 import org.eclipse.fennec.services.EObjectListProperty;
 import org.eclipse.fennec.services.HttpMethod;
@@ -38,6 +45,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.StringListProperty;
+import org.eclipse.fennec.services.ValueListProperty;
 import org.eclipse.fennec.services.StringProperty;
 import org.junit.jupiter.api.Test;
 
@@ -214,18 +222,86 @@ class InvocationsTest {
 	}
 
 	@Test
-	void a_list_of_numbers_travels_as_one_text_per_number() {
+	void a_list_of_numbers_travels_as_one_literal_per_number_with_its_type() {
 		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", List.of(10003L, 7)));
 
-		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOfSatisfying(StringListProperty.class,
-				list -> assertThat(list.getValue()).as("#361: never \"[10003]\"").containsExactly("10003", "7"));
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOfSatisfying(ValueListProperty.class,
+				list -> {
+					assertThat(list.getType()).isEqualTo("long");
+					assertThat(list.getValue()).as("#361: never \"[10003]\"").containsExactly("10003", "7");
+				});
+	}
+
+	@Test
+	void a_repeated_value_is_kept() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", List.of(7L, 7L)));
+
+		assertThat(Invocations.argumentsOf(invocation).get("areas")).isEqualTo(List.of(7L, 7L));
+	}
+
+	@Test
+	void null_travels_in_its_position() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(),
+				args("areas", Arrays.asList(1L, null, 3L)));
+
+		ValueListProperty list = (ValueListProperty) invocation.getArguments().get(0).getValue();
+		assertThat(list.getNullAt()).containsExactly(1);
+		assertThat(Invocations.argumentsOf(invocation).get("areas")).isEqualTo(Arrays.asList(1L, null, 3L));
+	}
+
+	@Test
+	void a_receiver_without_a_contract_reads_numbers_as_numbers() {
+		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", List.of(10003L)));
+
+		assertThat(Invocations.argumentsOf(invocation).get("areas")).isEqualTo(List.of(10003L));
+	}
+
+	/** Exactly what the TS track writes for {@code selectAreas([7, null, 7])}. */
+	private static final String WRITTEN_BY_TS = """
+			<?xml version="1.0" encoding="UTF-8"?>
+			<xmi:XMI xmlns:xmi="http://www.omg.org/XMI" xmi:version="2.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:services="http://eclipse.org/fennec/services/1.0">
+			  <services:ServiceInvocation operation="/1">
+			    <arguments parameter="/1/@parameters.0">
+			      <value xsi:type="services:ValueListProperty" name="areas" type="long" nullAt="1">
+			        <value>7</value>
+			        <value></value>
+			        <value>7</value>
+			      </value>
+			    </arguments>
+			  </services:ServiceInvocation>
+			  <services:ServiceOperation name="selectAreas">
+			    <parameters name="areas" type="long" lowerBound="1" upperBound="1" delivery="VALUE" overflow="FAIL"/>
+			  </services:ServiceOperation>
+			</xmi:XMI>
+			""";
+
+	@Test
+	void a_list_the_ts_track_wrote_arrives_with_its_repeat_and_its_null() throws IOException {
+		ResourceSet resources = new ResourceSetImpl();
+		resources.getResourceFactoryRegistry().getExtensionToFactoryMap()
+			.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+		resources.getPackageRegistry().put(ServicesPackage.eNS_URI, ServicesPackage.eINSTANCE);
+		Resource resource = resources.createResource(URI.createURI("call.xmi"));
+		resource.load(new ByteArrayInputStream(WRITTEN_BY_TS.getBytes(StandardCharsets.UTF_8)), null);
+
+		ServiceInvocation invocation = (ServiceInvocation) resource.getContents().get(0);
+
+		assertThat(Invocations.argumentsOf(invocation).get("areas")).isEqualTo(Arrays.asList(7L, null, 7L));
+	}
+
+	@Test
+	void a_string_list_property_from_an_older_writer_is_still_read() {
+		StringListProperty older = F.createStringListProperty();
+		older.getValue().addAll(List.of("1", "1"));
+
+		assertThat(Invocations.asDeclared(Invocations.value(older), areas())).isEqualTo(List.of(1L, 1L));
 	}
 
 	@Test
 	void an_array_travels_like_a_list() {
 		ServiceInvocation invocation = Invocations.invocation(selectAreas(), args("areas", new long[] { 1, 2 }));
 
-		assertThat(((StringListProperty) invocation.getArguments().get(0).getValue()).getValue())
+		assertThat(((ValueListProperty) invocation.getArguments().get(0).getValue()).getValue())
 			.containsExactly("1", "2");
 	}
 
@@ -239,16 +315,17 @@ class InvocationsTest {
 	}
 
 	@Test
-	void a_list_without_a_declared_type_travels_as_texts() {
+	void a_list_without_a_declared_type_takes_the_type_of_its_values() {
 		ServiceInvocationResult result = Invocations.result(List.of(1L, 2L));
 
-		assertThat(result.getValue()).isInstanceOf(StringListProperty.class);
-		assertThat((String[]) Invocations.valueOf(result)).containsExactly("1", "2");
+		assertThat(result.getValue()).isInstanceOfSatisfying(ValueListProperty.class,
+				list -> assertThat(list.getType()).isEqualTo("long"));
+		assertThat(Invocations.valueOf(result)).isEqualTo(List.of(1L, 2L));
 	}
 
 	@Test
-	void a_list_with_null_in_it_is_refused() {
-		assertThatThrownBy(() -> Invocations.result(Arrays.asList(1L, null)))
+	void models_and_values_do_not_mix_in_one_list() {
+		assertThatThrownBy(() -> Invocations.result(Arrays.asList(F.createDiagnostic(), 1L)))
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
@@ -321,7 +398,8 @@ class InvocationsTest {
 		ServiceInvocation invocation = Invocations.invocation(operationTaking(days),
 				args("days", List.of(MOMENT, later)));
 
-		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOf(StringListProperty.class);
+		assertThat(invocation.getArguments().get(0).getValue()).isInstanceOfSatisfying(ValueListProperty.class,
+				list -> assertThat(list.getEType()).isSameAs(EcorePackage.eINSTANCE.getEDate()));
 		assertThat(Invocations.asDeclared(Invocations.argumentsOf(invocation).get("days"), days))
 				.isEqualTo(List.of(MOMENT, later));
 	}

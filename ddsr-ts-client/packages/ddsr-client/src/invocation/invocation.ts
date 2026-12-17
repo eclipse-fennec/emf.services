@@ -37,7 +37,7 @@
 
 import type {
   Argument, Diagnostic, EObjectListProperty, EObjectProperty, Parameter, Property,
-  ServiceInvocation, ServiceInvocationResult, ServiceOperation,
+  ServiceInvocation, ServiceInvocationResult, ServiceOperation, ValueListProperty,
 } from '@ddsr/model';
 import { DDSRFactory, DiagnosticSeverity } from '@ddsr/model';
 import type { EObject } from '@emfts/core';
@@ -92,11 +92,7 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
     return property;
   }
   if (Array.isArray(value)) {
-    // Several values (a slot with upperBound other than 1, #361): one text
-    // each, in the form its declared type reads back from — a list of
-    // long is ["10003"], never "[10003]" or Number([10003]). The reader
-    // makes it the declared type again (asDeclared).
-    return props.stringList(name, value.map(one => textOf(one, declaredType)));
+    return valueList(name, value, declaredType);
   }
   switch ((declaredType ?? '').toLowerCase()) {
     case 'int':
@@ -123,16 +119,54 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
   return props.string(name, String(value));
 }
 
-function textOf(value: unknown, declaredType?: string): string {
-  if (value === undefined || value === null || isEObject(value)) {
-    throw new Error(`a list of values travels without ${isEObject(value) ? 'models mixed into it' : 'null in it'}`);
+/** The neutral type names a list of values can say about itself. */
+const NEUTRAL = new Set(['int', 'integer', 'long', 'short', 'float', 'double', 'boolean', 'bool', 'string']);
+
+/**
+ * Several values (a slot with upperBound other than 1): a
+ * ValueListProperty (#362) that says their type — the neutral name the
+ * slot declares, or else the one the JavaScript values have — and holds
+ * one literal per value; a list of long is ["10003"] with type long,
+ * never "[10003]". A null or undefined value is named in `nullAt`, its
+ * literal is an empty placeholder. An empty array of no known type says
+ * nothing about its elements and stays an empty string list, which every
+ * reader takes as an empty list.
+ */
+function valueList(name: string, values: unknown[], declaredType?: string): Property {
+  if (values.some(isEObject)) {
+    throw new Error('a list of models travels without values or null mixed into it');
   }
+  const declared = (declaredType ?? '').toLowerCase();
+  let type = NEUTRAL.has(declared) ? declared : undefined;
+  if (!type) {
+    if (values.length === 0) return props.stringList(name, []);
+    const first = values.find(one => one !== null && one !== undefined);
+    type = typeof first === 'boolean' ? 'boolean'
+      : typeof first === 'bigint' ? 'long'
+        : typeof first === 'number' ? 'double'
+          : 'string';
+  }
+  const property = factory.createValueListProperty();
+  property.name = name;
+  property.type = type;
+  values.forEach((one, index) => {
+    if (one === null || one === undefined) {
+      property.nullAt.push(index);
+      property.value.push('');
+    } else {
+      property.value.push(textOf(one, type));
+    }
+  });
+  return property;
+}
+
+function textOf(value: unknown, declaredType?: string): string {
   switch ((declaredType ?? '').toLowerCase()) {
     case 'int':
     case 'integer':
     case 'long':
     case 'short':
-      return String(Math.trunc(Number(value)));
+      return typeof value === 'bigint' ? value.toString() : String(Math.trunc(Number(value)));
     case 'float':
     case 'double':
       return String(Number(value));
@@ -142,6 +176,13 @@ function textOf(value: unknown, declaredType?: string): string {
     default:
       return String(value);
   }
+}
+
+/** The values a ValueListProperty carries, each its type again; null where `nullAt` says so. */
+function valuesOf(property: ValueListProperty): unknown[] {
+  const nulls = new Set(toArray<number>(property.nullAt).map(Number));
+  const typed = asDeclared(toArray<string>(property.value).map(String), property.type) as unknown[];
+  return typed.map((one, index) => (nulls.has(index) ? null : one));
 }
 
 /**
@@ -158,10 +199,10 @@ export function asDeclared(value: unknown, declaredType?: string): unknown {
     case 'short':
     case 'float':
     case 'double':
-      return value.map(one => (typeof one === 'number' ? one : Number(one)));
+      return value.map(one => (typeof one === 'number' || one === null ? one : Number(one)));
     case 'boolean':
     case 'bool':
-      return value.map(one => one === true || one === 'true');
+      return value.map(one => (one === null ? one : one === true || one === 'true'));
     default:
       return value;
   }
@@ -175,6 +216,9 @@ export function valueOf(property: Property | undefined): unknown {
   }
   if (eClassName(property) === 'EObjectListProperty') {
     return toArray<EObject>((property as EObjectListProperty).value);
+  }
+  if (eClassName(property) === 'ValueListProperty') {
+    return valuesOf(property as ValueListProperty);
   }
   return propertyValue(property);
 }

@@ -192,6 +192,12 @@ The tags beside the broker ([Tags](TAGS.md)) are kept in a file of their
 own on the same volume, `broker-tags.xmi` (`DDSR_TAGS_FILE` names
 another); a registry snapshot that cannot be read any more does not take
 them along.
+The payload models providers hand in ([Fingerprints](FINGERPRINTS.md),
+#256) are kept on the same volume too, one file per model under
+`broker-models/` (#376): the broker restores the registrations, and a
+provider that stayed connected through the restart does not hand its
+models in again. Without them, a consumer could not read that
+provider's payloads.
 
 A snapshot is only readable by the model version that wrote it. EMF
 rejects a document carrying a feature the current model no longer has —

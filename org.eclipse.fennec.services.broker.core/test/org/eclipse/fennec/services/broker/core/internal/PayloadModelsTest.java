@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -183,5 +184,33 @@ class PayloadModelsTest {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		resource.save(out, Map.of());
 		return out.toByteArray();
+	}
+
+	/**
+	 * #376: the broker restores its registrations after a restart, so it
+	 * keeps the models they pin too - a provider that stayed connected
+	 * does not hand them in again.
+	 */
+	@Test
+	void aRestartedStoreStillHasWhatWasHandedIn() throws IOException {
+		Path kept = tmp.resolve("broker-models");
+		ModelDocument handedIn = new EmbeddedModelStore(FingerprintHelper::fingerprint, kept).store(ecoreOf(readings));
+
+		EmbeddedModelStore restarted = new EmbeddedModelStore(FingerprintHelper::fingerprint, kept);
+
+		assertThat(restarted.resolve(handedIn.nsURI(), handedIn.fingerprint())).contains(handedIn);
+		assertThat(restarted.resolve(handedIn.nsURI(), null)).contains(handedIn);
+		assertThat(Files.list(kept)).as("one file, nothing left beside it").hasSize(1);
+	}
+
+	@Test
+	void aFileThatIsNoModelIsSkipped() throws IOException {
+		Path kept = tmp.resolve("broker-models");
+		ModelDocument handedIn = new EmbeddedModelStore(FingerprintHelper::fingerprint, kept).store(ecoreOf(readings));
+		Files.writeString(kept.resolve("broken.ecore"), "not xml");
+
+		EmbeddedModelStore restarted = new EmbeddedModelStore(FingerprintHelper::fingerprint, kept);
+
+		assertThat(restarted.resolve(handedIn.nsURI(), handedIn.fingerprint())).contains(handedIn);
 	}
 }

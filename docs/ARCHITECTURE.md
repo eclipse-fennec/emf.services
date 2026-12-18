@@ -116,7 +116,8 @@ org.eclipse.fennec.services.broker.core         # the broker itself
                                    #   Retirement / Republication: the two seams
                                    #     over which the concerns call each other
                                    #   EmbeddedModelStore: payload models handed in
-                                   #     by providers (fennec.models=embedded, #256)
+                                   #     by providers (fennec.models=embedded, #256),
+                                   #     kept under ./broker-models/ (#376)
 
 org.eclipse.fennec.services.models.atlas        # the Model Atlas as the broker's source
                                    #   of payload models (fennec.models=atlas, #256):

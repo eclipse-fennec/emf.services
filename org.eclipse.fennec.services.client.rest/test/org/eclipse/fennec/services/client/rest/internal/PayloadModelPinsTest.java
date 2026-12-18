@@ -16,6 +16,8 @@ package org.eclipse.fennec.services.client.rest.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.Optional;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
@@ -150,5 +153,57 @@ class PayloadModelPinsTest {
 
 		assertThat(ContractAddressing.fingerprint(sent)).isEqualTo(before);
 		assertThat(ContractAddressing.fingerprint(original)).isEqualTo(before);
+	}
+
+	/**
+	 * #374: a reference into a package on the same host is written with
+	 * its full nsURI. Relative, it pointed elsewhere once the broker read
+	 * the document under its own URI, and fp1 hashed that proxy.
+	 */
+	@Test
+	void aReferenceIntoAnotherPackageOnTheSameHostKeepsItsAddress() throws IOException {
+		EPackage types = EcoreFactory.eINSTANCE.createEPackage();
+		types.setName("types");
+		types.setNsPrefix("types");
+		types.setNsURI("https://h/a/y/1.0");
+		EClass unit = EcoreFactory.eINSTANCE.createEClass();
+		unit.setName("Unit");
+		types.getEClassifiers().add(unit);
+		EPackage cluster = EcoreFactory.eINSTANCE.createEPackage();
+		cluster.setName("cluster");
+		cluster.setNsPrefix("cluster");
+		cluster.setNsURI("https://h/a/x/1.0");
+		EClass reading = EcoreFactory.eINSTANCE.createEClass();
+		reading.setName("Reading");
+		EReference measured = EcoreFactory.eINSTANCE.createEReference();
+		measured.setName("measured");
+		measured.setEType(unit);
+		EReference previous = EcoreFactory.eINSTANCE.createEReference();
+		previous.setName("previous");
+		previous.setEType(reading);
+		reading.getEStructuralFeatures().add(measured);
+		reading.getEStructuralFeatures().add(previous);
+		cluster.getEClassifiers().add(reading);
+		ResourceSetImpl home = new ResourceSetImpl();
+		for (EPackage ePackage : List.of(types, cluster)) {
+			Resource resource = new EcoreResourceFactoryImpl().createResource(URI.createURI(ePackage.getNsURI()));
+			home.getResources().add(resource);
+			resource.getContents().add(ePackage);
+		}
+
+		byte[] ecore = PayloadModelPins.ecoreOf(cluster);
+
+		String document = new String(ecore, StandardCharsets.UTF_8);
+		assertThat(document).contains("eType=\"ecore:EClass https://h/a/y/1.0#//Unit\"", "eType=\"#//Reading\"")
+				.doesNotContain("../");
+		// Read as the broker reads it: under a URI of its own.
+		Resource read = new EcoreResourceFactoryImpl().createResource(URI.createURI("model.ecore"));
+		new ResourceSetImpl().getResources().add(read);
+		read.load(new ByteArrayInputStream(ecore), null);
+		EClass readReading = (EClass) ((EPackage) read.getContents().get(0)).getEClassifier("Reading");
+		EObject proxy = (EObject) readReading.getEStructuralFeature("measured").eGet(
+				EcorePackage.Literals.ETYPED_ELEMENT__ETYPE, false);
+		assertThat(EcoreUtil.getURI(proxy)).isEqualTo(EcoreUtil.getURI(unit));
+		assertThat(readReading.getEStructuralFeature("previous").getEType()).isSameAs(readReading);
 	}
 }

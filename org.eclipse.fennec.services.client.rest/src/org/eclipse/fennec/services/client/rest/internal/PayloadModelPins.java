@@ -26,7 +26,9 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
+import org.eclipse.emf.ecore.xmi.impl.URIHandlerImpl;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.models.ContractPins;
 
@@ -94,13 +96,34 @@ final class PayloadModelPins {
 	 * fennec EMF generated. Under another URI it would hash proxies and
 	 * get another one; and the package's own resource cannot simply be
 	 * saved - under OSGi it is a plain resource that saves nothing.
+	 *
+	 * <p>A reference into another package is written with that package's
+	 * full nsURI, never relative to this one (#374): EMF would write
+	 * {@code ../../types/1.0#//Uint16} for a package on the same host, the
+	 * broker reads the document under another URI, the proxy then points
+	 * elsewhere, and fp1 - which keys a proxy by its URI - comes out
+	 * different from the generated fingerprint.
 	 */
+	/**
+	 * A reference inside the document as its fragment, every other one as
+	 * it is: nothing relative to the document's URI.
+	 */
+	private static final class Absolute extends URIHandlerImpl {
+		@Override
+		public URI deresolve(URI uri) {
+			if (baseURI != null && uri.hasFragment() && uri.trimFragment().equals(baseURI)) {
+				return URI.createURI("#" + uri.fragment());
+			}
+			return uri;
+		}
+	}
+
 	static byte[] ecoreOf(EPackage ePackage) throws IOException {
 		Resource resource = new EcoreResourceFactoryImpl().createResource(URI.createURI(ePackage.getNsURI()));
 		new ResourceSetImpl().getResources().add(resource);
 		resource.getContents().add(EcoreUtil.copy(ePackage));
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		resource.save(out, Map.of());
+		resource.save(out, Map.of(XMLResource.OPTION_URI_HANDLER, new Absolute()));
 		return out.toByteArray();
 	}
 }

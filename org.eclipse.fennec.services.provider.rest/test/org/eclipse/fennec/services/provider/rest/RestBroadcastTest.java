@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -179,5 +180,24 @@ class RestBroadcastTest {
 		assertThat(slowEvents).contains("event: error").contains("fell behind").doesNotContain("event: end");
 		assertThat(slowEvents).as("nothing it was given is lost: 0 to what its buffer held, in order")
 				.contains("data: 0\n");
+	}
+
+	/**
+	 * #378: a quiet stream ends when the framework stops, without a last
+	 * frame - the HTTP whiteboard waits for it before it tears down.
+	 */
+	@Test
+	void aQuietStreamEndsWhenTheOpenStreamsAreEnded() throws Exception {
+		Source quiet = new Source(1);
+		RestBroadcast broadcast = new RestBroadcast(quiet::run, TEXT, OverflowPolicy.FAIL, 4, "readings");
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		Future<?> done = receive(broadcast.receiver(), out);
+		Thread.sleep(200);
+
+		OpenStreams.endAll();
+
+		done.get(2, TimeUnit.SECONDS);
+		assertThat(out.toString(StandardCharsets.UTF_8)).startsWith(": connected").doesNotContain("event: end");
+		quiet.bothThere.countDown();
 	}
 }

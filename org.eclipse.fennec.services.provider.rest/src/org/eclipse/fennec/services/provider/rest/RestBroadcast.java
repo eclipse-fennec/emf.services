@@ -107,8 +107,12 @@ final class RestBroadcast {
 			Receiver receiver = new Receiver();
 			join(receiver);
 			joined.run();
-			try {
+			try (AutoCloseable open = OpenStreams.open(receiver::stop)) {
 				receiver.write(out);
+			} catch (IOException | RuntimeException failed) {
+				throw failed;
+			} catch (Exception unclosable) {
+				// closing the handle only forgets the stream
 			} finally {
 				leave(receiver);
 				left.run();
@@ -222,6 +226,19 @@ final class RestBroadcast {
 
 		private boolean gone;
 
+		/** Ended from outside (#378): the connection closes without a last frame. */
+		private boolean stopped;
+
+		void stop() {
+			lock.lock();
+			try {
+				stopped = true;
+				changed.signalAll();
+			} finally {
+				lock.unlock();
+			}
+		}
+
 		void offer(String frame) {
 			lock.lock();
 			try {
@@ -294,8 +311,11 @@ final class RestBroadcast {
 					lock.lock();
 					try {
 						long remaining = TimeUnit.MILLISECONDS.toNanos(KEEPALIVE_MILLIS);
-						while (buffer.isEmpty() && last == null && remaining > 0) {
+						while (buffer.isEmpty() && last == null && !stopped && remaining > 0) {
 							remaining = changed.awaitNanos(remaining);
+						}
+						if (stopped) {
+							return;
 						}
 						if (buffer.isEmpty() && last == null) {
 							closing = false;

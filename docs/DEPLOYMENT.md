@@ -221,6 +221,17 @@ persist fails is **rolled back**, so the broker starts, answers, and
 reports `cannot self-publish: at least one API interface is missing from
 the catalog` — an empty catalog rather than a crash.
 
+### Stopping
+
+`docker stop` / `podman stop` sends SIGTERM to the JVM, which runs as
+PID 1. A shutdown hook stops the OSGi framework, so the broker withdraws
+cleanly and writes its state. Every open server-sent-event stream (the
+event stream each client keeps open, a broadcast, a streamed answer) is
+ended first, without an `end` frame (#378). A receiver therefore takes
+the stream as aborted and connects again. Before #378, the HTTP
+whiteboard waited for those streams, and a broker with connected
+clients ran into the stop timeout and was killed.
+
 ## Building the image locally
 
 ```bash

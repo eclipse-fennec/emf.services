@@ -54,6 +54,9 @@ final class SseStream implements StreamingOutput {
 
 	private static final Object END = new Object();
 
+	/** Ended from outside (#378). */
+	private static final Object STOP = new Object();
+
 	private final Flow.Publisher<Object> values;
 
 	private final Encoder encoder;
@@ -75,6 +78,7 @@ final class SseStream implements StreamingOutput {
 		LinkedBlockingQueue<Object> signals = new LinkedBlockingQueue<>();
 		AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
 		AtomicBoolean left = new AtomicBoolean();
+		AutoCloseable open = OpenStreams.open(() -> signals.add(STOP));
 		Flow.Subscriber<Object> subscriber = new Flow.Subscriber<>() {
 
 			@Override
@@ -124,6 +128,11 @@ final class SseStream implements StreamingOutput {
 			out.flush();
 			while (true) {
 				Object signal = signals.poll(RestBroadcast.KEEPALIVE_MILLIS, TimeUnit.MILLISECONDS);
+				if (signal == STOP) {
+					// Ended from outside (#378): no last frame, the caller
+					// takes the stream as aborted.
+					return;
+				}
 				if (signal == null) {
 					out.write(": keepalive\n\n".getBytes(UTF_8));
 					out.flush();
@@ -162,7 +171,16 @@ final class SseStream implements StreamingOutput {
 			// cancelled by onSubscribe; cancelling one that ended is a no-op.
 			left.set(true);
 			cancel(subscription);
+			forget(open);
 			done.run();
+		}
+	}
+
+	private static void forget(AutoCloseable open) {
+		try {
+			open.close();
+		} catch (Exception unclosable) {
+			// closing the handle only forgets the stream
 		}
 	}
 

@@ -260,8 +260,10 @@ Four things to know:
   contract it derives. A pinned contract has one address
   (`ContractAddressing.fingerprint`): before it is published, after it,
   and as a copy. Before the contract is registered, the client hands
-  every package in (`PUT /models`); the broker computes the same `fp1`,
-  and a pin that differs from it stops the contract with an error
+  every package in (`PUT /models`); the broker computes the same `fp1`
+  (the document names another package by its full nsURI, never relative
+  to its own, #374 - the broker reads it under another URI, and fp1
+  keys a reference it cannot resolve by that reference's URI), and a pin that differs from it stops the contract with an error
   `Diagnostic` - it describes a model version the broker does not get.
   A package the contract does not pin at all (a hand-written document)
   is pinned there with the broker's fingerprint, on the object you pass
@@ -625,7 +627,11 @@ fetches every payload model a contract pins when it finds the contract
 payload of it can be read. A provider hands its Ecore documents in with
 the contract — the broker computes the fingerprint, so this side need
 not. A pin the contract's document already carries must match it, or
-`pinModels` refuses the contract (#359):
+`pinModels` refuses the contract (#359). A document that refers to
+another package names it by its full nsURI (`https://h/a/y/1.0#//Unit`),
+not relative to its own (`../y/1.0#//Unit`): the broker reads it under
+a URI of its own, and a relative reference then points elsewhere and
+moves `fp1` (#374):
 
 ```ts
 await client.catalog.ensureEntry(contract, undefined, {

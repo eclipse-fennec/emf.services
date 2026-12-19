@@ -14,6 +14,12 @@
 package org.eclipse.fennec.services.examples.payment.internal;
 
 import java.net.URI;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -51,13 +57,18 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.jakartars.runtime.JakartarsServiceRuntime;
+import org.osgi.service.jakartars.runtime.dto.ApplicationDTO;
+import org.osgi.service.jakartars.runtime.dto.ResourceDTO;
+import org.osgi.service.jakartars.runtime.dto.RuntimeDTO;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 /**
- * Publishes the Java Payment implementation into the DDSR broker on
- * activate. Two steps:
+ * Publishes the Java Payment implementation into the DDSR broker. Two
+ * steps:
  * <ol>
  *   <li><b>Ensure catalog entry:</b> builds a Payment ServiceInterface
  *       (operations, parameters) and posts it via {@link BrokerCatalog#addCatalogEntry}.
@@ -68,6 +79,10 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  *       RestFlavor pointing at this bundle's {@code PaymentResource}
  *       and calls {@code DdsrProvider.publish}.</li>
  * </ol>
+ * Both run once the Jakarta REST whiteboard lists the resource, not on
+ * activation: a provider is announced only while it can be called (FR-P3).
+ * Activation and every change of the runtime's {@code service.changecount}
+ * ask again, on a thread of this component.
  *
  * <p>On deactivate the publication is withdrawn.
  */
@@ -88,7 +103,7 @@ public final class PaymentPublisher {
 	private static final Logger LOG = Logger.getLogger(PaymentPublisher.class.getName());
 
 	@ObjectClassDefinition(name = "DDSR Example Payment Publisher",
-			description = "Publishes the Java Payment service into the broker on activation")
+			description = "Publishes the Java Payment service into the broker once its resource is served")
 	public @interface Config {
 
 		@AttributeDefinition(
@@ -144,6 +159,27 @@ public final class PaymentPublisher {
 	@Reference(target = "(emf.name=services)")
 	private ComponentServiceObjects<ResourceSet> rsObjects;
 
+	/**
+	 * The whiteboard that serves {@link PaymentResource}. Announce only once
+	 * it lists the resource (FR-P3): before that, a consumer that finds this
+	 * provider gets 404 (seen in the harness, #381). The runtime says that
+	 * its deployment changed through {@code service.changecount}, which DS
+	 * hands to {@link #runtimeChanged} - for a dynamic reference with
+	 * methods, as in the generic distribution; a static field reference
+	 * never hears the update.
+	 */
+	private final AtomicReference<JakartarsServiceRuntime> runtime = new AtomicReference<>();
+
+	/** The name {@link PaymentResource} is registered under. */
+	private static final String RESOURCE_NAME = "ddsr-example-payment";
+
+	/** Publishing calls the broker; not on the whiteboard's thread. */
+	private final ExecutorService publishing = Executors.newSingleThreadExecutor(
+			r -> new Thread(r, "payment-publisher"));
+
+	private Config config;
+	private boolean closed;
+
 	private Registration registration;
 
 	/**
@@ -157,11 +193,53 @@ public final class PaymentPublisher {
 
 	@Activate
 	void activate(Config config) {
-		if (registration != null) {
-			// Belt-and-suspenders: should never happen with DYNAMIC refs
-			// (no deactivate/activate cycle), but stay safe.
-			return;
+		synchronized (this) {
+			this.config = config;
 		}
+		publishing.execute(this::publishOnceServed);
+	}
+
+	@Reference(policy = ReferencePolicy.DYNAMIC, updated = "runtimeChanged")
+	void bindRuntime(JakartarsServiceRuntime bound) {
+		runtime.set(bound);
+		publishing.execute(this::publishOnceServed);
+	}
+
+	void runtimeChanged(JakartarsServiceRuntime changed) {
+		publishing.execute(this::publishOnceServed);
+	}
+
+	void unbindRuntime(JakartarsServiceRuntime gone) {
+		runtime.compareAndSet(gone, null);
+	}
+
+	private synchronized void publishOnceServed() {
+		try {
+			if (config == null || closed || registration != null || !served()) {
+				return;
+			}
+			publish(config);
+		} catch (RuntimeException failure) {
+			LOG.log(Level.WARNING, "[DDSR-Payment-Java] cannot tell whether the resource is served", failure);
+		}
+	}
+
+	private boolean served() {
+		JakartarsServiceRuntime current = runtime.get();
+		if (current == null) {
+			return false;
+		}
+		RuntimeDTO dto = current.getRuntimeDTO();
+		return Stream.concat(Stream.of(dto.defaultApplication), Arrays.stream(dto.applicationDTOs))
+				.filter(Objects::nonNull)
+				.map((ApplicationDTO application) -> application.resourceDTOs)
+				.filter(Objects::nonNull)
+				.flatMap(Arrays::stream)
+				.map((ResourceDTO resource) -> resource.name)
+				.anyMatch(RESOURCE_NAME::equals);
+	}
+
+	private void publish(Config config) {
 		try {
 			ServiceInterface paymentApi = ensurePaymentCatalogEntry();
 
@@ -195,6 +273,14 @@ public final class PaymentPublisher {
 
 	@Deactivate
 	void deactivate() {
+		publishing.shutdown();
+		synchronized (this) {
+			closed = true;
+			withdraw();
+		}
+	}
+
+	private void withdraw() {
 		if (registration != null) {
 			try {
 				// Deliberately synchronous: deactivation returns only after

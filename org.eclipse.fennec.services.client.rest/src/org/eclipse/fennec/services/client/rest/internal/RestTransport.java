@@ -70,10 +70,10 @@ import jakarta.ws.rs.core.Response;
  * the JAX-RS SPI lookup work inside OSGi.
  *
  * <p>The four shared MBR/MBW providers are registered on the client
- * as plain instances. They reuse the same classes the broker side
- * uses (DS-registered there as Jakartars Whiteboard extensions); the
- * OSGi-side DS bindings of those classes are orthogonal to the
- * instance-level registration we do here.
+ * as plain instances. They are plain classes (#381), so this transport
+ * needs no Jakarta REST whiteboard; a server launch registers the same
+ * classes as whiteboard extensions through
+ * {@code xmi.codec.jakartars.whiteboard}.
  *
  * <p><b>Configured, or not there.</b> Which token supplier this
  * transport binds is the target of a static reference, and a static

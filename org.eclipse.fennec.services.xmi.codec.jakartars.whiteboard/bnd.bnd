@@ -1,0 +1,30 @@
+Bundle-Name: Fennec Services XMI Codec for the Jakarta REST Whiteboard
+Bundle-Description: \
+	Registers the XMI message body providers of xmi.codec.jakartars as \
+	Jakarta REST whiteboard extensions, for resources that the \
+	whiteboard serves directly (the broker's hand-written resources, \
+	generated resources). Apart from the providers so that a node that \
+	only calls needs no whiteboard and no HTTP server (#381); a launch \
+	that serves over Jakarta REST carries this bundle.
+
+-library: enableJakartaREST, enableEMF
+
+-buildpath: \
+	org.osgi.framework;version=latest,\
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.component;version=latest,\
+	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
+	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot
+
+# The whiteboard builds a proxy class for every extension in the class
+# loader of the bundle that registered it, and the proxy names the types
+# of the provider it stands for (the generic parameter, the annotations).
+# Nothing in this bundle's code names them, so bnd would not import them,
+# the proxy would fail to load and the application's reload with it -
+# silently, leaving every request with 500 (#381).
+Import-Package: \
+	org.eclipse.emf.ecore,\
+	org.eclipse.fennec.services.xmi.codec,\
+	jakarta.ws.rs,\
+	jakarta.ws.rs.core,\
+	*

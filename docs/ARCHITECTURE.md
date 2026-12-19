@@ -168,10 +168,16 @@ org.eclipse.fennec.services.xmi.codec.jakartars # the codec as Jakarta REST prov
                                    #   XmiHttpErrors (codec refusal → 400/413)
                                    #   XmiMessageBodyReader/Writer (EObject)
                                    #   XmiBundleMessageBodyReader/Writer
-                                   #   DS components with constructor injection
-                                   #   → broker.rest uses them as whiteboard
-                                   #     extensions, client.rest as manually
-                                   #     registered Jakarta client providers
+                                   #   plain classes, no DS (#381): client.rest
+                                   #     registers them on its Jakarta client,
+                                   #     applications return them from
+                                   #     getSingletons — a calling node needs
+                                   #     no whiteboard and no HTTP server
+org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard
+                                   # the same four as whiteboard extensions
+                                   #   (same names ddsr-xmi-*), for resources the
+                                   #   whiteboard serves directly (broker.rest,
+                                   #   generated resources); server launches only
 
 org.eclipse.fennec.services.client.java         # the transport-agnostic SDK
                                    #   DdsrClient/Provider/Consumer/Registration
@@ -311,9 +317,10 @@ needed for the interfaces) or remotely.
 `xmi.codec` is the only layer that translates XMI ↔ EObject.
 `ComponentServiceObjects<ResourceSet>` from emf.osgi hands out a
 configured prototype RS per call; the helper gives it back on
-`ungetService`. That way the codec works both in DS-managed form (the
-server whiteboard) and as an instance (the client registers it on the
-Jakarta client).
+`ungetService`. That way the same provider classes work as plain instances (the client
+registers them on the Jakarta client, an application returns them from
+`getSingletons`) and, through `xmi.codec.jakartars.whiteboard`, as
+whiteboard extensions (#381).
 
 ### 2.4 The catalog URL as the canonical SI reference
 

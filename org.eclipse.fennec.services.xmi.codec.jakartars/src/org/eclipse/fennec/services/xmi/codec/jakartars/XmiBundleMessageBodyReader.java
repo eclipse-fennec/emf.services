@@ -23,11 +23,6 @@ import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.eclipse.fennec.services.xmi.codec.XmiCodecException;
 import org.osgi.service.component.ComponentServiceObjects;
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtension;
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
 
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
@@ -41,17 +36,13 @@ import jakarta.ws.rs.ext.Provider;
  * client deserialise a response that contains multiple top-level
  * EObjects (envelope + sibling roots) into an {@link XmiBundle}.
  */
-@Component(service = MessageBodyReader.class)
-@JakartarsExtension
-@JakartarsName("ddsr-xmi-bundle-reader")
 @Provider
 @Consumes(MediaType.APPLICATION_XML)
 public class XmiBundleMessageBodyReader implements MessageBodyReader<XmiBundle> {
 
 	private final ComponentServiceObjects<ResourceSet> rsObjects;
 
-	@Activate
-	public XmiBundleMessageBodyReader(@Reference(target = "(emf.name=services)") ComponentServiceObjects<ResourceSet> rsObjects) {
+	public XmiBundleMessageBodyReader(ComponentServiceObjects<ResourceSet> rsObjects) {
 		this.rsObjects = rsObjects;
 	}
 

@@ -1,0 +1,19 @@
+# OSGi Technology REST 1.3.0-SNAPSHOT, kept in this workspace until it is
+# published (#381). 1.3 is the line where the client is a bundle of its
+# own (org.eclipse.osgitech.rest.client: Jersey client only, no
+# whiteboard, no servlet container), so a node that only calls needs no
+# HTTP server. Built from the osgitech branch `client` (Jersey 3.1); the
+# jars are in cnf/osgitech-local in Maven layout, Jersey and everything
+# else still comes from Maven Central.
+#
+# Remove this file, cnf/osgitech-local.mvn and cnf/osgitech-local/ once
+# 1.3 is on Maven Central, and name it in central.mvn instead.
+-plugin.6.OsgitechLocal: \
+	aQute.bnd.repository.maven.provider.MavenBndRepository; \
+		local=${workspace}/cnf/osgitech-local; \
+		releaseUrl=""; \
+		snapshotUrl=""; \
+		index=${workspace}/cnf/osgitech-local.mvn; \
+		readOnly=true; \
+		poll.time=-1; \
+		name="OSGi Technology REST (local)"

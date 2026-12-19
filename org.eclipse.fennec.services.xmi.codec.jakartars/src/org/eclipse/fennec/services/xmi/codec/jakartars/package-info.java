@@ -13,10 +13,13 @@
 
 /**
  * The XMI codec as Jakarta REST providers (#265): the message body
- * readers and writers a JAX-RS whiteboard picks up, or a Jakarta REST
- * client registers, and the mapping of the codec's refusals to HTTP
- * statuses. Apart from the codec so that a node that only speaks over a
- * messaging broker needs no JAX-RS whiteboard.
+ * readers and writers a Jakarta REST client or an application
+ * registers, and the mapping of the codec's refusals to HTTP statuses.
+ * Apart from the codec so that a node that only speaks over a messaging
+ * broker needs no JAX-RS at all. Plain classes, no DS components (#381):
+ * a whiteboard extension would require a whiteboard, so a node that only
+ * calls would pull in an HTTP server. The whiteboard registration lives
+ * in {@code org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard}.
  */
 @Export
 @Version("1.0.0")

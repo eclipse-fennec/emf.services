@@ -23,11 +23,6 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.eclipse.fennec.services.xmi.codec.XmiCodecException;
 import org.osgi.service.component.ComponentServiceObjects;
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtension;
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
 
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.WebApplicationException;
@@ -39,15 +34,13 @@ import jakarta.ws.rs.ext.Provider;
 
 /**
  * Reads XMI request/response bodies into typed {@link EObject}
- * parameters / return values. The DS adapter on this class auto-
- * registers it with the Jakartars Whiteboard on the server side;
- * clients can also instantiate this manually with a CSO and register
- * it on a {@code jakarta.ws.rs.client.Client} via
- * {@code Client.register(...)}.
+ * parameters / return values. A plain provider, so that a node that
+ * only calls needs no Jakarta REST whiteboard (#381): a client
+ * registers an instance on its {@code jakarta.ws.rs.client.Client}, an
+ * application returns one from {@code getSingletons}, and the
+ * whiteboard gets its extension from
+ * {@code xmi.codec.jakartars.whiteboard}.
  */
-@Component(service = MessageBodyReader.class)
-@JakartarsExtension
-@JakartarsName("ddsr-xmi-reader")
 @Provider
 // XML by default and whatever else a deployment registered an encoding
 // for (#100). Widened rather than duplicated per media type: which
@@ -58,8 +51,7 @@ public class XmiMessageBodyReader implements MessageBodyReader<EObject> {
 
 	private final ComponentServiceObjects<ResourceSet> rsObjects;
 
-	@Activate
-	public XmiMessageBodyReader(@Reference(target = "(emf.name=services)") ComponentServiceObjects<ResourceSet> rsObjects) {
+	public XmiMessageBodyReader(ComponentServiceObjects<ResourceSet> rsObjects) {
 		this.rsObjects = rsObjects;
 	}
 

@@ -209,6 +209,12 @@ anything:
 | a lifecycle of your own — publish once your endpoint serves, a version you supersede, your own configuration | the publisher template |
 | to call a contract from Java | the interface template plus `ServiceProxyFactory.newProxy(Contract.class, locator)` — no stub is generated, and none is needed |
 
+A generated resource is served by the Jakarta REST whiteboard itself,
+so it reads and writes model objects through the XMI providers
+registered as whiteboard extensions: its launch carries
+`org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard` (#381).
+Without that bundle the resource answers 415 or 500 for every model body.
+
 ### Who may call a generated resource
 
 The resource template writes each operation's effective requirement —

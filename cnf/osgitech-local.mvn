@@ -1,0 +1,4 @@
+org.eclipse.osgi-technology.rest:org.eclipse.osgitech.rest:1.3.0-SNAPSHOT
+org.eclipse.osgi-technology.rest:org.eclipse.osgitech.rest.servlet.whiteboard:1.3.0-SNAPSHOT
+org.eclipse.osgi-technology.rest:org.eclipse.osgitech.rest.sse:1.3.0-SNAPSHOT
+org.eclipse.osgi-technology.rest:org.eclipse.osgitech.rest.client:1.3.0-SNAPSHOT

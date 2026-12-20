@@ -1288,6 +1288,16 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 	 * @generated
 	 */
 	@Override
+	public EReference getServiceOperation_Properties() {
+		return (EReference)serviceOperationEClass.getEStructuralFeatures().get(7);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getParameter() {
 		return parameterEClass;
 	}
@@ -4593,6 +4603,7 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		createEReference(serviceOperationEClass, SERVICE_OPERATION__PRECONDITIONS);
 		createEReference(serviceOperationEClass, SERVICE_OPERATION__POSTCONDITIONS);
 		createEReference(serviceOperationEClass, SERVICE_OPERATION__SECURITY);
+		createEReference(serviceOperationEClass, SERVICE_OPERATION__PROPERTIES);
 
 		parameterEClass = createEClass(PARAMETER);
 		createEAttribute(parameterEClass, PARAMETER__INDEX);
@@ -5115,6 +5126,7 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		initEReference(getServiceOperation_Preconditions(), this.getInvariant(), null, "preconditions", null, 0, -1, ServiceOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getServiceOperation_Postconditions(), this.getInvariant(), null, "postconditions", null, 0, -1, ServiceOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getServiceOperation_Security(), this.getSecurityRequirement(), null, "security", null, 0, 1, ServiceOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEReference(getServiceOperation_Properties(), this.getProperty(), null, "properties", null, 0, -1, ServiceOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(parameterEClass, Parameter.class, "Parameter", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getParameter_Index(), ecorePackage.getEInt(), "index", null, 1, 1, Parameter.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -6057,6 +6069,12 @@ public class ServicesPackageImpl extends EPackageImpl implements ServicesPackage
 		   source,
 		   new String[] {
 			   "documentation", "What a caller must present before THIS operation runs. Overrides ServiceInterface.security for the one operation; null = the interface-level requirement applies. Read by whoever serves the operation \u2014 the generic REST/MQTT dispatcher takes it from the document, a hand-written resource is expected to honour it \u2014 and by the caller\'s SDK, which knows from it that a credential has to travel."
+		   });
+		addAnnotation
+		  (getServiceOperation_Properties(),
+		   source,
+		   new String[] {
+			   "documentation", "Constant metadata of this operation that Fennec Services does not interpret and never enforces, e.g. matter.privilege=OPERATE for a gateway that derives its permission list from the contract. A Property carries a name AND a value, and sd1 hashes that value \u2014 another value is another contract. Whoever gives a key a meaning (the service itself, a gateway) also enforces it; what a caller must present to Fennec Services is \'security\', not this. Empty = the operation carries no metadata."
 		   });
 		addAnnotation
 		  (parameterEClass,

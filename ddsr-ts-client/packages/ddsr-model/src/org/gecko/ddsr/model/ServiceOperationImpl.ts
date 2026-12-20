@@ -13,6 +13,7 @@ import type { Parameter } from './Parameter.js';
 import type { ServiceException } from './ServiceException.js';
 import type { Invariant } from './Invariant.js';
 import type { SecurityRequirement } from './SecurityRequirement.js';
+import type { Property } from './Property.js';
 import type { ServiceOperation } from './ServiceOperation.js';
 import { DDSRPackage } from './DDSRPackage.js';
 
@@ -29,6 +30,7 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
   static readonly PRECONDITIONS: number = 5;
   static readonly POSTCONDITIONS: number = 6;
   static readonly SECURITY: number = 7;
+  static readonly PROPERTIES: number = 8;
   static readonly NAME: number = 0;
 
   // Private fields
@@ -39,6 +41,7 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
   private _preconditions!: EList<Invariant>;
   private _postconditions!: EList<Invariant>;
   private _security?: SecurityRequirement;
+  private _properties!: EList<Property>;
   private _name: string = "";
 
   /**
@@ -149,6 +152,13 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
     }
   }
 
+  get properties(): EList<Property> {
+    if (!this._properties) {
+      this._properties = createContainmentEList<any>(this, this.eClass().getEStructuralFeature('properties') as EReference);
+    }
+    return this._properties;
+  }
+
   get name(): string {
     return this._name!;
   }
@@ -179,6 +189,8 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
         return this.postconditions;
       case ServiceOperationImpl.SECURITY:
         return this.security;
+      case ServiceOperationImpl.PROPERTIES:
+        return this.properties;
       case ServiceOperationImpl.NAME:
         return this.name;
       default:
@@ -224,6 +236,11 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
         this.security = newValue as SecurityRequirement;
         super.eSet(feature, newValue);
         break;
+      case ServiceOperationImpl.PROPERTIES:
+        this.properties.clear();
+        this.properties.addAll(newValue as any[]);
+        super.eSet(feature, newValue);
+        break;
       case ServiceOperationImpl.NAME:
         this.name = newValue as string;
         super.eSet(feature, newValue);
@@ -253,6 +270,8 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
         return this._postconditions !== undefined && !this._postconditions.isEmpty();
       case ServiceOperationImpl.SECURITY:
         return this._security !== undefined;
+      case ServiceOperationImpl.PROPERTIES:
+        return this._properties !== undefined && !this._properties.isEmpty();
       case ServiceOperationImpl.NAME:
         return this._name !== "";
       default:
@@ -286,6 +305,9 @@ export class ServiceOperationImpl extends BasicEObject implements ServiceOperati
         return;
       case ServiceOperationImpl.SECURITY:
         this._security = undefined;
+        return;
+      case ServiceOperationImpl.PROPERTIES:
+        if (this._properties) this._properties.clear();
         return;
       case ServiceOperationImpl.NAME:
         this._name = "";

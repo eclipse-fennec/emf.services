@@ -92,6 +92,11 @@ export function canonicalForm(serviceInterface: ServiceInterface | undefined): s
     for (const ex of sortByName(toArray<ServiceException>(op.exceptions))) {
       lines.push(`    x|${esc(ex.name)}`);
     }
+    // Metadata nothing enforces (#380), last in the block and only where
+    // there is any - the twin of the Java rendering.
+    for (const property of sortByName(toArray<Property>(op.properties))) {
+      lines.push(`    ${propertyLine(property)}`);
+    }
   }
   return lines.join('\n');
 }

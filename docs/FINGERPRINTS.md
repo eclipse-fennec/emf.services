@@ -58,10 +58,19 @@ I|<name>|version=<version>|status=<literal>
     sec|authenticated=<bool>|scopes=<list>   only where the operation declares one
     p|<name>|type=|index=|optional=|defaultValue=[|eType=][|lower=|upper=][|delivery=STREAM]
     x|<exceptionName>                  op exceptions, sorted by name
+    pr|<tag>|<name>|value=<value>      operation properties, sorted, only where any (#380)
 ```
 
 The bracketed fields are the **extension fields** of issue #41; they are
 appended in that order and only where they apply — see below.
+
+**Operation properties (#380)** are metadata that Fennec Services does
+not interpret and never enforces, e.g. `matter.privilege=OPERATE` for a
+gateway that derives its permission list from the contract. They are
+still contract: a gateway reads them, so another value is another
+contract. They come last in the operation block, so an operation
+without any hashes as before. What a caller must present to Fennec
+Services is `sec`, not a property.
 
 Property tags: `S` string, `i` int, `l` long, `d` double, `f` float,
 `s` short, `b` bool, `SL` string list; an unknown subclass renders `?`

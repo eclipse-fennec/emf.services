@@ -289,3 +289,39 @@ describe('ServiceDescriptionFingerprint (sd1) — typed slots and multiplicity (
     expect(fingerprint(si)).not.toBe(pinned);
   });
 });
+
+// #380: metadata per operation that nothing enforces is still contract -
+// the same text the Java test pins.
+describe('ServiceDescriptionFingerprint (sd1) - operation properties (#380)', () => {
+  it('renders them last in the operation block, sorted, and only where there are any', () => {
+    const factory = DDSRFactory.eINSTANCE;
+    const si = factory.createServiceInterface();
+    si.name = 'Lights';
+    si.version = '1.0.0';
+    const busy = factory.createServiceException();
+    busy.name = 'Busy';
+    busy.type = 'com.example.Busy';
+    si.exceptions.push(busy);
+    const toggle = factory.createServiceOperation();
+    toggle.name = 'toggle';
+    toggle.exceptions.push(busy);
+    si.operations.push(toggle);
+    const without = fingerprint(si);
+    expect(canonicalForm(si)).not.toContain('pr|');
+
+    toggle.properties.push(props.int('matter.timedInvoke', 1));
+    const privilege = props.string('matter.privilege', 'OPERATE');
+    toggle.properties.push(privilege);
+
+    expect(canonicalForm(si)).toBe('I|Lights|version=1.0.0|status=ACTIVE\n'
+      + '  X|Busy|type=com.example.Busy|version=\n'
+      + '  O|toggle|returnType=\n'
+      + '    x|Busy\n'
+      + '    pr|S|matter.privilege|value=OPERATE\n'
+      + '    pr|i|matter.timedInvoke|value=1');
+    const operate = fingerprint(si);
+    expect(operate).not.toBe(without);
+    privilege.value = 'MANAGE';
+    expect(fingerprint(si)).not.toBe(operate);
+  });
+});

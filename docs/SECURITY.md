@@ -74,6 +74,12 @@ Three questions, three places:
 | **how** | `SecurityScheme` — abstract, `kind`, extensible like `ServiceFlavor` | `ServiceFlavor.securitySchemes[*]`, alternatives (OR) | how a principal is proven on this transport |
 | **who** | `Principal` — `subject`, `issuer`, `scopes[*]` | `ServiceRegistration.principal`, `ConsumerSession.principal`, both with a `domain` | the verified identity; written by the broker, never read from a document |
 
+Not security: `ServiceOperation.properties` (#380) can carry metadata
+such as `matter.privilege=OPERATE`, which a service or a gateway may
+read and enforce on its own. Fennec Services never interprets or
+enforces it. What a caller must present is the `SecurityRequirement`,
+and only that is checked by `CallGuard`.
+
 The concrete schemes:
 
 - **`BearerTokenScheme`** — `issuer` (required), `audiences[*]`,

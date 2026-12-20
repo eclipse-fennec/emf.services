@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.util.InternalEList;
 
 import org.eclipse.fennec.services.Invariant;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceOperation;
@@ -42,6 +43,7 @@ import org.eclipse.fennec.services.ServicesPackage;
  *   <li>{@link org.eclipse.fennec.services.impl.ServiceOperationImpl#getPreconditions <em>Preconditions</em>}</li>
  *   <li>{@link org.eclipse.fennec.services.impl.ServiceOperationImpl#getPostconditions <em>Postconditions</em>}</li>
  *   <li>{@link org.eclipse.fennec.services.impl.ServiceOperationImpl#getSecurity <em>Security</em>}</li>
+ *   <li>{@link org.eclipse.fennec.services.impl.ServiceOperationImpl#getProperties <em>Properties</em>}</li>
  * </ul>
  *
  * @generated
@@ -146,6 +148,16 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 	 * @ordered
 	 */
 	protected SecurityRequirement security;
+
+	/**
+	 * The cached value of the '{@link #getProperties() <em>Properties</em>}' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getProperties()
+	 * @generated
+	 * @ordered
+	 */
+	protected EList<Property> properties;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -360,6 +372,19 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 	 * @generated
 	 */
 	@Override
+	public EList<Property> getProperties() {
+		if (properties == null) {
+			properties = new EObjectContainmentEList<Property>(Property.class, this, ServicesPackage.SERVICE_OPERATION__PROPERTIES);
+		}
+		return properties;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ServicesPackage.SERVICE_OPERATION__PARAMETERS:
@@ -372,6 +397,8 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 				return ((InternalEList<?>)getPostconditions()).basicRemove(otherEnd, msgs);
 			case ServicesPackage.SERVICE_OPERATION__SECURITY:
 				return basicSetSecurity(null, msgs);
+			case ServicesPackage.SERVICE_OPERATION__PROPERTIES:
+				return ((InternalEList<?>)getProperties()).basicRemove(otherEnd, msgs);
 		}
 		return super.eInverseRemove(otherEnd, featureID, msgs);
 	}
@@ -400,6 +427,8 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 				return getPostconditions();
 			case ServicesPackage.SERVICE_OPERATION__SECURITY:
 				return getSecurity();
+			case ServicesPackage.SERVICE_OPERATION__PROPERTIES:
+				return getProperties();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -441,6 +470,10 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 			case ServicesPackage.SERVICE_OPERATION__SECURITY:
 				setSecurity((SecurityRequirement)newValue);
 				return;
+			case ServicesPackage.SERVICE_OPERATION__PROPERTIES:
+				getProperties().clear();
+				getProperties().addAll((Collection<? extends Property>)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -477,6 +510,9 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 			case ServicesPackage.SERVICE_OPERATION__SECURITY:
 				setSecurity((SecurityRequirement)null);
 				return;
+			case ServicesPackage.SERVICE_OPERATION__PROPERTIES:
+				getProperties().clear();
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -505,6 +541,8 @@ public class ServiceOperationImpl extends MinimalEObjectImpl.Container implement
 				return postconditions != null && !postconditions.isEmpty();
 			case ServicesPackage.SERVICE_OPERATION__SECURITY:
 				return security != null;
+			case ServicesPackage.SERVICE_OPERATION__PROPERTIES:
+				return properties != null && !properties.isEmpty();
 		}
 		return super.eIsSet(featureID);
 	}

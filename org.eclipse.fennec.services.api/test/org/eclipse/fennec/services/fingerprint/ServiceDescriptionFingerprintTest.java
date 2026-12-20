@@ -28,6 +28,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.services.Delivery;
+import org.eclipse.fennec.services.IntProperty;
 import org.eclipse.fennec.services.OverflowPolicy;
 import org.eclipse.fennec.services.CatalogStatus;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -562,5 +563,47 @@ class ServiceDescriptionFingerprintTest {
 		a.setFingerprint("fp1:bbb");
 		assertThat(ServiceDescriptionFingerprint.fingerprint(readings))
 				.as("another version of a payload model is another contract").isNotEqualTo(pinned);
+	}
+
+	/**
+	 * #380: metadata per operation that nothing enforces is still
+	 * contract — last in the operation block, sorted by name, and only
+	 * where there is any. The TS test pins the same text.
+	 */
+	@Test
+	void operationPropertiesAreContractSortedAndOnlyWhereThereAreAny() {
+		ServiceInterface lights = minimal("Lights");
+		ServiceException busy = exception("Busy");
+		lights.getExceptions().add(busy);
+		ServiceOperation toggle = ServicesFactory.eINSTANCE.createServiceOperation();
+		toggle.setName("toggle");
+		toggle.getExceptions().add(busy);
+		lights.getOperations().add(toggle);
+		String without = ServiceDescriptionFingerprint.fingerprint(lights);
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(lights))
+				.as("an operation without properties renders as before").doesNotContain("pr|");
+
+		IntProperty timed = ServicesFactory.eINSTANCE.createIntProperty();
+		timed.setName("matter.timedInvoke");
+		timed.setValue(1);
+		StringProperty privilege = ServicesFactory.eINSTANCE.createStringProperty();
+		privilege.setName("matter.privilege");
+		privilege.setValue("OPERATE");
+		toggle.getProperties().add(timed);
+		toggle.getProperties().add(privilege);
+
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(lights)).isEqualTo(
+				"I|Lights|version=1.0.0|status=ACTIVE\n"
+						+ "  X|Busy|type=com.example.Busy|version=\n"
+						+ "  O|toggle|returnType=\n"
+						+ "    x|Busy\n"
+						+ "    pr|S|matter.privilege|value=OPERATE\n"
+						+ "    pr|i|matter.timedInvoke|value=1");
+		String operate = ServiceDescriptionFingerprint.fingerprint(lights);
+		assertThat(operate).isNotEqualTo(without);
+
+		privilege.setValue("MANAGE");
+		assertThat(ServiceDescriptionFingerprint.fingerprint(lights))
+				.as("another value is another contract").isNotEqualTo(operate);
 	}
 }

@@ -26,6 +26,7 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.services.ServiceOperation#getPreconditions <em>Preconditions</em>}</li>
  *   <li>{@link org.eclipse.fennec.services.ServiceOperation#getPostconditions <em>Postconditions</em>}</li>
  *   <li>{@link org.eclipse.fennec.services.ServiceOperation#getSecurity <em>Security</em>}</li>
+ *   <li>{@link org.eclipse.fennec.services.ServiceOperation#getProperties <em>Properties</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.services.ServicesPackage#getServiceOperation()
@@ -169,5 +170,20 @@ public interface ServiceOperation extends NamedElement {
 	 * @generated
 	 */
 	void setSecurity(SecurityRequirement value);
+
+	/**
+	 * Returns the value of the '<em><b>Properties</b></em>' containment reference list.
+	 * The list contents are of type {@link org.eclipse.fennec.services.Property}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * Constant metadata of this operation that Fennec Services does not interpret and never enforces, e.g. matter.privilege=OPERATE for a gateway that derives its permission list from the contract. A Property carries a name AND a value, and sd1 hashes that value — another value is another contract. Whoever gives a key a meaning (the service itself, a gateway) also enforces it; what a caller must present to Fennec Services is 'security', not this. Empty = the operation carries no metadata.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Properties</em>' containment reference list.
+	 * @see org.eclipse.fennec.services.ServicesPackage#getServiceOperation_Properties()
+	 * @model containment="true"
+	 * @generated
+	 */
+	EList<Property> getProperties();
 
 } // ServiceOperation

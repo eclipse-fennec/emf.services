@@ -859,7 +859,7 @@ These are not in scope for the Day-1 SDK but the SDK must not lock us out of the
 From `org.eclipse.fennec.services.model.ddsr`:
 
 - `ServiceInterface(name, version, description, operations[], exceptions[], invariants[], status, deprecationReason, replacedBy)`
-- `ServiceOperation(name, description, parameters[], returnValue?, exceptions[], preconditions[], postconditions[])` — `returnValue` is a `Parameter` (unset = void), so type, multiplicity and constraints of the result live in one place
+- `ServiceOperation(name, description, parameters[], returnValue?, exceptions[], preconditions[], postconditions[], security?, properties[])` — `returnValue` is a `Parameter` (unset = void), so type, multiplicity and constraints of the result live in one place; `properties` (#380) is metadata that nothing enforces (e.g. `matter.privilege=OPERATE` for a gateway), part of sd1
 - `Parameter(name, index, type, eType?, lowerBound, upperBound, optional, defaultValue, description, constraints[])` — `eType` names the metamodel type (an `EClass` for EObject values, an Ecore `EDataType` for primitives) and is serialized as a cross-document href, so a reader never has to have the provider's metamodel; `upperBound = -1` makes the slot a finite list. `type` stays the language-neutral name for everything non-EMF; at least one of the two must be set.
 - `ParameterConstraint` abstract; concrete: `RequiredConstraint`, `NumericRangeConstraint(min,max,inclusiveMin,inclusiveMax)`, `StringPatternConstraint(pattern,minLength,maxLength)`, `EnumerationConstraint(allowedValues[])`, `CollectionSizeConstraint(minSize,maxSize)`, `ExpressionConstraint(language, expression, message)`
 - `ServiceException(name, version, type, description, properties[])`

@@ -71,6 +71,7 @@ export class DDSRPackage extends BasicEPackage {
     SERVICE_OPERATION__PRECONDITIONS: null as unknown as EAttribute | EReference,
     SERVICE_OPERATION__POSTCONDITIONS: null as unknown as EAttribute | EReference,
     SERVICE_OPERATION__SECURITY: null as unknown as EAttribute | EReference,
+    SERVICE_OPERATION__PROPERTIES: null as unknown as EAttribute | EReference,
     PARAMETER: null as unknown as EClass,
     PARAMETER__INDEX: null as unknown as EAttribute | EReference,
     PARAMETER__TYPE: null as unknown as EAttribute | EReference,
@@ -691,6 +692,15 @@ export class DDSRPackage extends BasicEPackage {
     serviceOperation_security.setUpperBound(1);
     serviceOperationClass.getEStructuralFeatures().push(serviceOperation_security);
     DDSRPackage.Literals.SERVICE_OPERATION__SECURITY = serviceOperation_security;
+
+    // Create properties feature
+    const serviceOperation_properties = new BasicEReference();
+    serviceOperation_properties.setContainment(true);
+    serviceOperation_properties.setName('properties');
+    serviceOperation_properties.setLowerBound(0);
+    serviceOperation_properties.setUpperBound(-1);
+    serviceOperationClass.getEStructuralFeatures().push(serviceOperation_properties);
+    DDSRPackage.Literals.SERVICE_OPERATION__PROPERTIES = serviceOperation_properties;
 
     // Create Parameter class
     const parameterClass = new BasicEClass();
@@ -3100,6 +3110,7 @@ export class DDSRPackage extends BasicEPackage {
     (DDSRPackage.Literals.SERVICE_OPERATION__PRECONDITIONS as BasicEReference).setEType(DDSRPackage.Literals.INVARIANT);
     (DDSRPackage.Literals.SERVICE_OPERATION__POSTCONDITIONS as BasicEReference).setEType(DDSRPackage.Literals.INVARIANT);
     (DDSRPackage.Literals.SERVICE_OPERATION__SECURITY as BasicEReference).setEType(DDSRPackage.Literals.SECURITY_REQUIREMENT);
+    (DDSRPackage.Literals.SERVICE_OPERATION__PROPERTIES as BasicEReference).setEType(DDSRPackage.Literals.PROPERTY);
     (DDSRPackage.Literals.PARAMETER__INDEX as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
     (DDSRPackage.Literals.PARAMETER__TYPE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (DDSRPackage.Literals.PARAMETER__E_TYPE as BasicEReference).setEType(getEcorePackage().getEClassifier('EClassifier')!);

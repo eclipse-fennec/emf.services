@@ -202,6 +202,7 @@
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference services.ecore#//ServiceOperation/preconditions"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference services.ecore#//ServiceOperation/postconditions"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference services.ecore#//ServiceOperation/security"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference services.ecore#//ServiceOperation/properties"/>
     </genClasses>
     <genClasses ecoreClass="services.ecore#//Parameter">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute services.ecore#//Parameter/index"/>

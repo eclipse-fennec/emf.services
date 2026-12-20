@@ -11,6 +11,7 @@ import type { Parameter } from './Parameter.js';
 import type { ServiceException } from './ServiceException.js';
 import type { Invariant } from './Invariant.js';
 import type { SecurityRequirement } from './SecurityRequirement.js';
+import type { Property } from './Property.js';
 
 /**
  * ServiceOperation
@@ -24,5 +25,6 @@ export interface ServiceOperation extends NamedElement {
   preconditions: EList<Invariant>;
   postconditions: EList<Invariant>;
   security?: SecurityRequirement;
+  properties: EList<Property>;
 
 }

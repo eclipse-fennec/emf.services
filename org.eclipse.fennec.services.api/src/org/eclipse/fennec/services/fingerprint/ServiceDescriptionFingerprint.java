@@ -67,6 +67,7 @@ import org.eclipse.fennec.services.StringProperty;
  *   O|&lt;name&gt;|returnType=&lt;type&gt;[ext]               operations, DECLARED order
  *     p|&lt;name&gt;|type=&lt;type&gt;|index=&lt;index&gt;|optional=&lt;true|false&gt;|defaultValue=&lt;default&gt;[ext]
  *     x|&lt;name&gt;                                       referenced exceptions, sorted by name
+ *     pr|&lt;tag&gt;|&lt;name&gt;|value=&lt;value&gt;                 operation properties, sorted by name (#380)
  * </pre>
  *
  * Rules, all part of the frozen scheme:
@@ -206,6 +207,11 @@ public final class ServiceDescriptionFingerprint {
 					Comparator.nullsFirst(Comparator.naturalOrder())));
 			for (ServiceException ex : raised) {
 				lines.add("    x|" + esc(ex.getName()));
+			}
+			// Metadata nothing enforces (#380), last in the block and only
+			// where there is any, so an operation without it hashes as before.
+			for (Property property : sortedByName(op.getProperties())) {
+				lines.add("    " + propertyLine(property));
 			}
 		}
 		return String.join("\n", lines);

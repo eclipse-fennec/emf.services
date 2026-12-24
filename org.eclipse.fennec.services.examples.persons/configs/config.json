@@ -11,6 +11,13 @@
   },
   "org.eclipse.fennec.services.client.rest.events": {},
   "org.eclipse.fennec.services.client.messaging.invoker": {},
+  "org.eclipse.fennec.conditions.client.condition~payment-there": {
+    "condition.id": "payment-there",
+    "match.all": ["Payment"]
+  },
+  "org.eclipse.fennec.conditions.client.condition~shop": {
+    "condition.id": "shop"
+  },
   "org.eclipse.fennec.services.client": {
     "supported.flavors": "REST",
     "invokers.target": "(fennec.invokers=REST)",

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<services:JavaBinding xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:services="http://eclipse.org/fennec/services/1.0"
+    name="conditions-java"
+    targetPackage="org.eclipse.fennec.conditions.client.api"
+    apiType="PROVIDER">
+  <serviceInterfaces href="../../org.eclipse.fennec.conditions.ddsr/resources/conditions-api.xmi#/1"/>
+  <fileHeader>Copyright (c) 2026 Contributors to the Eclipse Foundation.</fileHeader>
+  <fileHeader/>
+  <fileHeader>This program and the accompanying materials are made</fileHeader>
+  <fileHeader>available under the terms of the Eclipse Public License 2.0</fileHeader>
+  <fileHeader>which is available at https://www.eclipse.org/legal/epl-2.0/</fileHeader>
+  <fileHeader/>
+  <fileHeader>SPDX-License-Identifier: EPL-2.0</fileHeader>
+  <typeMappings neutralType="UnknownConditionException"
+      target="org.eclipse.fennec.conditions.client.api.UnknownConditionException"
+      generated="true"/>
+  <typeMappings neutralType="InvalidConditionException"
+      target="org.eclipse.fennec.conditions.client.api.InvalidConditionException"
+      generated="true"/>
+  <typeMappings neutralType="ConditionStoreException"
+      target="org.eclipse.fennec.conditions.client.api.ConditionStoreException"
+      generated="true"/>
+  <typeMappings neutralType="NoConsumerSessionException"
+      target="org.eclipse.fennec.conditions.client.api.NoConsumerSessionException"
+      generated="true"/>
+  <packageMappings nsURI="http://eclipse.org/fennec/conditions/1.0"
+      target="org.eclipse.fennec.conditions"/>
+</services:JavaBinding>

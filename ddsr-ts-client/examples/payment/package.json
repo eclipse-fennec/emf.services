@@ -20,6 +20,8 @@
     "mqtt": "^5.15.2",
     "@ddsr/telemetry-otel": "workspace:*",
     "@ddsr/tags-model": "workspace:*",
+    "@ddsr/conditions": "workspace:*",
+    "@ddsr/conditions-model": "workspace:*",
     "@ddsr/tags-stubs": "workspace:*",
     "@ddsr/tsm": "workspace:*",
     "@ddsr/telemetry": "workspace:*",

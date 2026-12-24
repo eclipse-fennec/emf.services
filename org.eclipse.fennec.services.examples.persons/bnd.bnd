@@ -10,6 +10,7 @@ Bundle-Description: \
 
 -buildpath: \
 	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.condition;version=latest,\
 	osgi.core;version=latest,\
 	org.eclipse.emf.common;version=latest,\
 	org.eclipse.emf.ecore;version=latest,\

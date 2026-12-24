@@ -1,0 +1,35 @@
+Bundle-Name: Fennec Conditions Client
+Bundle-Description: \
+	Waits for conditions over services (#388): one configuration is one \
+	OSGi Condition, registered while the condition holds at the broker, \
+	so a component waits with a plain reference target. For a program \
+	that learns at runtime what it needs there is RemoteConditions.
+
+src=${^src},src-gen
+
+-library: enableEMF
+
+# The Java interface of the contract, generated from the document the
+# broker serves it from.
+-generate: \
+	"../org.eclipse.fennec.services.model/model/services.ecore,../org.eclipse.fennec.conditions.ddsr/resources/conditions-api.xmi,model/*.xmi,../org.eclipse.fennec.services.m2t/templates/service-interface.mtl,../org.eclipse.fennec.services.m2t/templates/java-types.mtl"; \
+		output   = src-gen/; \
+		generate = fennecM2T; \
+		ecore    = "../org.eclipse.fennec.services.model/model/services.ecore,../org.eclipse.fennec.conditions.model/model/conditions.ecore"; \
+		model    = "model/conditions-java.xmi"; \
+		template = "../org.eclipse.fennec.services.m2t/templates/service-interface.mtl"; \
+		modules  = "../org.eclipse.fennec.services.m2t/templates/java-types.mtl"
+
+-buildpath: \
+	org.osgi.framework;version=latest,\
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.condition;version=latest,\
+	org.osgi.service.metatype.annotations;version=latest,\
+	org.eclipse.fennec.services.model;version=snapshot,\
+	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.conditions.model;version=snapshot
+
+-testpath: \
+	${junit},\
+	junit-platform-launcher;version=latest

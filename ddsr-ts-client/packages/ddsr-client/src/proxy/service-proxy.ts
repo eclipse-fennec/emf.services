@@ -90,6 +90,7 @@ function streamOf(start: () => Promise<unknown>, told: (error: unknown) => unkno
   return {
     [Symbol.asyncIterator]() {
       let values: AsyncIterator<unknown> | undefined;
+      let left = false;
       const open = async (): Promise<AsyncIterator<unknown>> => {
         const answered = await start();
         const iterable = answered as { [Symbol.asyncIterator]?: () => AsyncIterator<unknown> } | null | undefined;
@@ -103,12 +104,18 @@ function streamOf(start: () => Promise<unknown>, told: (error: unknown) => unkno
         async next() {
           try {
             values ??= await open();
+            if (left) {
+              // Left while the call was still being made.
+              await values.return?.();
+              return { done: true, value: undefined };
+            }
             return await values.next();
           } catch (error) {
             throw told(error);
           }
         },
         async return() {
+          left = true;
           await values?.return?.();
           return { done: true, value: undefined };
         },

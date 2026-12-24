@@ -179,7 +179,9 @@ loading old snapshots. (In practice: reference ids are regenerated on
 reindex anyway; persisted leases would point at nothing.)
 
 **A consequent rule for DEPRECATE_AND_DRAIN:** right after a broker
-restart the session map is empty for up to one heartbeat interval.
+restart the session map is empty for up to one heartbeat interval. (Since
+#388 both clients put their session again as soon as their event stream
+comes back; one that follows no events still waits for the interval.)
 Auto-retire may therefore believe "no users any more" only once the
 broker has been running for at least one full interval — otherwise a
 restart drains everything by accident.

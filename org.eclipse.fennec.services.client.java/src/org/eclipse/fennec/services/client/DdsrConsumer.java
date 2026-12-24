@@ -28,6 +28,12 @@ import java.util.Optional;
 public interface DdsrConsumer {
 
 	/**
+	 * How this consumer names itself to the broker: what its session and
+	 * its lookups carry. Configured, or made up for this run.
+	 */
+	String consumerId();
+
+	/**
 	 * Look up all references for {@code interfaceName}, optionally
 	 * narrowed by an LDAP {@code filter} (currently passed through to
 	 * the broker; broker support is no-op as of writing).

@@ -187,9 +187,13 @@ export class DdsrClientImpl implements DdsrClient {
     // The registry needs the consumer's snapshot refresh; resolved via
     // a late-bound indirection because both reference each other.
     let consumerRef: DdsrConsumerImpl | undefined;
+    let afterConnect = (): void => {};
     const listeners = new ServiceListenerRegistry(
       eventSource,
-      () => consumerRef?.refreshFromSnapshot()
+      async () => {
+        await consumerRef?.refreshFromSnapshot();
+        afterConnect();
+      }
     );
     const supportedFlavors = plugins.map(p => p.flavorKind);
     const local = options.local === false ? undefined : options.local ?? new LocalCalls({ tracer: options.tracer });
@@ -208,6 +212,11 @@ export class DdsrClientImpl implements DdsrClient {
       // so the first PUT carries whatever the lookups right after
       // construction found.
       client.sessionTimer = repeat(interval, () => void client.renewSession());
+      // And whenever the event stream comes back: a broker that restarted
+      // has forgotten the session, and the interval is ten minutes.
+      afterConnect = () => {
+        if (client.sessionTimer) void client.renewSession();
+      };
     }
     const heartbeat = options.providerHeartbeatSeconds ?? 30;
     if (heartbeat > 0) {

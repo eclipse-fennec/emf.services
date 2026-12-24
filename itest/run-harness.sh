@@ -86,6 +86,7 @@ wait_for_url() { # url timeout_s
     waited=$((waited + 1))
     if [ "$waited" -ge $((timeout * 2)) ]; then
       echo "TIMEOUT waiting for $url" >&2
+      last_answer "$url"
       return 1
     fi
   done

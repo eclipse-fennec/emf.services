@@ -88,11 +88,14 @@ import jakarta.ws.rs.core.Response;
  */
 @Component(
 		service = RestTransport.class,
-		configurationPid = "org.eclipse.fennec.services.client.rest",
+		configurationPid = RestTransport.PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		immediate = true)
 @Designate(ocd = RestTransport.Config.class)
 public final class RestTransport {
+
+	/** Shared by every part of the REST client, so that each exists once per node (#397). */
+	static final String PID = "org.eclipse.fennec.services.client.rest";
 
 	@ObjectClassDefinition(name = "DDSR REST Client Transport",
 			description = "HTTP target for the BrokerCatalog/Implementations/Lookup REST proxies")

@@ -120,11 +120,11 @@ class ClientWaitsForInvokersTest {
 	@DisplayName("without a configuration there is no client, whatever is installed")
 	void noConfigurationNoClient() throws Exception {
 		invoker("REST");
-
-		await("the invoker is published", () -> publishedFlavors().contains("REST"));
 		settle();
 
 		assertThat(client()).as("the client requires its configuration").isNull();
+		assertThat(context.getServiceReference(ServiceProxyFactory.class))
+				.as("and what belongs to its node comes with it").isNull();
 	}
 
 	@Test
@@ -190,6 +190,10 @@ class ClientWaitsForInvokersTest {
 	@Test
 	@DisplayName("the proxy factory needs the provider, not a particular invoker")
 	void theFactoryDoesNotWait() throws Exception {
+		// The factory is a part of the client's node and takes its
+		// configuration (#397); what it does not take is its wait.
+		configure("REST,MQTT", REST_AND_MQTT);
+
 		await("the proxy factory is there", () -> context.getServiceReference(ServiceProxyFactory.class) != null);
 
 		assertThat(publishedFlavors()).as("no invoker at all, and the factory is still a service").isEmpty();

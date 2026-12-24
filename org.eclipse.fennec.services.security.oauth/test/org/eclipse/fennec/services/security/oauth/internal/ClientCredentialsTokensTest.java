@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.fennec.services.common.RetryLaterException;
@@ -182,7 +183,7 @@ class ClientCredentialsTokensTest {
 	void withoutATokenEndpointThereIsNoSupplier() {
 		List<Object> registered = new ArrayList<>();
 
-		new ClientCredentialsTokens(clock).activate(recording(registered), config("", "", "", ""));
+		new ClientCredentialsTokens(clock).activate(recording(registered), config("", "", "", ""), Map.of());
 
 		assertThat(registered).isEmpty();
 	}
@@ -192,7 +193,7 @@ class ClientCredentialsTokensTest {
 		List<Object> registered = new ArrayList<>();
 
 		assertThatThrownBy(() -> new ClientCredentialsTokens(clock)
-				.activate(recording(registered), config(uri(), "payments-node", "", "")))
+				.activate(recording(registered), config(uri(), "payments-node", "", ""), Map.of()))
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThat(registered).isEmpty();
 	}
@@ -202,7 +203,7 @@ class ClientCredentialsTokensTest {
 		List<Object> registered = new ArrayList<>();
 		ClientCredentialsTokens tokens = new ClientCredentialsTokens(clock);
 
-		tokens.activate(recording(registered), config(uri(), "payments-node", "s3cr3t", ""));
+		tokens.activate(recording(registered), config(uri(), "payments-node", "s3cr3t", ""), Map.of());
 
 		assertThat(registered).containsExactly(TokenSupplier.class);
 	}

@@ -97,7 +97,7 @@ public final class RestEventSource implements EventSource {
 		int reconnect_seconds() default 3;
 	}
 
-	@Reference
+	@Reference(name = "transport")
 	private RestTransport transport;
 
 	// Package-private so a test can stand a source up without a broker,

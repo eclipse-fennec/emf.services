@@ -20,6 +20,8 @@ import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
@@ -40,12 +42,23 @@ import jakarta.ws.rs.core.Response;
  * which the broker resolves to its live catalog entries.
  */
 @Component(
+		configurationPid = RestTransport.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		service = BrokerImplementations.class,
 		property = "ddsr.broker.transport=rest")
 @ServiceDescription("DDSR BrokerImplementations REST proxy")
 public final class ImplementationsHttpProxy implements BrokerImplementations {
 
-	@Reference
+	/**
+	 * This part shares the transport's configuration, which is what makes
+	 * it one per node (#397). The transport takes what changed; there is
+	 * nothing to take here, and without this a new timeout would rebuild it.
+	 */
+	@Modified
+	void modified() {
+	}
+
+	@Reference(name = "transport")
 	private RestTransport tx;
 
 	@Override

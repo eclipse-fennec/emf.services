@@ -27,11 +27,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.client.InvokerProvider;
 import org.eclipse.fennec.services.client.ServiceInvoker;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
@@ -46,7 +49,8 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  * so whoever was let in by the property finds the invoker, and whoever
  * is about to be turned away still has it while DS turns them away.
  */
-@Component(service = {})
+@Component(service = {}, configurationPid = DdsrClientComponent.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class InvokerRegistry implements InvokerProvider {
 
 	/** The invokers this runtime has, by the flavor each speaks. */
@@ -56,6 +60,8 @@ public final class InvokerRegistry implements InvokerProvider {
 	private final Set<FlavorKind> leaving = ConcurrentHashMap.newKeySet();
 
 	private volatile ServiceRegistration<InvokerProvider> registration;
+
+	private volatile String node;
 
 	/**
 	 * Every invoker, as they come and go — dynamic and multiple, bound
@@ -92,11 +98,21 @@ public final class InvokerRegistry implements InvokerProvider {
 	}
 
 	@Activate
-	void activate(BundleContext context) {
+	void activate(BundleContext context, Map<String, Object> configuration) {
+		this.node = FennecNode.of(configuration);
 		this.registration = context.registerService(InvokerProvider.class, this, properties(flavors()));
 		// An invoker bound while the registration was being made saw no
 		// registration to update.
 		publish();
+	}
+
+	/**
+	 * Shares the client's configuration, which is what makes it one per node
+	 * (#397); nothing in it changes what this holds, and being rebuilt would
+	 * take the client along.
+	 */
+	@Modified
+	void modified() {
 	}
 
 	@Deactivate
@@ -150,9 +166,12 @@ public final class InvokerRegistry implements InvokerProvider {
 		} while (!published.equals(flavors()));
 	}
 
-	private static Dictionary<String, Object> properties(Set<FlavorKind> flavors) {
+	private Dictionary<String, Object> properties(Set<FlavorKind> flavors) {
 		Dictionary<String, Object> properties = new Hashtable<>();
 		properties.put(FLAVORS, flavors.stream().map(FlavorKind::getName).toArray(String[]::new));
+		if (node != null) {
+			properties.put(FennecNode.PROPERTY, node);
+		}
 		return properties;
 	}
 

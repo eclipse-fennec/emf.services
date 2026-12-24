@@ -14,10 +14,12 @@
 package org.eclipse.fennec.services.client.messaging.internal;
 
 import java.util.Hashtable;
+import java.util.Map;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.client.EventSource;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.messaging.Channels;
 import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.messaging.LinkSettings.Reconnect;
@@ -153,12 +155,16 @@ public final class MqttEventTransport implements EventSource {
 	static final String CLIENT_ROLE = "ddsr-consumer";
 
 	@Activate
-	void activate(BundleContext context, Config config) {
+	void activate(BundleContext context, Config config, Map<String, Object> configuration) {
+		String node = FennecNode.of(configuration);
+		// Two nodes of one framework are two connections: a broker cuts the
+		// older of two with one client id, and an instance is found by name.
+		String own = node == null ? "" : "." + node;
 		this.qos = config.qos();
 		// The node's certificate on an ssl:// connection: its CN is the
 		// user the MQTT broker's ACL names (SECURITY.md §7d).
-		this.link = MessagingLink.open(context, new LinkSettings(INSTANCE, config.broker_url(),
-				LinkSettings.clientId(context, config.client_id(), CLIENT_ROLE), config.tls_keystore(),
+		this.link = MessagingLink.open(context, new LinkSettings(INSTANCE + own, config.broker_url(),
+				LinkSettings.clientId(context, config.client_id(), CLIENT_ROLE + own), config.tls_keystore(),
 				config._tls_keystore_password(),
 				config.tls_truststore(), config._tls_truststore_password())
 				.as(config.username(), config._password()).speaking(config.mqtt_version())
@@ -167,6 +173,9 @@ public final class MqttEventTransport implements EventSource {
 		this.source = new MqttEventSource(this::subscribe, rsObjects, config.topic_prefix(), channels);
 		Hashtable<String, Object> properties = new Hashtable<>();
 		properties.put(TRANSPORT, channels.protocol());
+		if (node != null) {
+			properties.put(FennecNode.PROPERTY, node);
+		}
 		this.registration = context.registerService(EventSource.class, this, properties);
 		LOG.info("[DDSR-MQTT] client transport connecting to " + config.broker_url()
 				+ " — events over " + channels.protocol());

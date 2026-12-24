@@ -32,6 +32,8 @@ import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
@@ -49,16 +51,27 @@ import jakarta.ws.rs.core.MediaType;
  * the deserialised envelope) — no second HTTP call required.
  */
 @Component(
+		configurationPid = RestTransport.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		service = BrokerLookup.class,
 		property = "ddsr.broker.transport=rest")
 @ServiceDescription("DDSR BrokerLookup REST proxy")
 public final class LookupHttpProxy implements BrokerLookup {
 
-	@Reference
+	/**
+	 * This part shares the transport's configuration, which is what makes
+	 * it one per node (#397). The transport takes what changed; there is
+	 * nothing to take here, and without this a new timeout would rebuild it.
+	 */
+	@Modified
+	void modified() {
+	}
+
+	@Reference(name = "transport")
 	private RestTransport tx;
 
 	/** What the contracts found pin and this framework cannot read, fetched before anyone reads a payload (#354). */
-	@Reference
+	@Reference(name = "payloadModels")
 	private PayloadModelFetch payloadModels;
 
 	@Override

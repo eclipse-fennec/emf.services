@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.rsa.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
 
@@ -109,6 +110,52 @@ class DerivedConfigurationsTest {
 			assertThat(admin.journal).containsExactly("delete third", "delete second~name");
 			assertThat(admin.contents()).containsOnlyKeys("first");
 		}
+	}
+
+	@Test
+	@DisplayName("#391: an empty configuration is written too, once, because its component requires one")
+	void emptyIsWritten() throws IOException {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		List<DerivedConfiguration> plan = List.of(DerivedConfiguration.unlessPresent("connection", Map.of()));
+
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		derived.apply(plan);
+		derived.apply(plan);
+		assertThat(admin.journal).containsExactly("write connection");
+
+		derived.close();
+		assertThat(admin.contents()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("#391: what the setup states itself is neither overwritten nor taken back")
+	void theSetupsOwnStays() throws IOException {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		admin.getConfiguration("connection", "?").update(new Hashtable<>(Map.of("tls.keystore", "/node.p12")));
+
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		derived.apply(List.of(DerivedConfiguration.unlessPresent("connection", Map.of())));
+		derived.close();
+
+		assertThat(admin.contents()).containsOnlyKeys("connection");
+		assertThat(admin.getConfiguration("connection", "?").getProperties().get("tls.keystore"))
+				.isEqualTo("/node.p12");
+	}
+
+	@Test
+	@DisplayName("#391: so it is when the setup states it after the role did")
+	void theSetupsLaterOneStays() throws IOException {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		List<DerivedConfiguration> plan = List.of(DerivedConfiguration.unlessPresent("connection", Map.of()));
+
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		derived.apply(plan);
+		admin.getConfiguration("connection", "?").update(new Hashtable<>(Map.of("tls.keystore", "/node.p12")));
+		derived.apply(plan);
+		derived.close();
+
+		assertThat(admin.getConfiguration("connection", "?").getProperties().get("tls.keystore"))
+				.isEqualTo("/node.p12");
 	}
 
 	@Test

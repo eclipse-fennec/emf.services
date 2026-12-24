@@ -66,6 +66,9 @@ public final class Derivation {
 	/** Where a node that serves over AMQP listens (#138). */
 	static final String DISTRIBUTION_AMQP_PID = "org.eclipse.fennec.services.rsa.distribution.amqp";
 
+	/** What a node that hears over REST hears. */
+	static final String CLIENT_REST_EVENTS_PID = "org.eclipse.fennec.services.client.rest.events";
+
 	/** How this node calls services announced over a messaging broker — MQTT or AMQP. */
 	static final String INVOKER_MESSAGING_PID = "org.eclipse.fennec.services.client.messaging.invoker";
 
@@ -323,6 +326,11 @@ public final class Derivation {
 	 */
 	private static void discovery(List<DerivedConfiguration> plan, RsaSettings settings) {
 		if (!settings.hearsOverMessaging()) {
+			// What is heard is what can be called: a node that hears over
+			// REST and calls over MQTT would otherwise pass over every
+			// service that is reachable only that way (#391).
+			plan.add(DerivedConfiguration.unlessPresent(CLIENT_REST_EVENTS_PID, Map.of(
+					"flavors", settings.supportedFlavors())));
 			plan.add(DerivedConfiguration.of(DISCOVERY_PID, Map.of(
 					"broker.url", settings.brokerUrl())));
 			return;
@@ -348,9 +356,9 @@ public final class Derivation {
 	 * §7d): the calls it makes over an announced MQTT or AMQP flavor,
 	 * and — where it serves over one of them — the distribution's
 	 * connection. One invoker and one distribution serve both protocols,
-	 * so there is one configuration of each. Only where messaging is in
-	 * play at all and the node has a certificate; over MQTT its CN is
-	 * then its name on the reply topics, the user a broker's ACL names.
+	 * so there is one configuration of each, wherever messaging is in play
+	 * at all. With a certificate its CN is, over MQTT, the node's name on
+	 * the reply topics, the user a broker's ACL names.
 	 */
 	private static void messagingConnections(List<DerivedConfiguration> plan, RsaSettings settings,
 			boolean serves) {
@@ -358,8 +366,9 @@ public final class Derivation {
 		boolean servesOverMessaging = serves && settings.exportsOverMessaging();
 		boolean messaging = settings.importsOverMessaging() || settings.hearsOverMessaging() || servesOverMessaging;
 		// What the connections are told beside the certificate: how large
-		// a document they carry (#219). Either is a reason to configure
-		// them; a node with neither leaves both at their defaults.
+		// a document they carry (#219). A node with neither says nothing,
+		// in a configuration that is there all the same: both require one
+		// (#391).
 		Map<String, Object> connection = new LinkedHashMap<>(mqttTls(identity));
 		if (settings.maxBodyBytes() > 0) {
 			connection.put(MAX_BODY_BYTES, String.valueOf(settings.maxBodyBytes()));
@@ -385,12 +394,16 @@ public final class Derivation {
 		if (identity.callsWithToken()) {
 			invoker.put("provider.tokens.target", tokens(true));
 		}
-		if (!invoker.isEmpty()) {
-			plan.add(DerivedConfiguration.of(INVOKER_MESSAGING_PID, Map.copyOf(invoker)));
+		plan.add(connection(INVOKER_MESSAGING_PID, invoker));
+		if (servesOverMessaging) {
+			plan.add(connection(CONNECTION_MESSAGING_PID, connection));
 		}
-		if (servesOverMessaging && !connection.isEmpty()) {
-			plan.add(DerivedConfiguration.of(CONNECTION_MESSAGING_PID, Map.copyOf(connection)));
-		}
+	}
+
+	/** With nothing to say about a connection the role only sees to it that there is a configuration. */
+	private static DerivedConfiguration connection(String pid, Map<String, Object> properties) {
+		return properties.isEmpty() ? DerivedConfiguration.unlessPresent(pid, Map.of())
+				: DerivedConfiguration.of(pid, Map.copyOf(properties));
 	}
 
 	private static void reconnect(Map<String, Object> connection, RsaSettings settings) {

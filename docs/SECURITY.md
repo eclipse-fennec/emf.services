@@ -681,6 +681,11 @@ A certificate belongs to the connection, so there is no optional
 variant of the mode: on a listener that demands one nobody comes in
 without it.
 
+The filter requires its configuration
+(`org.eclipse.fennec.services.security.mtls`; the broker brings one).
+Without one an application in `mtls` mode is not served, rather than
+served for every issuer until the narrower list arrives (#391).
+
 **The broker** in mode `mtls` announces a `MutualTlsScheme` naming its
 trusted issuers on its own flavors; the generic REST distribution serves
 a flavor with such a scheme in mode `mtls`, and fails closed like in

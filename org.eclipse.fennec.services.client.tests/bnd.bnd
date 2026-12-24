@@ -17,7 +17,8 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 	org.osgi.service.component;version=latest,\
 	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.api;version=snapshot,\
-	org.eclipse.fennec.services.client.java;version=snapshot
+	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.services.client.messaging;version=snapshot
 
 Private-Package: org.eclipse.fennec.services.client.tests
 

@@ -44,6 +44,7 @@ import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
@@ -71,7 +72,7 @@ import jakarta.ws.rs.core.Response.Status.Family;
 // configuration. Without a target the client binds whatever is there,
 // and SSE is what is there in every launch that has a client at all.
 @Component(service = EventSource.class, configurationPid = "org.eclipse.fennec.services.client.rest.events",
-		property = "ddsr.event.transport=rest", immediate = true)
+		configurationPolicy = ConfigurationPolicy.REQUIRE, property = "ddsr.event.transport=rest")
 @Designate(ocd = RestEventSource.Config.class)
 public final class RestEventSource implements EventSource {
 

@@ -41,6 +41,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -68,13 +69,14 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  * a flavor must not say: it is announced to everyone.
  */
 @Designate(ocd = MessagingDistributionComponent.Config.class)
-@Component(service = MessagingDistribution.class, configurationPid = MessagingDistributionComponent.PID)
+@Component(service = MessagingDistribution.class, configurationPid = MessagingDistributionComponent.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @RequireMessaging
 public class MessagingDistributionComponent implements MessagingDistribution {
 
 	private static final Logger LOG = Logger.getLogger(MessagingDistributionComponent.class.getName());
 
-	/** Optional: only a node that shows a broker who it is needs it. */
+	/** Required, and empty for a node that shows no broker who it is (#391). */
 	public static final String PID = "org.eclipse.fennec.services.provider.messaging.connection";
 
 	@ObjectClassDefinition(name = "Fennec Services Messaging Distribution Connection",

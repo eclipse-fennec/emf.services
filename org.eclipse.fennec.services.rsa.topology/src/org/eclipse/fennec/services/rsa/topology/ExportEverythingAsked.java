@@ -84,7 +84,7 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  */
 @Designate(ocd = TopologyPolicy.class)
 @Component(immediate = true, configurationPid = TopologyPolicy.PID,
-		configurationPolicy = ConfigurationPolicy.OPTIONAL)
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, Collection<ExportRegistration>> {
 
 	private static final Logger LOG = Logger.getLogger(ExportEverythingAsked.class.getName());

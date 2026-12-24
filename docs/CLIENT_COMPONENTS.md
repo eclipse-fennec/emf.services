@@ -72,13 +72,45 @@ That comes down to four habits:
 | --- | --- | --- | --- |
 | `RestTransport` | `client.rest` | `…client.rest`, **required** | `TokenSupplier` twice: `broker.tokens.target`, `provider.tokens.target` |
 | broker proxies (`BrokerCatalog`, `BrokerImplementations`, `BrokerLookup`, `BrokerSessions`) | `client.rest` | — | `RestTransport` |
-| `RestEventSource` / `MqttEventTransport` | `client.rest` / `client.messaging` | `…client.rest.events` / `…client.mqtt` (required) | `RestTransport` / its messaging link |
+| `RestEventSource` / `MqttEventTransport` | `client.rest` / `client.messaging` | `…client.rest.events` / `…client.mqtt`, both **required** | `RestTransport` / its messaging link |
 | `RestServiceInvoker` | `client.rest` | — | `RestTransport` |
-| `MessagingServiceInvoker` | `client.messaging` | `…client.messaging.invoker` | — |
+| `MessagingServiceInvoker` | `client.messaging` | `…client.messaging.invoker`, **required** | `TokenSupplier`: `provider.tokens.target` |
 | `InvokerRegistry` (`InvokerProvider`) | `client.java` | — | nothing; collects every `ServiceInvoker` |
 | `DdsrClient` | `client.java` | `…client`, **required** | the four broker proxies, an `EventSource` (`eventSource.target`), the `InvokerProvider` (`invokers.target`) |
 | `ServiceProxyFactory` | `client.java` | — | the `InvokerProvider` |
 | `ContractAnnouncement` | `client.java` | `…client.announcement`, **required**, derived | a `ServedContract` (`served.target`), `DdsrClient`, `BrokerCatalog` |
+
+**Required means: an empty configuration is enough, none is not.** A
+component that came up on its defaults and was given its configuration
+a moment later would be torn down and built again, and everything bound
+to it with it. So the setup says what it wants once, even where that is
+nothing (#391). The RSA role derives all of these; a launch without it
+states them:
+
+```json
+"org.eclipse.fennec.services.client.rest.events": {},
+"org.eclipse.fennec.services.client.messaging.invoker": {}
+```
+
+A client that stays unsatisfied on its `EventSource`, or on `invokers`
+although the messaging bundle is installed, is usually missing one of
+these two.
+
+## A new configuration while the node runs
+
+The messaging invoker takes a new configuration without going away, a
+renewed client certificate for instance. It stays registered, and so
+does the client. The next call opens a connection with the new settings.
+Calls and streams under way end on the connection they began on, which
+is closed after the last of them; a stream that never ends therefore
+keeps the old connection until its reader leaves it. Updating the
+configuration is what counts, even when the path of the key store stays
+the same. A key store that cannot be read is logged as SEVERE, and the
+configuration before it stays in use.
+
+The serving side (`…provider.messaging.connection`) is built anew
+instead: what it serves is withdrawn and announced again. The REST
+transport is too, and the client with it.
 
 ## Why the client waits for invokers
 

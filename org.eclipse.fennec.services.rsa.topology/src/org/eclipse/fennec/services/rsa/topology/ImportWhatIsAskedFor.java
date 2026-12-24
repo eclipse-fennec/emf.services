@@ -65,7 +65,7 @@ import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
  * listener's filter also names {@code ddsr.contract}.
  */
 @Component(service = ListenerHook.class, immediate = true, configurationPid = TopologyPolicy.PID,
-		configurationPolicy = ConfigurationPolicy.OPTIONAL)
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class ImportWhatIsAskedFor implements ListenerHook {
 
 	private static final Logger LOG = Logger.getLogger(ImportWhatIsAskedFor.class.getName());

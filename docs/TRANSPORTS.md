@@ -122,6 +122,9 @@ real target would be taken down and rebuilt, with everything above it.
 | `flavors` | `REST` — what this consumer hears: events about services it can call (the broadcast is the same for everyone, #252) |
 | `reconnect.seconds` | `3` |
 
+It is required as well where a client hears over REST, and may be empty
+(#391).
+
 It needs a `jakarta.ws.rs.client.ClientBuilder` service in the
 framework and a `ResourceSet` with `emf.name=services`.
 
@@ -271,7 +274,9 @@ broker a flavor announces is where it dials, and the scheme of that URL
 says which protocol — and is configured with how long to wait and who
 the node is to a broker:
 
-`org.eclipse.fennec.services.client.messaging.invoker`
+`org.eclipse.fennec.services.client.messaging.invoker` (required, may be
+empty; a new one is taken while calls are under way, see
+[Client components](CLIENT_COMPONENTS.md))
 
 | Property | Default |
 | --- | --- |
@@ -348,7 +353,8 @@ Connections are pooled per broker URL (and exchange), opened with the
 first export and closed with the last. Who the node is to a broker is
 the connection's to say:
 
-`org.eclipse.fennec.services.provider.messaging.connection`
+`org.eclipse.fennec.services.provider.messaging.connection` (required, may
+be empty)
 
 | Property | Default |
 | --- | --- |

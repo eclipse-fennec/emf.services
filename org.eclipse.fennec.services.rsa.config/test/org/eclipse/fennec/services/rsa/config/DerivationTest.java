@@ -250,9 +250,9 @@ class DerivationTest {
 		assertThat(byLabel(three, Derivation.CLIENT_MQTT_PID).properties())
 				.as("3.1.1 is what a connection speaks unless told otherwise, so nothing is said")
 				.doesNotContainKey("mqtt.version");
-		assertThat(three).extracting(DerivedConfiguration::label)
-				.as("and a node with nothing to tell its connections writes no configuration for them")
-				.doesNotContain(Derivation.INVOKER_MESSAGING_PID, Derivation.CONNECTION_MESSAGING_PID);
+		assertThat(byLabel(three, Derivation.INVOKER_MESSAGING_PID).properties())
+				.as("#391: the invoker requires a configuration, so there is one with nothing in it").isEmpty();
+		assertThat(byLabel(three, Derivation.CONNECTION_MESSAGING_PID).properties()).isEmpty();
 		assertThat(speaksMqtt.withMqttVersion(4).mqttVersion()).as("anything else is 3").isEqualTo(3);
 	}
 
@@ -322,6 +322,9 @@ class DerivationTest {
 				.as("#349: hearing the broker over REST is not calling over it")
 				.containsEntry("supported.flavors", "AMQP")
 				.containsEntry("eventSource.target", "(ddsr.event.transport=rest)");
+		assertThat(byLabel(plan, Derivation.CLIENT_REST_EVENTS_PID).properties())
+				.as("#391: what is heard is what can be called, or the events about AMQP services are passed over")
+				.containsEntry("flavors", "AMQP");
 		assertThat(plan).extracting(DerivedConfiguration::label)
 				.doesNotContain(Derivation.CLIENT_MQTT_PID, Derivation.DISCOVERY_AMQP_PID);
 	}
@@ -339,9 +342,8 @@ class DerivationTest {
 				.as("over a messaging broker the connection reads the call").containsEntry("max.body.bytes", "8000000");
 		assertThat(byLabel(overMqtt, Derivation.INVOKER_MESSAGING_PID).properties())
 				.as("and the invoker the answer").containsEntry("max.body.bytes", "8000000");
-		assertThat(Derivation.forProvider(mqttProvider())).extracting(DerivedConfiguration::label)
-				.as("a node with neither a certificate nor a limit leaves its connections unconfigured")
-				.doesNotContain(Derivation.CONNECTION_MESSAGING_PID, Derivation.INVOKER_MESSAGING_PID);
+		assertThat(byLabel(Derivation.forProvider(mqttProvider()), Derivation.INVOKER_MESSAGING_PID).properties())
+				.as("nobody named a limit").doesNotContainKey("max.body.bytes");
 		assertThat(Derivation.forProvider(provider().withMaxBodyBytes(8_000_000)))
 				.extracting(DerivedConfiguration::label)
 				.as("a node that only speaks REST has no messaging connection to tell")

@@ -88,8 +88,11 @@ final class DerivedConfigurations implements AutoCloseable {
 	 * rather than leaving them behind.
 	 */
 	void apply(List<DerivedConfiguration> plan) throws IOException {
+		List<DerivedConfiguration> ours = new ArrayList<>();
 		for (DerivedConfiguration entry : plan) {
-			write(entry);
+			if (write(entry)) {
+				ours.add(entry);
+			}
 		}
 		List<DerivedConfiguration> dropped = written.stream()
 				.filter(earlier -> plan.stream().noneMatch(kept -> kept.label().equals(earlier.label())))
@@ -98,7 +101,7 @@ final class DerivedConfigurations implements AutoCloseable {
 			remove(dropped.get(i));
 		}
 		written.clear();
-		written.addAll(plan);
+		written.addAll(ours);
 	}
 
 	/**
@@ -118,17 +121,29 @@ final class DerivedConfigurations implements AutoCloseable {
 		return true;
 	}
 
-	private void write(DerivedConfiguration entry) throws IOException {
+	/** @return whether the configuration is ours, and so ours to take back */
+	private boolean write(DerivedConfiguration entry) throws IOException {
 		Configuration configuration = entry.isFactory()
 				? admin.getFactoryConfiguration(entry.pid(), entry.name(), ANY_LOCATION)
 				: admin.getConfiguration(entry.pid(), ANY_LOCATION);
 		Map<String, Object> current = asMap(configuration.getProperties());
-		if (same(current, entry.properties())) {
+		if (entry.yields() && configuration.getProperties() != null && !isOurs(entry.label(), current)) {
+			LOG.info("[DDSR] " + owner + " leaves " + entry.label() + " to the setup, which states it itself");
+			return false;
+		}
+		if (configuration.getProperties() != null && same(current, entry.properties())) {
 			LOG.fine(() -> "[DDSR] " + owner + " leaves " + entry.label() + " as it is");
-			return;
+			return true;
 		}
 		configuration.update(asDictionary(entry.properties()));
 		LOG.info("[DDSR] " + owner + " configured " + entry.label());
+		return true;
+	}
+
+	/** Whether what is there now is what we wrote there, and nobody wrote after us. */
+	private boolean isOurs(String label, Map<String, Object> current) {
+		return written.stream()
+				.anyMatch(earlier -> earlier.label().equals(label) && same(current, earlier.properties()));
 	}
 
 	private void remove(DerivedConfiguration entry) {
@@ -136,6 +151,10 @@ final class DerivedConfigurations implements AutoCloseable {
 			Configuration configuration = entry.isFactory()
 					? admin.getFactoryConfiguration(entry.pid(), entry.name(), ANY_LOCATION)
 					: admin.getConfiguration(entry.pid(), ANY_LOCATION);
+			if (entry.yields() && !same(asMap(configuration.getProperties()), entry.properties())) {
+				LOG.info("[DDSR] " + owner + " leaves " + entry.label() + ", which the setup has stated since");
+				return;
+			}
 			configuration.delete();
 			LOG.info("[DDSR] " + owner + " withdrew " + entry.label());
 		} catch (IOException | IllegalStateException failure) {

@@ -1,0 +1,435 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+package org.eclipse.fennec.conditions.service.core;
+
+import java.io.IOException;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.eclipse.emf.common.util.Diagnostic;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.Diagnostician;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionExpression;
+import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.ExpressionState;
+import org.eclipse.fennec.conditions.MatchState;
+import org.eclipse.fennec.conditions.ServiceMatch;
+import org.eclipse.fennec.conditions.service.ConditionService;
+import org.eclipse.fennec.conditions.service.ConditionStore;
+import org.eclipse.fennec.conditions.service.ConditionStoreException;
+import org.eclipse.fennec.conditions.service.Expressions;
+import org.eclipse.fennec.conditions.service.InvalidConditionException;
+import org.eclipse.fennec.conditions.service.ServiceSource;
+import org.eclipse.fennec.conditions.service.ServiceSource.Offer;
+import org.eclipse.fennec.conditions.service.UnknownConditionException;
+import org.osgi.framework.Filter;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.InvalidSyntaxException;
+
+/**
+ * The condition service over a store, a source of services and an
+ * expression engine.
+ *
+ * <p>One lock guards every condition. A change of the services only asks
+ * the worker for an evaluation, and any number of changes before it runs
+ * share that one evaluation. Listeners are told on the worker as well,
+ * queued under the lock, so they hear states in the order they came about
+ * and may take their time without holding anybody up but each other.
+ *
+ * <p>The worker must have exactly one thread. It is the caller's to stop,
+ * after {@link #close()}.
+ */
+public final class ConditionServiceImpl implements ConditionService, AutoCloseable {
+
+	private static final Logger LOG = Logger.getLogger(ConditionServiceImpl.class.getName());
+
+	/** How long to wait after an evaluation that failed as a whole. */
+	private static final long RETRY_SECONDS = 1;
+
+	private final ConditionStore store;
+	private final ServiceSource source;
+	private final Expressions expressions;
+	private final ScheduledExecutorService worker;
+	private final Clock clock;
+	private final LongSupplier nanos;
+
+	private final Object lock = new Object();
+	/** Replaced, never changed, so a change that is not kept leaves it as it was. */
+	private Map<String, Tracked> conditions = new LinkedHashMap<>();
+	private long revision;
+	private boolean closed;
+
+	private final AtomicBoolean asked = new AtomicBoolean();
+	private final List<Consumer<ConditionState>> listeners = new CopyOnWriteArrayList<>();
+	private final AutoCloseable watching;
+
+	/**
+	 * @param nanos measures hold times: a time source that never jumps, as
+	 *            a wall clock does on a device that sets it after starting
+	 */
+	public ConditionServiceImpl(ConditionStore store, ServiceSource source, Expressions expressions,
+			ScheduledExecutorService worker, Clock clock, LongSupplier nanos) {
+		this.store = store;
+		this.source = source;
+		this.expressions = expressions;
+		this.worker = worker;
+		this.clock = clock;
+		this.nanos = nanos;
+		try {
+			for (ConditionDefinition definition : store.load()) {
+				conditions.put(definition.getId(), new Tracked(definition, now()));
+			}
+		} catch (IOException failure) {
+			throw new ConditionStoreException("the conditions could not be read: " + failure.getMessage(), failure);
+		}
+		// Listening first, so nothing that changes meanwhile is missed.
+		this.watching = source.onChange(this::servicesChanged);
+		evaluateAll();
+	}
+
+	@Override
+	public ConditionState register(ConditionDefinition definition) {
+		if (definition == null) {
+			throw new InvalidConditionException("there is no condition in the request");
+		}
+		ConditionDefinition copy = EcoreUtil.copy(definition);
+		check(copy);
+		synchronized (lock) {
+			Tracked before = conditions.get(copy.getId());
+			if (before != null && EcoreUtil.equals(before.definition, copy)) {
+				return before.state();
+			}
+			Tracked tracked = new Tracked(copy, now());
+			if (before != null) {
+				tracked.satisfied = before.satisfied;
+				tracked.since = before.since;
+			}
+			tracked.look(new Services());
+			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
+			next.put(copy.getId(), tracked);
+			keep(next);
+			if (tracked.satisfied != tracked.fulfilled()) {
+				// Another definition, not an interruption: nothing is held.
+				tracked.turn();
+			}
+			tell(tracked);
+			return tracked.state();
+		}
+	}
+
+	@Override
+	public void unregister(String id) {
+		synchronized (lock) {
+			Tracked tracked = tracked(id);
+			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
+			next.remove(id);
+			keep(next);
+			tracked.satisfied = false;
+			tracked.since = now();
+			tracked.removed = true;
+			tell(tracked);
+		}
+	}
+
+	@Override
+	public ConditionState getState(String id) {
+		synchronized (lock) {
+			return tracked(id).state();
+		}
+	}
+
+	@Override
+	public List<ConditionState> getStates() {
+		synchronized (lock) {
+			return conditions.values().stream().map(Tracked::state).toList();
+		}
+	}
+
+	@Override
+	public AutoCloseable onChange(Consumer<ConditionState> listener) {
+		listeners.add(listener);
+		return () -> listeners.remove(listener);
+	}
+
+	/** Nothing is evaluated or told after this. */
+	@Override
+	public void close() {
+		try {
+			watching.close();
+		} catch (Exception failure) {
+			LOG.log(Level.FINE, "[Conditions] the source did not let go", failure);
+		}
+		synchronized (lock) {
+			closed = true;
+		}
+	}
+
+	// ---- evaluation ---------------------------------------------------
+
+	private void servicesChanged() {
+		if (asked.compareAndSet(false, true)) {
+			later(0);
+		}
+	}
+
+	private void later(long delayNanos) {
+		synchronized (lock) {
+			if (!closed) {
+				worker.schedule(this::evaluateAll, delayNanos, TimeUnit.NANOSECONDS);
+			}
+		}
+	}
+
+	private void evaluateAll() {
+		// Before reading: what changes from here on asks again.
+		asked.set(false);
+		try {
+			synchronized (lock) {
+				if (closed || conditions.isEmpty()) {
+					return;
+				}
+				Services services = new Services();
+				for (Tracked tracked : conditions.values()) {
+					tracked.look(services);
+					settle(tracked);
+				}
+			}
+		} catch (RuntimeException failure) {
+			LOG.log(Level.WARNING, "[Conditions] the services could not be read, trying again", failure);
+			later(TimeUnit.SECONDS.toNanos(RETRY_SECONDS));
+		}
+	}
+
+	/** Turns the condition if its entries say so and its hold time is over. */
+	private void settle(Tracked tracked) {
+		if (tracked.fulfilled() == tracked.satisfied) {
+			tracked.fallingSince = null;
+			return;
+		}
+		if (tracked.satisfied) {
+			long now = nanos.getAsLong();
+			if (tracked.fallingSince == null) {
+				tracked.fallingSince = now;
+			}
+			long left = TimeUnit.SECONDS.toNanos(tracked.definition.getHoldSeconds()) - (now - tracked.fallingSince);
+			if (left > 0) {
+				later(left);
+				return;
+			}
+		}
+		tracked.turn();
+		tell(tracked);
+	}
+
+	/** What there is, read once per evaluation; the model only if an expression needs it. */
+	private final class Services {
+
+		private Collection<Offer> offers;
+		private EObject model;
+
+		Collection<Offer> offers() {
+			if (offers == null) {
+				offers = source.offers();
+			}
+			return offers;
+		}
+
+		EObject model() {
+			if (model == null) {
+				model = source.model();
+			}
+			return model;
+		}
+	}
+
+	private record Entry(ServiceMatch match, Filter filter) {
+
+		int found(Services services) {
+			int found = 0;
+			for (Offer offer : services.offers()) {
+				if (match.getContract().equals(offer.contract())
+						&& (filter == null || filter.matches(offer.properties()))) {
+					found++;
+				}
+			}
+			return found;
+		}
+
+		MatchState look(Services services, boolean wanted) {
+			MatchState state = ConditionsFactory.eINSTANCE.createMatchState();
+			state.setContract(match.getContract());
+			state.setFilter(match.getFilter());
+			state.setMinimum(match.getMinimum());
+			state.setFound(found(services));
+			state.setFulfilled(state.getFound() >= match.getMinimum() == wanted);
+			return state;
+		}
+	}
+
+	/** One condition and what is known about it. Guarded by the lock. */
+	private final class Tracked {
+
+		final ConditionDefinition definition;
+		private final List<Entry> all;
+		private final List<Entry> none;
+
+		boolean satisfied;
+		boolean removed;
+		Date since;
+		Long fallingSince;
+		private long changedAt;
+
+		private List<MatchState> allFound = List.of();
+		private List<MatchState> noneFound = List.of();
+		private List<ExpressionState> evaluated = List.of();
+
+		Tracked(ConditionDefinition definition, Date since) {
+			this.definition = definition;
+			this.since = since;
+			this.all = entries(definition.getMatchAll());
+			this.none = entries(definition.getMatchNone());
+		}
+
+		void look(Services services) {
+			allFound = all.stream().map(entry -> entry.look(services, true)).toList();
+			noneFound = none.stream().map(entry -> entry.look(services, false)).toList();
+			evaluated = definition.getExpressions().stream().map(entry -> evaluate(entry, services)).toList();
+		}
+
+		boolean fulfilled() {
+			return allFound.stream().allMatch(MatchState::isFulfilled)
+					&& noneFound.stream().allMatch(MatchState::isFulfilled)
+					&& evaluated.stream().allMatch(ExpressionState::isFulfilled);
+		}
+
+		void turn() {
+			satisfied = !satisfied;
+			since = now();
+			fallingSince = null;
+		}
+
+		ConditionState state() {
+			ConditionState state = ConditionsFactory.eINSTANCE.createConditionState();
+			state.setConditionId(definition.getId());
+			state.setSatisfied(satisfied);
+			state.setSince(since);
+			state.setRevision(changedAt);
+			state.setRemoved(removed);
+			state.getMatchAll().addAll(EcoreUtil.copyAll(allFound));
+			state.getMatchNone().addAll(EcoreUtil.copyAll(noneFound));
+			state.getExpressions().addAll(EcoreUtil.copyAll(evaluated));
+			return state;
+		}
+	}
+
+	private ExpressionState evaluate(ConditionExpression entry, Services services) {
+		Expressions.Outcome outcome = expressions.evaluate(entry.getExpression(), services.model());
+		ExpressionState state = ConditionsFactory.eINSTANCE.createExpressionState();
+		state.setName(entry.getName());
+		state.setFulfilled(outcome.holds());
+		state.setProblem(outcome.problem());
+		return state;
+	}
+
+	// ---- helpers ------------------------------------------------------
+
+	private void check(ConditionDefinition definition) {
+		Diagnostic result = Diagnostician.INSTANCE.validate(definition);
+		if (result.getSeverity() >= Diagnostic.ERROR) {
+			throw new InvalidConditionException("condition '" + definition.getId() + "' is not valid: "
+					+ String.join("; ", result.getChildren().stream().map(Diagnostic::getMessage).toList()));
+		}
+		entries(definition.getMatchAll());
+		entries(definition.getMatchNone());
+		for (ConditionExpression entry : definition.getExpressions()) {
+			try {
+				expressions.check(entry.getExpression());
+			} catch (InvalidConditionException refused) {
+				throw new InvalidConditionException(
+						"expression '" + entry.getName() + "': " + refused.getMessage(), refused);
+			}
+		}
+	}
+
+	private static List<Entry> entries(List<ServiceMatch> matches) {
+		List<Entry> entries = new ArrayList<>();
+		for (ServiceMatch match : matches) {
+			String raw = match.getFilter();
+			try {
+				entries.add(new Entry(match,
+						raw == null || raw.isBlank() ? null : FrameworkUtil.createFilter(raw)));
+			} catch (InvalidSyntaxException unreadable) {
+				throw new InvalidConditionException("the filter " + raw + " for " + match.getContract()
+						+ " cannot be read: " + unreadable.getMessage(), unreadable);
+			}
+		}
+		return entries;
+	}
+
+	private Tracked tracked(String id) {
+		Tracked tracked = conditions.get(id);
+		if (tracked == null) {
+			throw new UnknownConditionException("there is no condition '" + id + "'");
+		}
+		return tracked;
+	}
+
+	private void keep(Map<String, Tracked> next) {
+		try {
+			store.save(next.values().stream().map(tracked -> tracked.definition).toList());
+		} catch (IOException failure) {
+			throw new ConditionStoreException("the conditions could not be written: " + failure.getMessage(), failure);
+		}
+		conditions = next;
+	}
+
+	private void tell(Tracked tracked) {
+		tracked.changedAt = ++revision;
+		if (closed) {
+			return;
+		}
+		ConditionState state = tracked.state();
+		LOG.fine(() -> "[Conditions] " + state.getConditionId() + (state.isRemoved() ? " is removed"
+				: state.isSatisfied() ? " is satisfied" : " is not satisfied"));
+		worker.execute(() -> {
+			for (Consumer<ConditionState> listener : listeners) {
+				try {
+					listener.accept(EcoreUtil.copy(state));
+				} catch (RuntimeException failure) {
+					LOG.log(Level.WARNING, "[Conditions] a listener failed", failure);
+				}
+			}
+		});
+	}
+
+	private Date now() {
+		return Date.from(clock.instant());
+	}
+}

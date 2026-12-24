@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<genmodel:GenModel xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+    xmlns:genmodel="http://www.eclipse.org/emf/2002/GenModel" modelDirectory="/org.eclipse.fennec.conditions.model/src-gen" modelPluginID="org.eclipse.fennec.conditions.model"
+    modelName="Conditions" rootExtendsClass="org.eclipse.emf.ecore.impl.MinimalEObjectImpl$Container"
+    importerID="org.eclipse.emf.importer.ecore" complianceLevel="17.0" suppressGenModelAnnotations="false"
+    copyrightFields="false" operationReflection="true" importOrganizing="true" oSGiCompatible="true">
+  <foreignModel>conditions.ecore</foreignModel>
+  <genPackages prefix="Conditions" basePackage="org.eclipse.fennec" resource="XMI" disposableProviderFactory="true"
+      ecorePackage="conditions.ecore#/">
+    <genClasses ecoreClass="conditions.ecore#//ConditionDefinition">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionDefinition/id"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionDefinition/description"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/properties"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/matchAll"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/matchNone"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/expressions"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionDefinition/holdSeconds"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ConditionProperty">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionProperty/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionProperty/value"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ServiceMatch">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ServiceMatch/contract"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ServiceMatch/filter"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ServiceMatch/minimum"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ConditionExpression">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionExpression/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionExpression/expression"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ConditionState">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/conditionId"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/satisfied"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/since"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/matchAll"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/matchNone"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/expressions"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/revision"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/removed"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//MatchState">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/contract"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/filter"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/minimum"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/found"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/fulfilled"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ExpressionState">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/fulfilled"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/problem"/>
+    </genClasses>
+  </genPackages>
+</genmodel:GenModel>

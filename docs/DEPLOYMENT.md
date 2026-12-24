@@ -191,7 +191,8 @@ so a restart keeps catalog, providers and implementations.
 The tags beside the broker ([Tags](TAGS.md)) are kept in a file of their
 own on the same volume, `broker-tags.xmi` (`DDSR_TAGS_FILE` names
 another); a registry snapshot that cannot be read any more does not take
-them along.
+them along. The definitions of [Conditions](CONDITIONS.md) are kept the
+same way in `broker-conditions.xmi` (`DDSR_CONDITIONS_FILE`).
 The payload models providers hand in ([Fingerprints](FINGERPRINTS.md),
 #256) are kept on the same volume too, one file per model under
 `broker-models/` (#376): the broker restores the registrations, and a

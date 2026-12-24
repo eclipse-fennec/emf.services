@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+    xmlns:services="http://eclipse.org/fennec/services/1.0">
+  <services:ServiceProvider name="ddsr-conditions" version="1.0.0">
+    <implementations name="ddsr-conditions" version="1.0.0"
+        implementationId="ddsr-conditions:conditions:1.0.0"
+        description="Conditions over services (#388) beside the broker, served from this document by the generic REST distribution."
+        serviceInterfaces="/1">
+      <flavors xsi:type="services:RestFlavor" name="conditions-rest" kind="REST" basePath="/conditions"
+          contentTypes="application/xml">
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="register"
+            method="PUT" path="/condition" returnCodes="200" consumes="application/xml" produces="application/xml"
+            operation="/1/@operations.0">
+          <parameterBindings parameter="/1/@operations.0/@parameters.0" binding="BODY"/>
+          <exceptionBindings exception="/1/@exceptions.1" status="400"/>
+          <exceptionBindings exception="/1/@exceptions.2" status="503"/>
+        </operationFlavors>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="unregister"
+            method="DELETE" path="/condition" returnCodes="204"
+            operation="/1/@operations.1">
+          <parameterBindings parameter="/1/@operations.1/@parameters.0" binding="QUERY"/>
+          <exceptionBindings exception="/1/@exceptions.0" status="404"/>
+          <exceptionBindings exception="/1/@exceptions.2" status="503"/>
+        </operationFlavors>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="getState"
+            method="GET" path="/state" returnCodes="200" produces="application/xml"
+            operation="/1/@operations.2">
+          <parameterBindings parameter="/1/@operations.2/@parameters.0" binding="QUERY"/>
+          <exceptionBindings exception="/1/@exceptions.0" status="404"/>
+        </operationFlavors>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="getStates"
+            method="GET" path="/states" returnCodes="200" produces="application/xml"
+            operation="/1/@operations.3"/>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="changes"
+            method="GET" path="/changes" returnCodes="200" produces="application/xml"
+            operation="/1/@operations.4"/>
+      </flavors>
+    </implementations>
+  </services:ServiceProvider>
+
+  <services:ServiceInterface name="Conditions" version="1.0.0"
+      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, changing service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
+    <security authenticated="true"/>
+    <operations name="register" exceptions="/1/@exceptions.1 /1/@exceptions.2"
+        description="Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.">
+      <parameters name="definition" index="0">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionDefinition"/>
+      </parameters>
+      <returnValue name="result">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
+      </returnValue>
+      <security authenticated="true" scopes="service-admin"/>
+    </operations>
+    <operations name="unregister" exceptions="/1/@exceptions.0 /1/@exceptions.2"
+        description="Remove a condition. Receivers of changes get one last state with removed set.">
+      <parameters name="id" index="0" type="string"/>
+      <security authenticated="true" scopes="service-admin"/>
+    </operations>
+    <operations name="getState" exceptions="/1/@exceptions.0"
+        description="What a condition looks like right now: satisfied or not, and what each of its entries found.">
+      <parameters name="id" index="0" type="string"/>
+      <returnValue name="result">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
+      </returnValue>
+      <security authenticated="true" scopes="service-consumer"/>
+    </operations>
+    <operations name="getStates"
+        description="The state of every condition, in the order they were registered.">
+      <returnValue name="result" upperBound="-1">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
+      </returnValue>
+      <security authenticated="true" scopes="service-consumer"/>
+    </operations>
+    <operations name="changes"
+        description="The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.">
+      <returnValue name="result" upperBound="-1" delivery="BROADCAST">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
+      </returnValue>
+      <security authenticated="true" scopes="service-consumer"/>
+    </operations>
+
+    <exceptions name="UnknownCondition" type="UnknownConditionException"
+        description="No condition with this id is registered.">
+      <properties xsi:type="services:IntProperty" name="code" value="310"/>
+    </exceptions>
+    <exceptions name="InvalidCondition" type="InvalidConditionException"
+        description="The definition breaks an invariant, or a filter or an expression in it cannot be read.">
+      <properties xsi:type="services:IntProperty" name="code" value="311"/>
+    </exceptions>
+    <exceptions name="ConditionNotKept" type="ConditionStoreException"
+        description="The change could not be written and was not made.">
+      <properties xsi:type="services:IntProperty" name="code" value="312"/>
+    </exceptions>
+  </services:ServiceInterface>
+</xmi:XMI>

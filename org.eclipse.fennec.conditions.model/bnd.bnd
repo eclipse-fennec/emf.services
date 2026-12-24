@@ -1,0 +1,29 @@
+# The condition model (#388): a condition over services, defined as data,
+# and what it currently looks like. Deliberately without any DDSR type — an
+# entry names a contract and a filter — so client and broker can share it.
+src=${^src},src-gen
+
+-library: enableEMF
+
+-generate:\
+	model/conditions.genmodel;\
+		generate=fennecEMF;\
+		genmodel=model/conditions.genmodel;\
+		output=src-gen;\
+		lineEndings=lf
+
+-includeresource.model: model=model
+
+# The invariants run on the Fennec OCL engine; the
+# test registers it standalone. Pinned to the 0.1.1 line for the reason
+# broker.core's bnd.bnd gives (two indexes, `latest` mixes lines).
+-testpath: \
+	${junit},\
+	junit-platform-launcher;version=latest,\
+	org.eclipse.fennec.m2x.ocl.api;version="[0.1.0,0.1.1)",\
+	org.eclipse.fennec.m2x.ocl.engine;version="[0.1.0,0.1.1)";packages='*',\
+	org.eclipse.fennec.m2x.ocl.model;version="[0.1.0,0.1.1)",\
+	org.eclipse.fennec.m2x.ocl.parser;version="[0.1.0,0.1.1)",\
+	org.eclipse.fennec.m2x.unit;version="[0.1.0,0.1.1)",\
+	org.antlr.antlr4-runtime;version=latest,\
+	org.eclipse.fennec.emf.osgi.component.minimal;version=latest

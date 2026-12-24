@@ -1,0 +1,480 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+package org.eclipse.fennec.conditions.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EValidator;
+import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionExpression;
+import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.MatchState;
+import org.eclipse.fennec.conditions.ServiceMatch;
+import org.eclipse.fennec.conditions.service.core.ConditionServiceImpl;
+import org.eclipse.fennec.conditions.service.store.XmiConditionStore;
+import org.eclipse.fennec.conditions.util.ConditionsValidator;
+import org.eclipse.fennec.m2x.ocl.engine.internal.OclEngineImpl;
+import org.eclipse.fennec.m2x.ocl.engine.internal.OclValidationDelegateFactory;
+import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The condition service (#388) on a worker and a time the test drives. */
+class ConditionServiceTest {
+
+	@BeforeAll
+	static void registerOcl() {
+		EValidator.ValidationDelegate.Registry.INSTANCE.put("http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				new OclValidationDelegateFactory(new OclEngineImpl(new OclParserSupport())));
+		EValidator.Registry.INSTANCE.put(ConditionsPackage.eINSTANCE, ConditionsValidator.INSTANCE);
+	}
+
+	/** Runs a task when the test says so. */
+	private static final class ManualWorker extends ScheduledThreadPoolExecutor {
+
+		private record Task(Runnable body, long due) {
+		}
+
+		private final List<Task> tasks = new ArrayList<>();
+		private long now;
+
+		ManualWorker() {
+			super(1);
+		}
+
+		@Override
+		public void execute(Runnable body) {
+			tasks.add(new Task(body, now));
+		}
+
+		@Override
+		public ScheduledFuture<?> schedule(Runnable body, long delay, TimeUnit unit) {
+			tasks.add(new Task(body, now + unit.toNanos(delay)));
+			return null;
+		}
+
+		void pass(long seconds) {
+			now += TimeUnit.SECONDS.toNanos(seconds);
+			run();
+		}
+
+		void run() {
+			for (Task next = due(); next != null; next = due()) {
+				tasks.remove(next);
+				next.body().run();
+			}
+		}
+
+		private Task due() {
+			return tasks.stream().filter(task -> task.due() <= now).findFirst().orElse(null);
+		}
+	}
+
+	private static final class FakeSource implements ServiceSource {
+
+		final List<Offer> offers = new ArrayList<>();
+		Runnable changed;
+		int reads;
+		int models;
+		RuntimeException failure;
+
+		@Override
+		public Collection<Offer> offers() {
+			reads++;
+			if (failure != null) {
+				throw failure;
+			}
+			return List.copyOf(offers);
+		}
+
+		@Override
+		public EObject model() {
+			models++;
+			return null;
+		}
+
+		@Override
+		public AutoCloseable onChange(Runnable callback) {
+			changed = callback;
+			return () -> changed = () -> {
+			};
+		}
+	}
+
+	private static final class MemoryStore implements ConditionStore {
+
+		List<ConditionDefinition> kept = List.of();
+		boolean full;
+
+		@Override
+		public List<ConditionDefinition> load() {
+			return kept;
+		}
+
+		@Override
+		public void save(List<ConditionDefinition> definitions) throws IOException {
+			if (full) {
+				throw new IOException("disk full");
+			}
+			kept = List.copyOf(definitions);
+		}
+	}
+
+	/** Reads the words true, false and broken. */
+	private static final class FakeExpressions implements Expressions {
+
+		String answer;
+
+		@Override
+		public void check(String expression) {
+			if (expression.contains("nonsense")) {
+				throw new InvalidConditionException("no such feature");
+			}
+		}
+
+		@Override
+		public Outcome evaluate(String expression, EObject model) {
+			String word = answer == null ? expression : answer;
+			return "broken".equals(word) ? new Outcome(false, "division by zero")
+					: new Outcome("true".equals(word), null);
+		}
+	}
+
+	private final ManualWorker worker = new ManualWorker();
+	private final FakeSource source = new FakeSource();
+	private final MemoryStore store = new MemoryStore();
+	private final FakeExpressions expressions = new FakeExpressions();
+	private final List<ConditionState> heard = new ArrayList<>();
+	private ConditionServiceImpl service;
+
+	@BeforeEach
+	void setUp() {
+		service = start();
+	}
+
+	@AfterEach
+	void tearDown() {
+		service.close();
+		worker.shutdownNow();
+	}
+
+	private ConditionServiceImpl start() {
+		ConditionServiceImpl started = new ConditionServiceImpl(store, source, expressions, worker,
+				Clock.systemUTC(), () -> worker.now);
+		started.onChange(heard::add);
+		return started;
+	}
+
+	@Test
+	void isSatisfiedOnceEveryServiceIsThere() {
+		assertThat(service.register(condition("app", match("A"), match("B"))).isSatisfied()).isFalse();
+
+		arrive("A");
+		ConditionState waiting = service.getState("app");
+		assertThat(waiting.isSatisfied()).isFalse();
+		assertThat(waiting.getMatchAll()).extracting(MatchState::getContract, MatchState::isFulfilled)
+				.as("says what is missing").containsExactly(tuple("A", true),
+						tuple("B", false));
+
+		arrive("B");
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+		assertThat(heard).extracting(ConditionState::isSatisfied).containsExactly(false, true);
+		assertThat(heard).extracting(ConditionState::getRevision).isSorted().doesNotHaveDuplicates();
+	}
+
+	@Test
+	void answersTheStateItHasWhenItIsRegistered() {
+		arrive("A");
+
+		assertThat(service.register(condition("app", match("A"))).isSatisfied()).isTrue();
+	}
+
+	@Test
+	void aFilterAndAMinimumNarrowWhatMatches() {
+		ServiceMatch match = match("A");
+		match.setFilter("(region=eu)");
+		match.setMinimum(2);
+		service.register(condition("app", match));
+
+		source.offers.add(new ServiceSource.Offer("A", Map.of("region", "eu")));
+		source.offers.add(new ServiceSource.Offer("A", Map.of("region", "us")));
+		change();
+		assertThat(service.getState("app").getMatchAll().get(0).getFound()).isEqualTo(1);
+		assertThat(service.getState("app").isSatisfied()).isFalse();
+
+		source.offers.add(new ServiceSource.Offer("A", Map.of("region", "eu")));
+		change();
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void whatMustNotBeThereKeepsItUnsatisfied() {
+		ConditionDefinition definition = condition("app");
+		definition.getMatchNone().add(match("Maintenance"));
+		assertThat(service.register(definition).isSatisfied()).isTrue();
+
+		arrive("Maintenance");
+
+		assertThat(service.getState("app").isSatisfied()).isFalse();
+		assertThat(service.getState("app").getMatchNone().get(0).isFulfilled()).isFalse();
+	}
+
+	@Test
+	void anExpressionMustHoldAndSaysWhatWentWrong() {
+		ConditionDefinition definition = condition("app");
+		definition.getExpressions().add(expression("same region", "false"));
+		assertThat(service.register(definition).isSatisfied()).isFalse();
+		assertThat(service.getState("app").getExpressions().get(0).getProblem()).isNull();
+
+		expressions.answer = "broken";
+		change();
+		assertThat(service.getState("app").getExpressions().get(0).getProblem()).isEqualTo("division by zero");
+
+		expressions.answer = "true";
+		change();
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void theModelIsReadOnlyForExpressions() {
+		service.register(condition("app", match("A")));
+		change();
+
+		assertThat(source.models).isZero();
+	}
+
+	@Test
+	void manyChangesShareOneEvaluation() {
+		service.register(condition("app", match("A")));
+		int before = source.reads;
+
+		source.changed.run();
+		source.changed.run();
+		source.changed.run();
+		worker.run();
+
+		assertThat(source.reads).isEqualTo(before + 1);
+	}
+
+	@Test
+	void anInterruptionShorterThanTheHoldTimeIsNotTold() {
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.setHoldSeconds(10);
+		arrive("A");
+		service.register(definition);
+		worker.run();
+		heard.clear();
+
+		leave();
+		worker.pass(9);
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+		assertThat(service.getState("app").getMatchAll().get(0).isFulfilled())
+				.as("the state shows it is on its way down").isFalse();
+		arrive("A");
+		worker.pass(60);
+
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+		assertThat(heard).isEmpty();
+	}
+
+	@Test
+	void anInterruptionLongerThanTheHoldTimeIsToldOnce() {
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.setHoldSeconds(10);
+		arrive("A");
+		service.register(definition);
+		worker.run();
+		heard.clear();
+
+		leave();
+		worker.pass(4);
+		change();
+		worker.pass(6);
+
+		assertThat(service.getState("app").isSatisfied()).isFalse();
+		assertThat(heard).extracting(ConditionState::isSatisfied).containsExactly(false);
+	}
+
+	@Test
+	void theHoldTimeStartsOverAfterARecovery() {
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.setHoldSeconds(10);
+		arrive("A");
+		service.register(definition);
+
+		leave();
+		worker.pass(8);
+		arrive("A");
+		leave();
+		worker.pass(8);
+
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void registeringTheSameAgainChangesNothing() {
+		service.register(condition("app", match("A")));
+		worker.run();
+		heard.clear();
+
+		service.register(condition("app", match("A")));
+		worker.run();
+
+		assertThat(heard).isEmpty();
+	}
+
+	@Test
+	void aReplacementCountsAtOnce() {
+		ConditionDefinition first = condition("app", match("A"));
+		first.setHoldSeconds(60);
+		arrive("A");
+		service.register(first);
+		ConditionDefinition second = condition("app", match("B"));
+		second.setHoldSeconds(60);
+
+		assertThat(service.register(second).isSatisfied()).isFalse();
+		assertThat(service.getStates()).hasSize(1);
+	}
+
+	@Test
+	void theLastStateSaysItIsRemoved() {
+		arrive("A");
+		service.register(condition("app", match("A")));
+
+		service.unregister("app");
+		worker.run();
+
+		assertThat(heard).last().satisfies(last -> {
+			assertThat(last.isRemoved()).isTrue();
+			assertThat(last.isSatisfied()).isFalse();
+		});
+		assertThatThrownBy(() -> service.getState("app")).isInstanceOf(UnknownConditionException.class);
+		assertThatThrownBy(() -> service.unregister("app")).isInstanceOf(UnknownConditionException.class);
+	}
+
+	@Test
+	void whatCannotBeEvaluatedIsRefused() {
+		ServiceMatch filter = match("A");
+		filter.setFilter("(region=eu");
+		ConditionDefinition nonsense = condition("app");
+		nonsense.getExpressions().add(expression("same region", "nonsense"));
+
+		assertThatThrownBy(() -> service.register(condition(" "))).isInstanceOf(InvalidConditionException.class)
+				.hasMessageContaining("idNotBlank");
+		assertThatThrownBy(() -> service.register(condition("app", filter)))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("(region=eu");
+		assertThatThrownBy(() -> service.register(nonsense)).isInstanceOf(InvalidConditionException.class)
+				.hasMessageContaining("same region");
+		assertThatThrownBy(() -> service.register(null)).isInstanceOf(InvalidConditionException.class);
+		assertThat(service.getStates()).isEmpty();
+	}
+
+	@Test
+	void whatIsNotKeptDidNotHappen() {
+		service.register(condition("kept", match("A")));
+		store.full = true;
+
+		assertThatThrownBy(() -> service.register(condition("lost"))).isInstanceOf(ConditionStoreException.class);
+		assertThatThrownBy(() -> service.unregister("kept")).isInstanceOf(ConditionStoreException.class);
+
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId).containsExactly("kept");
+	}
+
+	@Test
+	void anEvaluationThatFailsIsRepeated() {
+		service.register(condition("app", match("A")));
+		source.failure = new IllegalStateException("registry on the move");
+		arrive("A");
+		assertThat(service.getState("app").isSatisfied()).isFalse();
+
+		source.failure = null;
+		worker.pass(1);
+
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void theDefinitionsSurviveARestart(@TempDir Path directory) throws IOException {
+		XmiConditionStore file = new XmiConditionStore(directory.resolve("conditions.xmi"));
+		assertThat(file.load()).isEmpty();
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.getExpressions().add(expression("same region", "true"));
+		file.save(List.of(definition, condition("other")));
+
+		store.kept = file.load();
+		source.offers.add(new ServiceSource.Offer("A", Map.of()));
+		service.close();
+		service = start();
+
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
+				.containsExactly(tuple("app", true),
+						tuple("other", true));
+	}
+
+	// ------------------------------------------------------------------
+
+	private void arrive(String contract) {
+		source.offers.add(new ServiceSource.Offer(contract, Map.of()));
+		change();
+	}
+
+	private void leave() {
+		source.offers.clear();
+		change();
+	}
+
+	private void change() {
+		source.changed.run();
+		worker.run();
+	}
+
+	private static ConditionDefinition condition(String id, ServiceMatch... all) {
+		ConditionDefinition definition = ConditionsFactory.eINSTANCE.createConditionDefinition();
+		definition.setId(id);
+		definition.getMatchAll().addAll(List.of(all));
+		return definition;
+	}
+
+	private static ServiceMatch match(String contract) {
+		ServiceMatch match = ConditionsFactory.eINSTANCE.createServiceMatch();
+		match.setContract(contract);
+		return match;
+	}
+
+	private static ConditionExpression expression(String name, String text) {
+		ConditionExpression expression = ConditionsFactory.eINSTANCE.createConditionExpression();
+		expression.setName(name);
+		expression.setExpression(text);
+		return expression;
+	}
+}

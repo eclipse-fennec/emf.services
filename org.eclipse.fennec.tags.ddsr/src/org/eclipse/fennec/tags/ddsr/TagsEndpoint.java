@@ -16,6 +16,7 @@ package org.eclipse.fennec.tags.ddsr;
 import java.util.List;
 import java.util.concurrent.Flow;
 
+import org.eclipse.fennec.services.invocation.Broadcast;
 import org.eclipse.fennec.tags.FoundTargets;
 import org.eclipse.fennec.tags.MatchMode;
 import org.eclipse.fennec.tags.TagChange;
@@ -47,7 +48,7 @@ public final class TagsEndpoint {
 
 	private final TagService tags;
 
-	private final ChangesBroadcast changes = new ChangesBroadcast();
+	private final Broadcast<TagChange> changes = new Broadcast<>();
 
 	private final AutoCloseable listening;
 

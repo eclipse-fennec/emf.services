@@ -1,0 +1,63 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+package org.eclipse.fennec.conditions.service;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionState;
+
+/**
+ * Conditions over services: which must be there, and which must not,
+ * before something may start (#388).
+ *
+ * <p>Definitions are kept across a restart. They are evaluated when they
+ * are registered and whenever a service changes. Every state handed out
+ * is a document of its own.
+ */
+public interface ConditionService {
+
+	/**
+	 * Registers a condition, or replaces the one with the same id.
+	 * Registering what is already there changes nothing.
+	 *
+	 * @return the state it has right now
+	 * @throws InvalidConditionException the definition cannot be evaluated
+	 * @throws ConditionStoreException it could not be kept; nothing changed
+	 */
+	ConditionState register(ConditionDefinition definition);
+
+	/**
+	 * @throws UnknownConditionException there is no such condition
+	 * @throws ConditionStoreException the removal could not be kept; nothing changed
+	 */
+	void unregister(String id);
+
+	/** @throws UnknownConditionException there is no such condition */
+	ConditionState getState(String id);
+
+	/** The state of every condition, in the order they were registered. */
+	List<ConditionState> getStates();
+
+	/**
+	 * Tells the listener the new state when a condition is registered or
+	 * replaced, becomes satisfied, stops being satisfied or is removed —
+	 * one at a time, in the order it happened, on a thread of the service.
+	 * A different number of services found is not told by itself.
+	 *
+	 * @return closing it ends the listening
+	 */
+	AutoCloseable onChange(Consumer<ConditionState> listener);
+}

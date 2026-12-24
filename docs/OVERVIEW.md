@@ -31,6 +31,7 @@ not built, the page says so and names the issue.
 | know who may publish, look up, and call | [Security](SECURITY.md) |
 | put services into categories and find them by them | [Tags](TAGS.md) |
 | decide who sees which tag, with OPA and a gateway | [Who sees which tag](TAGS_OPA.md) |
+| start something once the services it needs are there | [Conditions](CONDITIONS.md) |
 | see all of it in Grafana | [the demo](../demo/observability/README.md) |
 
 
@@ -141,6 +142,15 @@ never edit them by hand.
 - `…services.model` — generated from `model/services.ecore`
 - `org.eclipse.fennec.tags.model` — the tag overlay's model (#273),
   free of any services type
+- `org.eclipse.fennec.conditions.model` — conditions over services and
+  their state (#388), free of any services type as well
+
+**Conditions** — see [Conditions](CONDITIONS.md)
+- `org.eclipse.fennec.conditions.service` — the condition service as a
+  library: definitions, evaluation, hold time, and the `ServiceSource`,
+  `Expressions` and `ConditionStore` seams
+- `org.eclipse.fennec.conditions.ddsr` — the `Conditions` contract beside
+  the broker, the registry as source, OCL over it
 
 **Tags** — see [Tags](TAGS.md)
 - `org.eclipse.fennec.tags.service` — the tag service as a library:

@@ -155,12 +155,25 @@ def library_templates(root):
     return templates
 
 
+def excluded_projects(root):
+    """The folders gradle.properties keeps out of the build."""
+    for line in (root / "gradle.properties").read_text().splitlines():
+        if line.startswith("bnd_exclude="):
+            return {name.strip() for name in line.split("=", 1)[1].split(",")}
+    return set()
+
+
 def workspace_bundles(root):
     """Every bundle this workspace names, libraries followed."""
     files = sorted(root.glob("*/bnd.bnd"))
     files += sorted(root.glob("*/*.bndrun"))
     files += sorted((root / "cnf").glob("*.bnd"))
     files += sorted((root / "cnf" / "ext").glob("*.bnd"))
+    # What the build leaves out names nothing the build uses: the projects in
+    # bnd_exclude, and the launches that need them (docs/TELEMETRY.md).
+    excluded = excluded_projects(root)
+    files = [path for path in files
+             if path.parent.name not in excluded and not path.name.endswith("-otel.bndrun")]
 
     parsed = {path: properties_of(path) for path in files}
 

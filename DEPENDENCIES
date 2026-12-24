@@ -91,14 +91,6 @@ maven/mavencentral/org.eclipse.fennec.model.atlas/org.eclipse.fennec.model.atlas
 maven/mavencentral/org.eclipse.fennec.models/io.cloudevents.model/1.0.2-SNAPSHOT, EPL-2.0, approved, modeling.fennec
 maven/mavencentral/org.eclipse.fennec.util/org.eclipse.fennec.protobuf.osgi/0.1.0-SNAPSHOT, EPL-2.0, approved, modeling.fennec
 maven/mavencentral/org.eclipse.fennec.util/org.eclipse.fennec.protobuf/0.1.0-SNAPSHOT, EPL-2.0, approved, modeling.fennec
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.core.commons/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.core.sender.http/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.core.sender.logging/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.integration.cm/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.integration.jakarta.rest/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.integration.jakarta.servlet/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.integration.scr/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
-maven/mavencentral/org.eclipse.osgi-technology.opentelemetry/org.eclipse.osgi-technology.opentelemetry.repack/0.1.0-SNAPSHOT, Apache-2.0, approved, technology.osgi-technology
 maven/mavencentral/org.eclipse.osgi-technology.rest/org.eclipse.osgitech.rest.servlet.whiteboard/1.2.3, Apache-2.0, approved, technology.osgi-technology
 maven/mavencentral/org.eclipse.osgi-technology.rest/org.eclipse.osgitech.rest.sse/1.2.3, Apache-2.0, approved, technology.osgi-technology
 maven/mavencentral/org.eclipse.osgi-technology.rest/org.eclipse.osgitech.rest/1.2.3, Apache-2.0, approved, technology.osgi-technology

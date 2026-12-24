@@ -19,6 +19,7 @@ import java.util.logging.Logger;
 import org.eclipse.fennec.services.examples.rsa.api.Ledger;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 
 /**
  * The ledger, exported like the greeter: properties and nothing else.
@@ -27,7 +28,7 @@ import org.osgi.service.component.annotations.Component;
  */
 @Component(
 		service = Ledger.class,
-		configurationPid = "org.eclipse.fennec.services.examples.rsa.ledger",
+		configurationPid = "org.eclipse.fennec.services.examples.rsa.ledger", configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = {
 				"service.exported.interfaces=*",
 				"service.exported.configs=fennec.rest",

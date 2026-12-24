@@ -52,6 +52,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.service.condition.Condition;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
@@ -97,6 +98,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 		// asks that registry.
 		reference = @Reference(name = "invariants", service = Condition.class),
 		configurationPid = "org.eclipse.fennec.services.broker.core",
+		// REQUIRE: with an optional configuration the broker came up on its
+		// defaults first, took the registrations of its own contracts, and was
+		// torn down again when the configuration arrived a moment later -
+		// with everything that is bound to it.
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		immediate = true)
 @Designate(ocd = DdsrBrokerComponent.Config.class)
 public final class DdsrBrokerComponent implements DdsrBroker {

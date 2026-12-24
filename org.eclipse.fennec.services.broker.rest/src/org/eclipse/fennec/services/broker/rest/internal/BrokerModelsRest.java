@@ -39,7 +39,7 @@ import org.osgi.service.component.annotations.Reference;
  */
 @Component(service = BrokerModelsRest.class,
 		configurationPid = "org.eclipse.fennec.services.broker.core",
-		configurationPolicy = ConfigurationPolicy.OPTIONAL,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = { "ddsr.contract=BrokerModels",
 				"models.target=(" + ModelSource.PROPERTY + "=embedded)" })
 public class BrokerModelsRest {

@@ -304,7 +304,11 @@ pick between the in-process broker and the HTTP proxy through the
 ### 2.2 Embedded vs. remote = one service property
 
 Both sides export the same three interfaces:
-- `broker.core/DdsrBrokerComponent` → with no extra property (embedded)
+- `broker.core/DdsrBrokerComponent` → with no extra property (embedded).
+  It requires a configuration (`org.eclipse.fennec.services.broker.core`)
+  and does not start without one; an empty one runs it on its defaults.
+  An optional one had it start twice: on the defaults, then again when
+  the configuration arrived, together with everything bound to it
 - `client.rest/CatalogHttpProxy` etc. → `ddsr.broker.transport=rest`
 
 `client.java/DdsrClientComponent` and the publishers target

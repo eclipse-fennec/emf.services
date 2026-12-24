@@ -57,6 +57,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 // make every REST-only container log an error about a transport nobody
 // asked for. So: no broker URL, no sink, one line in the log.
 @Component(
+		// No service of its own: the sink is registered by hand
+		// with the first connection. Offered by DS as well, it lived only
+		// while the broker held it, and a broker rebuilt at startup let go of
+		// it and needed it in the same breath: no transport, no log line.
+		service = {},
 		configurationPid = "org.eclipse.fennec.services.broker.mqtt",
 		configurationPolicy = org.osgi.service.component.annotations.ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MqttEventTransport.Config.class)

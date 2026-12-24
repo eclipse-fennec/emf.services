@@ -51,7 +51,11 @@
 #
 #   "org.eclipse.osgi.technology.opentelemetry.core.sender.logging": {
 #       "serviceName": "whatever-this-node-is"
-#   }
+#   },
+#   "org.eclipse.fennec.services.broker.core": {}
+#
+# The second one because the broker requires a configuration too; an
+# empty one runs it on its defaults.
 #
 # and swaps `sender.logging` for `sender.http` when it has a collector.
 -runbundles: \

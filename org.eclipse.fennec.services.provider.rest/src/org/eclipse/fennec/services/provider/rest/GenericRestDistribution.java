@@ -112,7 +112,6 @@ import jakarta.ws.rs.core.Application;
 // distribution of the same contract finds this application and tries to
 // invoke the contract's operations on it (found in harness scenario J).
 @Component(
-		service = {},
 		property = "ddsr.distribution=rest",
 		configurationPid = "org.eclipse.fennec.services.provider.rest",
 		configurationPolicy = ConfigurationPolicy.REQUIRE)

@@ -89,6 +89,8 @@ Inhalt lebt in `docs/`, nicht hier. Bei Widerspruch gilt: **ARCHITECTURE → CLI
 - `itest/` — Harness: `run-harness.sh` (Host) und `run-harness-podman.sh` (Container inkl. Mosquitto für den MQTT-Drahtnachweis). Seit Scheibe 4 **standardmäßig abgesichert**: Keycloak-Container (Port 18080, Realm `itest/keycloak/fennec-realm.json`), Broker in `bearer` mit `azp` als Subject, jeder Prozess ein eigener Client (`itest/keycloak/auth.sh`), Consumer-ID = Client-ID; `HARNESS_AUTH=none` fährt offen. Szenario N (nur Host) beweist den offenen Entwickler-Broker. Die Host-Harness braucht dadurch Podman für Keycloak
 - `docker/broker/` — Build-Kontext des deploybaren Broker-Images (`Dockerfile` + `prepareDocker`-Staging); in `gradle.properties` via `bnd_exclude` vom bnd-Build ausgenommen. Gebaut und gepusht vom zentralen `reusable-container` aus `eclipse-fennec/.github` (siehe [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md))
 
+**Optionale Konfiguration ist eine Falle für alles, was eine Konfiguration bekommt:** DS startet die Komponente erst auf ihren Vorgaben und baut sie neu, sobald die Konfiguration kommt — mit allem, was an ihr hängt. `DdsrBrokerComponent` (und `BrokerModelsRest`, gleiche PID) haben deshalb `ConfigurationPolicy.REQUIRE`: ohne `…services.broker.core` gibt es keinen Broker (eine leere Konfiguration genügt). `MqttEventTransport` meldet seinen `EventSink` nur von Hand an (`service = {}`, damit ohnehin sofort aktiv) — als DS-Service lebte er nur, solange der Broker ihn hielt, und brauchte dabei selbst den Broker.
+
 ## Build & Test
 
 BND-Workspace (bnd 7.4.0-Snapshot, siehe gradle.properties), Gradle als Treiber, fennec-Libraries (`cnf/ext/fennec.bnd`), Maven-Index `cnf/ext/central.mvn`.

@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceReference;
@@ -74,10 +75,11 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * <p>An export that fails is asked again on its own, after a pause that
  * doubles from one second up to thirty (#338). Most failures at that
  * point say only that something is not up yet — a broker whose token
- * issuer is still starting answers 401, one that is restarting 503, one
+ * issuer is still starting or one that is restarting answers 503, one
  * that is not there refuses the connection — and none of them changes
  * the service, so waiting for a change of the service waited for a
- * restart. A refusal that stays is asked about every thirty seconds; the
+ * restart. When the answer names a time to come back, the pause follows it
+ * and does not double (#389). A refusal that stays is asked about every thirty seconds; the
  * admin says why each time, which is the signal it should be.
  */
 @Designate(ocd = TopologyPolicy.class)
@@ -158,6 +160,9 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 
 	/** The longest pause between two retries. */
 	long longestRetryMillis = TimeUnit.SECONDS.toMillis(30);
+
+	/** The shortest pause when the broker asked to come back later; up to half of it is added at random. */
+	long askedRetryMillis = TimeUnit.SECONDS.toMillis(2);
 
 	/** The one thread every export, update, retry and claim runs on. */
 	private final ScheduledThreadPoolExecutor exporter = new ScheduledThreadPoolExecutor(1, task -> {
@@ -262,8 +267,8 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			// this is not the end: it is asked again on its own, and when
 			// the service changes, and another admin arriving is asked as
 			// well.
-			LOG.info("[DDSR] nothing exports " + reference + " — the export failed, and it is tried again in "
-					+ TimeUnit.MILLISECONDS.toSeconds(retryDelay(1)) + " s");
+			LOG.info("[DDSR] nothing exports " + reference + " — the export failed, and it is tried again "
+					+ "on its own");
 		} else {
 			// No admin speaks the configuration type this service asked
 			// for. It stays tracked all the same, because an admin is a
@@ -357,10 +362,11 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			// One service that cannot be exported must not stop the
 			// others, and the reason has to be visible.
 			LOG.log(Level.WARNING, "[DDSR] exporting " + reference + " failed", failure);
-			retryLater(asked, registrations);
+			retryLater(asked, registrations, failure);
 			return false;
 		}
 		boolean failed = false;
+		Throwable reason = null;
 		for (ExportRegistration registration : answer) {
 			if (registration.getException() == null) {
 				registrations.add(registration);
@@ -368,6 +374,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 				// The admin reported it already; closing it is what
 				// releases whatever it holds. It is not kept, because
 				// what an admin failed to do is not something it took.
+				reason = registration.getException();
 				registration.close();
 				failed = true;
 			}
@@ -391,7 +398,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 			return !failed;
 		}
 		if (failed) {
-			retryLater(asked, registrations);
+			retryLater(asked, registrations, reason);
 		} else {
 			failures.remove(asked);
 		}
@@ -407,9 +414,12 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 * or the service, the admin or the policy going, all leave it with
 	 * nothing to do.
 	 */
-	private void retryLater(Asked asked, Collection<ExportRegistration> registrations) {
+	private void retryLater(Asked asked, Collection<ExportRegistration> registrations, Throwable reason) {
 		int attempt = failures.merge(asked, 1, Integer::sum);
-		long delay = retryDelay(attempt);
+		// A broker that is there but not ready yet says when to come back (#389);
+		// waiting longer each time is for the ones that say nothing.
+		long delay = RetryLaterException.pauseAfter(reason, askedRetryMillis, longestRetryMillis)
+				.orElseGet(() -> retryDelay(attempt));
 		if (attempt > 1) {
 			LOG.fine(() -> "[DDSR] exporting " + asked.reference() + " failed " + attempt
 					+ " times in a row — tried again in " + TimeUnit.MILLISECONDS.toSeconds(delay) + " s");

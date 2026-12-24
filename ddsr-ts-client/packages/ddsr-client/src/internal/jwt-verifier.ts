@@ -58,6 +58,18 @@ export class TokenRejectedError extends Error {
   }
 }
 
+/**
+ * The token could not be judged: the issuer's signing keys are not to be
+ * had right now. It may well be good, so a serving path answers 503, not
+ * 401 (#389). Still a rejection, because the call must not be made.
+ */
+export class KeysUnavailableError extends TokenRejectedError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'KeysUnavailableError';
+  }
+}
+
 export interface JwtVerifier {
   verify(compactJwt: string): Promise<VerifiedPrincipal>;
 }
@@ -76,11 +88,16 @@ export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
   let refreshed: Promise<void> | undefined;
 
   async function loadKeys(): Promise<void> {
-    const response = await fetchFn(options.jwksUri, { headers: { Accept: 'application/json' } });
-    if (!response.ok) {
-      throw new TokenRejectedError(`the issuer's keys are not reachable: ${response.status}`);
+    let set: { keys?: (JsonWebKey & { kid?: string; use?: string; alg?: string })[] };
+    try {
+      const response = await fetchFn(options.jwksUri, { headers: { Accept: 'application/json' } });
+      if (!response.ok) {
+        throw new Error(`status ${response.status}`);
+      }
+      set = await response.json() as typeof set;
+    } catch (failed) {
+      throw new KeysUnavailableError(`the issuer's signing keys are not available: ${reasonOf(failed)}`);
     }
-    const set = await response.json() as { keys?: (JsonWebKey & { kid?: string; use?: string; alg?: string })[] };
     for (const jwk of set.keys ?? []) {
       if (jwk.kty !== 'RSA' || !jwk.kid || (jwk.use && jwk.use !== 'sig') || (jwk.alg && jwk.alg !== 'RS256')) {
         continue;
@@ -149,6 +166,13 @@ export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
       return { subject, issuer: options.issuer, scopes: scopesOf(claims, scopePath) };
     },
   };
+}
+
+/** `fetch` says only "fetch failed" and keeps the reason, a refused connection say, in `cause`. */
+function reasonOf(failed: unknown): string {
+  const { message, cause } = failed as { message?: string; cause?: { message?: string; code?: string } };
+  const why = cause?.message || cause?.code;
+  return `${message ?? String(failed)}${why ? ` (${why})` : ''}`;
 }
 
 /** A list is taken as is, a string is split on whitespace, anything else is no scope. */

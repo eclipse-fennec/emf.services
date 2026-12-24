@@ -920,6 +920,19 @@ class MessagingOperationDispatcherTest {
 	}
 
 	@Test
+	void a_token_that_cannot_be_judged_now_is_503() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+
+		guarded(flavor, token -> {
+			throw new IllegalStateException("Connection refused");
+		}).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"), sent::add);
+
+		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
+		assertThat(refused.getCode()).isEqualTo(503);
+		assertThat(refused.getMessage()).isEqualTo("charge cannot verify its callers right now");
+	}
+
+	@Test
 	void without_a_verifier_a_token_is_refused_rather_than_trusted() throws Exception {
 		MessagingFlavor flavor = guardedPayments();
 

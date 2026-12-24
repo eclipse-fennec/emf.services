@@ -24,6 +24,7 @@ import java.util.Set;
 
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.security.jwt.JwtVerifier;
 import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.TestTokens;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
@@ -86,6 +87,24 @@ class BearerAuthFilterTest {
 		ArgumentCaptor<Response> response = ArgumentCaptor.forClass(Response.class);
 		verify(request).abortWith(response.capture());
 		assertThat(response.getValue().getStatus()).isEqualTo(401);
+		assertThat(CallPrincipal.current()).isNull();
+	}
+
+	@Test
+	void aTokenThatCannotBeJudgedIs503NotA401() {
+		filter.verifier = token -> {
+			throw new JwtVerifier.KeysUnavailableException("Connection refused", null);
+		};
+		when(request.getHeaderString("Authorization")).thenReturn("Bearer any");
+
+		filter.filter(request);
+
+		ArgumentCaptor<Response> response = ArgumentCaptor.forClass(Response.class);
+		verify(request).abortWith(response.capture());
+		assertThat(response.getValue().getStatus()).isEqualTo(503);
+		assertThat(response.getValue().getHeaderString("Retry-After")).isEqualTo("1");
+		assertThat(response.getValue().getHeaderString("WWW-Authenticate")).isNull();
+		assertThat(response.getValue().hasEntity()).isFalse();
 		assertThat(CallPrincipal.current()).isNull();
 	}
 

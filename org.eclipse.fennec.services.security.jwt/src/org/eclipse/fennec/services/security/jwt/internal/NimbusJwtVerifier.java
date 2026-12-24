@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
@@ -36,11 +37,15 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.source.JWKSetSource;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.jwk.source.URLBasedJWKSetSource;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.DefaultResourceRetriever;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
@@ -131,7 +136,10 @@ public class NimbusJwtVerifier implements JwtVerifier {
 			throw new IllegalArgumentException("issuer " + config.issuer()
 					+ " is configured, but jwks.uri and audiences are needed as well");
 		}
-		JWKSource<SecurityContext> keys = JWKSourceBuilder.create(URI.create(config.jwks_uri()).toURL()).build();
+		JWKSource<SecurityContext> keys = paced(new URLBasedJWKSetSource<>(URI.create(config.jwks_uri()).toURL(),
+				new DefaultResourceRetriever(JWKSourceBuilder.DEFAULT_HTTP_CONNECT_TIMEOUT,
+						JWKSourceBuilder.DEFAULT_HTTP_READ_TIMEOUT, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT)),
+				System::nanoTime);
 		init(keys, config.issuer(), audiencesOf(config), config.scope_claim(), config.subject_claim(),
 				config.clock_skew_seconds());
 		registration = context.registerService(JwtVerifier.class, this, null);
@@ -146,6 +154,11 @@ public class NimbusJwtVerifier implements JwtVerifier {
 			registration.unregister();
 			registration = null;
 		}
+	}
+
+	/** The issuer's keys, cached by Nimbus and asked for at our own pace ({@link PacedKeySource}). */
+	static JWKSource<SecurityContext> paced(JWKSetSource<SecurityContext> issuer, LongSupplier nanos) {
+		return JWKSourceBuilder.create(new PacedKeySource(issuer, nanos)).rateLimited(false).build();
 	}
 
 	/** Blank entries dropped: an empty environment variable yields one empty audience. */
@@ -190,6 +203,10 @@ public class NimbusJwtVerifier implements JwtVerifier {
 		JWTClaimsSet claims;
 		try {
 			claims = processor.process(compactJwt, null);
+		} catch (PacedKeySource.JustFetchedException e) {
+			throw new TokenRejectedException(e.getMessage(), e);
+		} catch (KeySourceException e) {
+			throw new KeysUnavailableException("the issuer's signing keys are not available: " + e.getMessage(), e);
 		} catch (BadJOSEException | JOSEException | ParseException e) {
 			throw new TokenRejectedException(e.getMessage(), e);
 		}

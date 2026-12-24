@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.client.rest.internal;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -23,6 +24,7 @@ import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -30,6 +32,7 @@ import org.osgi.service.component.propertytypes.ServiceDescription;
 
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.Invocation;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -101,6 +104,7 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 				LOG.fine("[DDSR-Client] the broker takes no payload models; the contract goes without pins");
 				return Optional.empty();
 			}
+			requireNotLater(r);
 			String body = r.readEntity(String.class);
 			if (r.getStatus() / 100 != 2) {
 				throw new IllegalStateException("the broker refused a payload model (" + r.getStatus() + "): " + body);
@@ -165,9 +169,13 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 	 * Read a {@link Diagnostic} body regardless of HTTP status — the
 	 * broker emits one for 2xx and 4xx alike. Falls back to a
 	 * synthesised diagnostic if the body is empty or unparsable.
+	 *
+	 * @throws RetryLaterException when the broker cannot answer yet and
+	 *         says when to come back; that is no verdict on the request
 	 */
 	static Diagnostic readDiagnostic(Response r) {
 		try {
+			requireNotLater(r);
 			if (r.hasEntity() && saysInWords(r)) {
 				// The answer is a reason, not a document (#353): the
 				// broker's own refusals — no route, unreadable body, a
@@ -201,6 +209,21 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 			return synth(r.getStatus(), "HTTP " + r.getStatus() + " with empty body");
 		} finally {
 			r.close();
+		}
+	}
+
+	/**
+	 * A 503 that names a time to come back (#389). One without, or with a
+	 * date instead of seconds, stays an ordinary refusal.
+	 */
+	private static void requireNotLater(Response r) {
+		if (r.getStatus() != Response.Status.SERVICE_UNAVAILABLE.getStatusCode()) {
+			return;
+		}
+		String after = r.getHeaderString(HttpHeaders.RETRY_AFTER);
+		if (after != null && after.strip().matches("\\d{1,6}")) {
+			throw new RetryLaterException("the broker cannot answer yet (503), it asks to come back after "
+					+ after.strip() + " s", Duration.ofSeconds(Long.parseLong(after.strip())));
 		}
 	}
 

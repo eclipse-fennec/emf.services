@@ -14,9 +14,11 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.annotation.Annotation;
 import java.net.URI;
+import java.time.Duration;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +36,7 @@ import jakarta.ws.rs.core.Response;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -48,6 +51,7 @@ class CatalogHttpProxyTest {
 		private final Object entity;
 		private final boolean unreadable;
 		private final MediaType mediaType;
+		private String retryAfter;
 		boolean closed;
 
 		StubResponse(int status, Object entity, boolean unreadable) {
@@ -96,7 +100,9 @@ class CatalogHttpProxyTest {
 		@Override public Link.Builder getLinkBuilder(String relation) { return null; }
 		@Override public MultivaluedMap<String, Object> getMetadata() { return new MultivaluedHashMap<>(); }
 		@Override public MultivaluedMap<String, String> getStringHeaders() { return new MultivaluedHashMap<>(); }
-		@Override public String getHeaderString(String name) { return null; }
+		@Override public String getHeaderString(String name) {
+			return "Retry-After".equalsIgnoreCase(name) ? retryAfter : null;
+		}
 	}
 
 	private static Diagnostic diagnostic(DiagnosticSeverity severity, int code) {
@@ -104,6 +110,25 @@ class CatalogHttpProxyTest {
 		d.setSeverity(severity);
 		d.setCode(code);
 		return d;
+	}
+
+	@Test
+	void aBrokerThatIsNotReadyYetIsNotARefusal() {
+		StubResponse notYet = new StubResponse(503, null, false);
+		notYet.retryAfter = "5";
+		assertThatThrownBy(() -> CatalogHttpProxy.readDiagnostic(notYet)).isInstanceOfSatisfying(
+				RetryLaterException.class, later -> {
+					assertThat(later.after()).isEqualTo(Duration.ofSeconds(5));
+					assertThat(RetryLaterException.pauseAfter(new IllegalStateException(later), 2_000, 30_000)
+							.getAsLong()).isBetween(5_000L, 6_000L);
+				});
+		assertThat(notYet.closed).isTrue();
+
+		StubResponse saysNothing = new StubResponse(503, null, false);
+		assertThat(CatalogHttpProxy.readDiagnostic(saysNothing).getCode()).isEqualTo(503);
+		StubResponse aDate = new StubResponse(503, null, false);
+		aDate.retryAfter = "Wed, 21 Oct 2026 07:28:00 GMT";
+		assertThat(CatalogHttpProxy.readDiagnostic(aDate).getCode()).isEqualTo(503);
 	}
 
 	@Test

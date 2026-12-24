@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
-import { DdsrServiceError, dataAsText, readStructured } from '@ddsr/client';
+import { DdsrServiceError, KeysUnavailableError, dataAsText, readStructured } from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation } from '@ddsr/model';
 import { MqttFlavorPlugin } from '../src/mqtt-flavor-plugin';
 import { MqttOperationServer } from '../src/mqtt-operation-server';
@@ -1044,6 +1044,15 @@ describe('who calls, over messaging', () => {
 
     expect(outcome.error?.message).toMatch(/needs a verified caller/);
     expect(outcome.error?.message).not.toMatch(/signature/);
+    expect(asked).toBe(0);
+  });
+
+  it('says it cannot verify its callers while the signing keys are not to be had', async () => {
+    const { outcome, asked } = await call('shop:payment-writer', {
+      verifier: { verify: async () => { throw new KeysUnavailableError('ECONNREFUSED'); } },
+    });
+
+    expect(outcome.error?.message).toMatch(/cannot verify its callers right now/);
     expect(asked).toBe(0);
   });
 

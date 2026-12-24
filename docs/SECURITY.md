@@ -282,7 +282,8 @@ one over its `JwtVerifier`; TS: `MqttOperationServer({ verifier })`) and
 asks `CallGuard` about the operation — the decision REST makes. A token
 that does not verify is `401` even for an open operation, a token on a
 node without a verifier is `401`, the refusal reaches the caller as a
-`Diagnostic` with code `401`/`403` and the reason, and the handler is
+`Diagnostic` with code `401`/`403` (`503` while the signing keys are not
+available, §7a) and the reason, and the handler is
 never asked; a stream is refused at `open`, its session ends with the
 same `Diagnostic`. A broadcast is not checked per message (nobody calls
 it) and stays the ACL's. The generic messaging distribution announces
@@ -427,6 +428,19 @@ a credential into a principal:
   `org.eclipse.fennec.services.security.jwt`: `issuer`, `jwks.uri`,
   `audiences`, `scope.claim`, `clock.skew.seconds`) and only by
   configuration.
+- While the issuer's signing keys cannot be fetched, a token can be
+  neither accepted nor called wrong: the answer is `503` with
+  `Retry-After: 1`, not `401` (#389). A failed fetch is repeated after a
+  second at the earliest, so a node that started before its issuer
+  accepts tokens shortly after the issuer is there. Successful fetches are
+  limited to two in 30 seconds; the log says when the keys are missing
+  and when they are back. The RSA export and the contract announcement of a
+  Java node keep to the time a `503` names: they try again after two to
+  three seconds (or the named time, if longer) instead of doubling their
+  pause. They do the same while the node gets no token of its own because
+  the token endpoint is unreachable or answers `5xx`; a refused client
+  (`4xx`) still waits longer each time. TypeScript answers the same way, without the
+  limit.
 - `CallPrincipal` (api bundle, next to `CallOrigin`) carries the
   verified model `Principal` on the calling thread, for the broker core.
 

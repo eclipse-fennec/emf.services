@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.security.jwt.internal;
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
+import org.eclipse.fennec.services.security.jwt.JwtVerifier.KeysUnavailableException;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier.TokenRejectedException;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -35,6 +36,8 @@ public final class JwtTokenVerifier implements TokenVerifier {
 	public Principal verify(String token) {
 		try {
 			return verifier.verify(token).model();
+		} catch (KeysUnavailableException unavailable) {
+			throw new IllegalStateException(unavailable.getMessage(), unavailable);
 		} catch (TokenRejectedException rejected) {
 			throw new IllegalArgumentException(rejected.getMessage(), rejected);
 		}

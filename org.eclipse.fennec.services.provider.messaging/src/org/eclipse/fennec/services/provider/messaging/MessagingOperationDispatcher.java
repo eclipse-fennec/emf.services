@@ -331,6 +331,9 @@ public final class MessagingOperationDispatcher {
 				// The reason is for the log, never for the caller.
 				LOG.info("[DDSR-MSG] 401 " + spanNameOf(placed) + ": " + rejected.getMessage());
 				return new Guarded(null, new Refusal(CallGuard.UNAUTHENTICATED, operation.getName(), List.of()));
+			} catch (IllegalStateException unavailable) {
+				LOG.info("[DDSR-MSG] 503 " + spanNameOf(placed) + ": " + unavailable.getMessage());
+				return new Guarded(null, new Refusal(CallGuard.UNAVAILABLE, operation.getName(), List.of()));
 			}
 		}
 		Optional<Refusal> refused = CallGuard.check(operation, caller);

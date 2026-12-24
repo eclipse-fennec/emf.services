@@ -25,9 +25,12 @@ import type { ServiceOperation } from '@ddsr/model';
 import { toArray } from './emf-util.js';
 import { demandsAuthentication, effectiveRequirement } from './security-requirements.js';
 
-/** Why a call is not made: 401 without a caller, 403 naming the scopes it lacks. */
+/**
+ * Why a call is not made: 401 without a caller, 403 naming the scopes it
+ * lacks, 503 when whether there is a verified caller cannot be told now.
+ */
 export interface CallRefusal {
-  readonly status: 401 | 403;
+  readonly status: 401 | 403 | 503;
   /** What was called — an operation's name. */
   readonly what: string;
   /** For 403, the scopes the caller lacks; public in the contract, so they may be told. */

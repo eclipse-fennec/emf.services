@@ -16,8 +16,10 @@ package org.eclipse.fennec.services.examples.payment.internal;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Objects;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.OptionalLong;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.logging.Level;
@@ -28,6 +30,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.Registration;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.BoolProperty;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.UpdatePolicy;
@@ -82,7 +85,9 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  * Both run once the Jakarta REST whiteboard lists the resource, not on
  * activation: a provider is announced only while it can be called (FR-P3).
  * Activation and every change of the runtime's {@code service.changecount}
- * ask again, on a thread of this component.
+ * ask again, on a thread of this component. So does a failed attempt: a
+ * broker or a token issuer that is not up yet is no reason to stay unknown
+ * until the next restart (#389).
  *
  * <p>On deactivate the publication is withdrawn.
  */
@@ -174,8 +179,16 @@ public final class PaymentPublisher {
 	private static final String RESOURCE_NAME = "ddsr-example-payment";
 
 	/** Publishing calls the broker; not on the whiteboard's thread. */
-	private final ExecutorService publishing = Executors.newSingleThreadExecutor(
+	private final ScheduledThreadPoolExecutor publishing = new ScheduledThreadPoolExecutor(1,
 			r -> new Thread(r, "payment-publisher"));
+
+	private static final long FIRST_WAIT = 1_000;
+	private static final long LONGEST_WAIT = 30_000;
+	private static final long ASKED_WAIT = 2_000;
+
+	private long wait = FIRST_WAIT;
+	private int attempts;
+	private ScheduledFuture<?> retry;
 
 	private Config config;
 	private boolean closed;
@@ -193,6 +206,8 @@ public final class PaymentPublisher {
 
 	@Activate
 	void activate(Config config) {
+		// A retry still waiting must not outlive the component.
+		publishing.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
 		synchronized (this) {
 			this.config = config;
 		}
@@ -240,6 +255,7 @@ public final class PaymentPublisher {
 	}
 
 	private void publish(Config config) {
+		attempts++;
 		try {
 			ServiceInterface paymentApi = ensurePaymentCatalogEntry();
 
@@ -265,9 +281,26 @@ public final class PaymentPublisher {
 			this.registration = client.provider().publish(provider, impl);
 			LOG.info("[DDSR-Payment-Java] published " + config.provider_name()
 					+ " at " + url + " (SI ref → " + entryUrl
-					+ ") — registration=" + (registration != null ? "ok" : "null"));
-		} catch (Throwable t) {
-			LOG.log(Level.WARNING, "[DDSR-Payment-Java] publish FAILED", t);
+					+ ") — registration=" + (registration != null ? "ok" : "null")
+					+ (attempts > 1 ? " after " + attempts + " attempts" : ""));
+		} catch (RuntimeException failure) {
+			LOG.log(attempts == 1 ? Level.WARNING : Level.FINE,
+					"[DDSR-Payment-Java] publish FAILED (attempt " + attempts + "), it is tried again", failure);
+			releaseResourceSet();
+			retryAfter(failure);
+		}
+	}
+
+	/** One retry waits at a time; the resource being deployed anew may have asked in between. */
+	private void retryAfter(RuntimeException failure) {
+		if (retry != null) {
+			retry.cancel(false);
+		}
+		OptionalLong asked = RetryLaterException.pauseAfter(failure, ASKED_WAIT, LONGEST_WAIT);
+		long pause = asked.orElse(wait);
+		wait = asked.isPresent() ? FIRST_WAIT : Math.min(wait * 2, LONGEST_WAIT);
+		if (!publishing.isShutdown()) {
+			retry = publishing.schedule(this::publishOnceServed, pause, TimeUnit.MILLISECONDS);
 		}
 	}
 
@@ -311,6 +344,10 @@ public final class PaymentPublisher {
 			}
 			registration = null;
 		}
+		releaseResourceSet();
+	}
+
+	private void releaseResourceSet() {
 		if (catalogEntryResourceSet != null) {
 			rsObjects.ungetService(catalogEntryResourceSet);
 			catalogEntryResourceSet = null;

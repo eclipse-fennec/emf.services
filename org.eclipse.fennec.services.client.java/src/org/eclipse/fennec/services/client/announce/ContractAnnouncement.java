@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.client.announce;
 
+import java.util.OptionalLong;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -28,6 +29,7 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.Registration;
 import org.osgi.service.component.annotations.Activate;
@@ -63,7 +65,6 @@ import org.osgi.service.component.annotations.Reference;
  * ({@link ServedContract#announcementFor}).
  */
 @Component(
-		service = {},
 		configurationPid = ServedContract.ANNOUNCEMENT_PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class ContractAnnouncement {
@@ -92,6 +93,9 @@ public class ContractAnnouncement {
 	/** The longest wait between two attempts, and the wait after a refusal. */
 	long longestWait = 30_000;
 
+	/** The shortest wait when the broker asked to come back later; up to half of it is added at random. */
+	long askedWait = 2_000;
+
 	private Registration registration;
 	private ScheduledExecutorService retries;
 	private boolean closed;
@@ -100,6 +104,8 @@ public class ContractAnnouncement {
 	private String where;
 	private int attempts;
 	private long wait;
+	/** What the broker asked for with its last answer, if anything. */
+	private OptionalLong asked = OptionalLong.empty();
 	private boolean refusalReported;
 
 	/**
@@ -121,7 +127,8 @@ public class ContractAnnouncement {
 	 * is tried again (#304) — after one second, doubling up to thirty —
 	 * until it is announced or this component goes; a broker that refused
 	 * the contract is asked again only at the longest interval, since a
-	 * refusal seldom changes by itself.
+	 * refusal seldom changes by itself. One that cannot answer yet and says
+	 * when to come back is asked again about then (#389).
 	 */
 	@Activate
 	void activate() {
@@ -141,8 +148,15 @@ public class ContractAnnouncement {
 	}
 
 	private void schedule() {
-		long next = wait;
-		wait = Math.min(wait * 2, longestWait);
+		long next;
+		if (asked.isPresent()) {
+			// The broker is there and only not ready yet: no reason to ask less often.
+			next = asked.getAsLong();
+			wait = firstWait;
+		} else {
+			next = wait;
+			wait = Math.min(wait * 2, longestWait);
+		}
 		try {
 			retries.schedule(() -> {
 				if (!attempt()) {
@@ -160,6 +174,7 @@ public class ContractAnnouncement {
 			return true;
 		}
 		attempts++;
+		asked = OptionalLong.empty();
 		ServiceImplementation implementation = served.implementation();
 		ServiceInterface contract = contract();
 		try {
@@ -186,6 +201,7 @@ public class ContractAnnouncement {
 					+ entryUrl + ")" + (attempts > 1 ? " after " + attempts + " attempts" : ""));
 			return true;
 		} catch (RuntimeException failure) {
+			asked = RetryLaterException.pauseAfter(failure, askedWait, longestWait);
 			if (attempts == 1) {
 				LOG.log(Level.WARNING, "[DDSR] publishing " + contract.getName()
 						+ " failed — it keeps being served and is tried again", failure);

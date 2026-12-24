@@ -13,7 +13,7 @@
 
 import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
-import { bearerScheme, checkCall, declaredCode, declaredRaisedBy, toArray } from '@ddsr/client';
+import { KeysUnavailableError, bearerScheme, checkCall, declaredCode, declaredRaisedBy, toArray } from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
   MqttRpcClientLike,
@@ -194,6 +194,10 @@ export class MqttOperationServer {
       try {
         scopes = (await this.options.verifier.verify(token)).scopes;
       } catch (rejected) {
+        if (rejected instanceof KeysUnavailableError) {
+          this.log(`503 ${name}: ${rejected.message}`);
+          return { status: 503, what: name, missing: [], reason: `${name} cannot verify its callers right now` };
+        }
         this.log(`401 ${name}: ${String((rejected as Error)?.message ?? rejected)}`);
         return unauthorized;
       }

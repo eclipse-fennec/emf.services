@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
 import type { RestFlavor, SecurityRequirement, ServiceInterface } from '@ddsr/model';
-import { TokenRejectedError } from '@ddsr/client';
+import { TokenRejectedError, KeysUnavailableError } from '@ddsr/client';
 import type { JwtVerifier, VerifiedPrincipal } from '@ddsr/client';
 import { restDispatcher } from '../src/operation-dispatch';
 
@@ -99,6 +99,15 @@ describe('restDispatcher security', () => {
   it('turns a token that does not verify away with 401', async () => {
     expect((await call(restDispatcher(ledger(), implementation, { verifier }), '/version', 'forged'))?.status)
       .toBe(401);
+  });
+
+  it('answers 503, not 401, while the signing keys are not to be had', async () => {
+    const waiting: JwtVerifier = { verify: async () => { throw new KeysUnavailableError('ECONNREFUSED'); } };
+    const answer = await call(restDispatcher(ledger(), implementation, { verifier: waiting }), '/balance', 'reader');
+
+    expect(answer?.status).toBe(503);
+    expect(answer?.headers).toEqual({ 'Retry-After': '1' });
+    expect(answer?.body).toBeUndefined();
   });
 
   it('serves a caller holding the role and refuses one without it, naming it', async () => {

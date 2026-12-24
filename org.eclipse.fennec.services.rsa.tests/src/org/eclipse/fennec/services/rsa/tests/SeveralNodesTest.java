@@ -1,0 +1,238 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+package org.eclipse.fennec.services.rsa.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Dictionary;
+import java.util.Hashtable;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+import org.eclipse.fennec.services.client.DdsrClient;
+import org.eclipse.fennec.services.client.EventSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
+import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.framework.ServiceReference;
+import org.osgi.framework.dto.ServiceReferenceDTO;
+import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
+import org.osgi.service.component.runtime.ServiceComponentRuntime;
+import org.osgi.service.component.runtime.dto.ComponentConfigurationDTO;
+import org.osgi.service.component.runtime.dto.ComponentDescriptionDTO;
+import org.osgi.service.component.runtime.dto.SatisfiedReferenceDTO;
+import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
+import org.osgi.test.common.annotation.InjectBundleContext;
+import org.osgi.test.common.annotation.InjectService;
+import org.osgi.test.junit5.context.BundleContextExtension;
+import org.osgi.test.junit5.service.ServiceExtension;
+
+/**
+ * Several nodes in one framework (#397). No broker is there: what is
+ * tested is which part binds which, and that a node comes and goes
+ * without the other noticing.
+ */
+@ExtendWith(BundleContextExtension.class)
+@ExtendWith(ServiceExtension.class)
+class SeveralNodesTest {
+
+	private static final String CONSUMER = "org.eclipse.fennec.services.rsa.consumer";
+
+	private static final String PROVIDER = "org.eclipse.fennec.services.rsa.provider";
+
+	private static final String NODE = "fennec.node";
+
+	@InjectBundleContext
+	BundleContext context;
+
+	@InjectService
+	ConfigurationAdmin configurations;
+
+	@InjectService
+	ServiceComponentRuntime components;
+
+	private final List<Configuration> roles = new ArrayList<>();
+
+	@AfterEach
+	void nothingIsLeftBehind() throws Exception {
+		for (Configuration role : roles) {
+			role.delete();
+		}
+		roles.clear();
+		await("every client is gone", () -> services(DdsrClient.class, null).isEmpty());
+		await("every derived configuration is gone", () -> derived().isEmpty());
+	}
+
+	@Test
+	@DisplayName("a node that comes later and goes earlier is not noticed by the one that stays")
+	void theOtherNodeStays() throws Exception {
+		role("portal", "fennec.rest", "fennec.rest");
+		await("the first node is up", () -> isUp("(fennec.node=portal)"));
+		List<Object> before = idsOf("(fennec.node=portal)");
+
+		Configuration matter = role("matter", "fennec.mqtt", "fennec.rest");
+		await("the second node is up", () -> isUp("(fennec.node=matter)"));
+		nobodyIsBoundAcross();
+		assertThat(idsOf("(fennec.node=portal)")).isEqualTo(before);
+
+		roles.remove(matter);
+		matter.delete();
+		await("the second node is gone", () -> services(null, "(fennec.node=matter)").isEmpty());
+		assertThat(idsOf("(fennec.node=portal)")).as("the same services, none registered anew").isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("a named role beside an unnamed one writes nothing, and the node that runs keeps running")
+	void namedAndUnnamedDoNotMix() throws Exception {
+		Dictionary<String, Object> other = new Hashtable<>();
+		other.put("broker.url", "http://localhost:1/ddsr/rest");
+		// The provider's plain PID and a named consumer: two components of
+		// the role bundle, and one set of components below them.
+		other.put("manage.http", false);
+		other.put("public.url", "http://localhost:2");
+		Configuration provider = configurations.getConfiguration(PROVIDER, "?");
+		roles.add(provider);
+		provider.update(other);
+		// No admin: this launch holds no distribution over REST.
+		await("the unnamed node is up", () -> services(DdsrClient.class, null).size() == 1);
+		List<Object> before = idsOf("(objectClass=" + DdsrClient.class.getName() + ")");
+
+		role("matter", "fennec.mqtt", "fennec.rest");
+		Thread.sleep(1_000);
+
+		assertThat(services(null, "(fennec.node=matter)")).isEmpty();
+		assertThat(idsOf("(objectClass=" + DdsrClient.class.getName() + ")")).isEqualTo(before);
+	}
+
+	@Test
+	@DisplayName("two nodes that hear over MQTT have an event connection each")
+	void twoEventConnections() throws Exception {
+		role("a", "fennec.mqtt", "fennec.mqtt");
+		role("b", "fennec.mqtt", "fennec.mqtt");
+		await("both nodes are up", () -> isUp("(fennec.node=a)") && isUp("(fennec.node=b)"));
+
+		nobodyIsBoundAcross();
+		assertThat(services(EventSource.class, "(ddsr.event.transport=mqtt)")).hasSize(2);
+		Configuration[] links = configurations.listConfigurations("(osgi.messaging.name=fennec.services.client.events.*)");
+		assertThat(links == null ? List.of() : Arrays.asList(links)).as("one messaging instance each").hasSize(2);
+	}
+
+	private Configuration role(String node, String calls, String hears) throws Exception {
+		Configuration role = configurations.getFactoryConfiguration(CONSUMER, node, "?");
+		Dictionary<String, Object> properties = new Hashtable<>();
+		properties.put("broker.url", "http://localhost:1/ddsr/rest");
+		properties.put("mqtt.url", "tcp://localhost:1");
+		properties.put("registry.name", node);
+		properties.put("flavor", calls);
+		properties.put("discovery.flavor", hears);
+		role.update(properties);
+		roles.add(role);
+		return role;
+	}
+
+	private boolean isUp(String filter) {
+		return services(DdsrClient.class, filter).size() == 1
+				&& services(RemoteServiceAdmin.class, filter).size() == 1 && waiting().isEmpty();
+	}
+
+	/** Every reference bound to a part of a node is bound by a part of the same node. */
+	private void nobodyIsBoundAcross() {
+		int checked = 0;
+		Collection<ComponentDescriptionDTO> described = components.getComponentDescriptionDTOs();
+		for (ComponentDescriptionDTO description : described) {
+			for (ComponentConfigurationDTO component : components.getComponentConfigurationDTOs(description)) {
+				if (!description.name.startsWith("org.eclipse.fennec.services.")) {
+					continue;
+				}
+				Object own = component.properties.get(NODE);
+				for (SatisfiedReferenceDTO reference : component.satisfiedReferences) {
+					if (reference.name.endsWith("Listener")) {
+						// A whiteboard is handed everybody and chooses itself.
+						continue;
+					}
+					for (ServiceReferenceDTO bound : reference.boundServices) {
+						Object theirs = bound.properties.get(NODE);
+						if (theirs != null || own != null && isPartOfANode(bound)) {
+							assertThat(theirs).as(description.name + " of " + own + " binds " + reference.name)
+									.isEqualTo(own);
+							checked++;
+						}
+					}
+				}
+			}
+		}
+		assertThat(checked).as("references between parts of a node").isGreaterThan(10);
+	}
+
+	private static boolean isPartOfANode(ServiceReferenceDTO service) {
+		String[] types = (String[]) service.properties.get(Constants.OBJECTCLASS);
+		return Arrays.stream(types).anyMatch(type -> type.startsWith("org.eclipse.fennec.services.client.")
+				&& !type.endsWith(".CallTracer"));
+	}
+
+	private List<Object> idsOf(String filter) {
+		return services(null, filter).stream().map(service -> service.getProperty(Constants.SERVICE_ID)).sorted()
+				.toList();
+	}
+
+	private List<ServiceReference<?>> services(Class<?> type, String filter) {
+		try {
+			ServiceReference<?>[] found = context.getAllServiceReferences(type == null ? null : type.getName(), filter);
+			return found == null ? List.of() : List.of(found);
+		} catch (InvalidSyntaxException broken) {
+			throw new IllegalArgumentException(broken);
+		}
+	}
+
+	private List<String> derived() {
+		try {
+			Configuration[] left = configurations.listConfigurations("(service.pid=org.eclipse.fennec.services.*)");
+			return left == null ? List.of() : Arrays.stream(left).map(Configuration::getPid).toList();
+		} catch (Exception unreadable) {
+			throw new IllegalStateException(unreadable);
+		}
+	}
+
+	/** What is configured and does not come up, and for which reference. */
+	private List<String> waiting() {
+		List<String> waiting = new ArrayList<>();
+		for (ComponentDescriptionDTO description : components.getComponentDescriptionDTOs()) {
+			for (ComponentConfigurationDTO component : components.getComponentConfigurationDTOs(description)) {
+				// Not a failed activation: the endpoint bridge asks the
+				// broker while it starts, and here is none.
+				if (component.state == ComponentConfigurationDTO.UNSATISFIED_REFERENCE) {
+					waiting.add(description.name + " for " + Arrays.stream(component.unsatisfiedReferences)
+							.map(reference -> reference.name + reference.target).toList());
+				}
+			}
+		}
+		return waiting;
+	}
+
+	private void await(String what, BooleanSupplier condition) throws InterruptedException {
+		long until = System.nanoTime() + 10_000_000_000L;
+		while (!condition.getAsBoolean()) {
+			assertThat(System.nanoTime() < until).as(() -> "waited 10 s: " + what + "; waiting are " + waiting()).isTrue();
+			Thread.sleep(50);
+		}
+	}
+}

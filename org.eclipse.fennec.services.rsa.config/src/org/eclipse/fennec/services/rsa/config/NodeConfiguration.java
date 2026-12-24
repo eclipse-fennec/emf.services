@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.config;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -35,6 +36,8 @@ abstract class NodeConfiguration {
 
 	private DerivedConfigurations derived;
 
+	private String node;
+
 	/** Whether this node serves endpoints, i.e. whether it has an HTTP stack. */
 	abstract boolean serves();
 
@@ -44,8 +47,13 @@ abstract class NodeConfiguration {
 	/** How this node names itself in the log. */
 	abstract String name();
 
-	void start(ConfigurationAdmin admin, RsaSettings settings) {
-		derived = new DerivedConfigurations(admin, name());
+	/**
+	 * @param configuration the role's configuration as it was delivered; its
+	 *        PID says which node of the framework this is (#397)
+	 */
+	void start(ConfigurationAdmin admin, RsaSettings settings, Map<String, Object> configuration) {
+		node = NodeScope.nodeOf(configuration);
+		derived = new DerivedConfigurations(admin, label());
 		apply(settings);
 	}
 
@@ -61,6 +69,10 @@ abstract class NodeConfiguration {
 		apply(settings);
 	}
 
+	private String label() {
+		return node == null ? name() : name() + " '" + node + "'";
+	}
+
 	void stop() {
 		if (derived != null) {
 			derived.close();
@@ -71,7 +83,7 @@ abstract class NodeConfiguration {
 	private void apply(RsaSettings settings) {
 		List<String> problems = SettingsChecks.problems(settings, serves());
 		if (!problems.isEmpty()) {
-			String message = "[DDSR] the " + name() + " configuration cannot be used: "
+			String message = "[DDSR] the " + label() + " configuration cannot be used: "
 					+ String.join("; ", problems);
 			LOG.severe(message);
 			// Failing here is the point: the node wrote nothing, and the
@@ -79,11 +91,15 @@ abstract class NodeConfiguration {
 			// surfacing minutes later as an export nobody can explain.
 			throw new ComponentException(message);
 		}
-		SettingsChecks.mismatches(settings).forEach(note -> LOG.warning("[DDSR] " + name() + ": " + note));
+		SettingsChecks.mismatches(settings).forEach(note -> LOG.warning("[DDSR] " + label() + ": " + note));
 		try {
-			derived.apply(plan(settings));
+			derived.apply(NodeScope.scope(plan(settings), node));
 		} catch (IOException failure) {
-			throw new ComponentException("[DDSR] the " + name() + " could not write its configurations", failure);
+			throw new ComponentException("[DDSR] the " + label() + " could not write its configurations", failure);
+		} catch (IllegalStateException conflict) {
+			String message = "[DDSR] the " + label() + " wrote nothing: " + conflict.getMessage();
+			LOG.severe(message);
+			throw new ComponentException(message, conflict);
 		}
 	}
 }

@@ -73,10 +73,10 @@ public class AmqpDiscoveryProvider implements ServiceDiscovery {
 		String broker_url();
 	}
 
-	@Reference
+	@Reference(name = "client")
 	private DdsrClient client;
 
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "catalog", target = "(ddsr.broker.transport=rest)")
 	private BrokerCatalog catalog;
 
 	@Reference(target = "(emf.name=services)")
@@ -89,7 +89,7 @@ public class AmqpDiscoveryProvider implements ServiceDiscovery {
 	 * better way to learn that than a stream that quietly arrives on the
 	 * other transport.
 	 */
-	@Reference(target = "(ddsr.event.transport=amqp)")
+	@Reference(name = "events", target = "(ddsr.event.transport=amqp)")
 	private EventSource events;
 
 	private Config config;

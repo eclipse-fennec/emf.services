@@ -1,0 +1,141 @@
+-library: enableOSGi-Test, enableJakartaREST
+
+# The library's own second HTTP stack stays out.
+jersey.deps:
+
+-runfw: org.apache.felix.framework
+
+-runee: JavaSE-21
+
+-runsystemcapabilities: ${native_capability}
+
+-runproperties: org.osgi.service.http.port=-1
+
+# The JAX-RS stack the other launches of this workspace run on: client.rest
+# names none.
+-resolve.effective: active;skip:="osgi.service"
+
+-runblacklist: \
+	bnd.identity;id='org.osgi.service.cm',\
+	bnd.identity;id='org.apache.felix.http.jetty',\
+	bnd.identity;id='org.apache.aries.spifly.dynamic.framework.extension'
+
+-runrequires: \
+	bnd.identity;id='org.eclipse.fennec.services.rsa.tests',\
+	bnd.identity;id='org.eclipse.fennec.services.rsa',\
+	bnd.identity;id='org.eclipse.fennec.services.rsa.config',\
+	bnd.identity;id='org.eclipse.fennec.services.rsa.topology',\
+	bnd.identity;id='org.eclipse.fennec.services.rsa.discovery.rest',\
+	bnd.identity;id='org.eclipse.fennec.services.rsa.discovery.mqtt',\
+	bnd.identity;id='org.eclipse.fennec.emf.osgi.eobject.registry',\
+	bnd.identity;id='org.eclipse.fennec.services.client.java',\
+	bnd.identity;id='org.eclipse.fennec.services.client.rest',\
+	bnd.identity;id='org.eclipse.fennec.services.client.messaging',\
+	bnd.identity;id='org.gecko.messaging.mqtt3',\
+	bnd.identity;id='org.gecko.messaging.amqp',\
+	bnd.identity;id='org.apache.felix.configadmin',\
+	bnd.identity;id='org.eclipse.osgitech.rest',\
+	bnd.identity;id='org.eclipse.osgitech.rest.servlet.whiteboard',\
+	bnd.identity;id='org.apache.felix.http.jetty12',\
+	bnd.identity;id='org.eclipse.osgitech.rest.sse',\
+	bnd.identity;id='org.apache.aries.spifly.dynamic.bundle',\
+	bnd.identity;id='org.objectweb.asm.util',\
+	bnd.identity;id='org.objectweb.asm.tree.analysis',\
+	bnd.identity;id='slf4j.simple'
+
+-runbundles: \
+	assertj-core;version='[3.27.7,3.27.8)',\
+	com.grack.nanojson;version='[1.10.0,1.10.1)',\
+	com.rabbitmq.client;version='[5.37.0,5.37.1)',\
+	io.cloudevents.model;version='[1.0.2,1.0.3)',\
+	io.netty.buffer;version='[4.2.20,4.2.21)',\
+	io.netty.codec-base;version='[4.2.20,4.2.21)',\
+	io.netty.common;version='[4.2.20,4.2.21)',\
+	io.netty.handler;version='[4.2.20,4.2.21)',\
+	io.netty.resolver;version='[4.2.20,4.2.21)',\
+	io.netty.transport;version='[4.2.20,4.2.21)',\
+	io.netty.transport-native-unix-common;version='[4.2.20,4.2.21)',\
+	jakarta.activation-api;version='[2.1.4,2.1.5)',\
+	jakarta.annotation-api;version='[2.1.1,2.1.2)',\
+	jakarta.inject.jakarta.inject-api;version='[2.0.1,2.0.2)',\
+	jakarta.validation.jakarta.validation-api;version='[3.0.2,3.0.3)',\
+	jakarta.ws.rs-api;version='[3.1.0,3.1.1)',\
+	jakarta.xml.bind-api;version='[4.0.5,4.0.6)',\
+	javassist;version='[3.33.0,3.33.1)',\
+	junit-jupiter-api;version='[5.14.5,5.14.6)',\
+	junit-jupiter-engine;version='[5.14.5,5.14.6)',\
+	junit-jupiter-params;version='[5.14.5,5.14.6)',\
+	junit-platform-commons;version='[1.14.5,1.14.6)',\
+	junit-platform-engine;version='[1.14.5,1.14.6)',\
+	junit-platform-launcher;version='[1.14.5,1.14.6)',\
+	net.bytebuddy.byte-buddy;version='[1.18.17,1.18.18)',\
+	org.apache.aries.spifly.dynamic.bundle;version='[1.3.8,1.3.9)',\
+	org.apache.commons.commons-fileupload;version='[1.6.0,1.6.1)',\
+	org.apache.commons.commons-io;version='[2.22.0,2.22.1)',\
+	org.apache.felix.configadmin;version='[1.10.0,1.10.1)',\
+	org.apache.felix.http.jetty12;version='[1.1.10,1.1.11)',\
+	org.apache.felix.http.servlet-api;version='[6.1.0,6.1.1)',\
+	org.apache.felix.scr;version='[2.3.0,2.3.1)',\
+	org.eclipse.emf.common;version='[2.47.0,2.47.1)',\
+	org.eclipse.emf.ecore;version='[2.44.0,2.44.1)',\
+	org.eclipse.emf.ecore.xmi;version='[2.41.0,2.41.1)',\
+	org.eclipse.fennec.emf.osgi.component.minimal;version='[1.1.0,1.1.1)',\
+	org.eclipse.fennec.emf.osgi.eobject.registry;version='[1.1.0,1.1.1)',\
+	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.services.client.messaging;version=snapshot,\
+	org.eclipse.fennec.services.client.rest;version=snapshot,\
+	org.eclipse.fennec.services.cloudevents;version=snapshot,\
+	org.eclipse.fennec.services.flavor.messaging;version=snapshot,\
+	org.eclipse.fennec.services.flavor.rest;version=snapshot,\
+	org.eclipse.fennec.services.messaging;version=snapshot,\
+	org.eclipse.fennec.services.model;version=snapshot,\
+	org.eclipse.fennec.services.rsa;version=snapshot,\
+	org.eclipse.fennec.services.rsa.config;version=snapshot,\
+	org.eclipse.fennec.services.rsa.discovery.mqtt;version=snapshot,\
+	org.eclipse.fennec.services.rsa.discovery.rest;version=snapshot,\
+	org.eclipse.fennec.services.rsa.tests;version=snapshot,\
+	org.eclipse.fennec.services.rsa.topology;version=snapshot,\
+	org.eclipse.fennec.services.runtime;version=snapshot,\
+	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
+	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot,\
+	org.eclipse.osgitech.rest;version='[1.3.0,1.3.1)',\
+	org.eclipse.osgitech.rest.servlet.whiteboard;version='[1.3.0,1.3.1)',\
+	org.eclipse.osgitech.rest.sse;version='[1.3.0,1.3.1)',\
+	org.eclipse.paho.client.mqttv3;version='[1.3.0,1.3.1)',\
+	org.eclipse.parsson.jakarta.json;version='[1.1.9,1.1.10)',\
+	org.gecko.messaging.amqp;version='[2.0.0,2.0.1)',\
+	org.gecko.messaging.api;version='[2.0.0,2.0.1)',\
+	org.gecko.messaging.core;version='[2.0.0,2.0.1)',\
+	org.gecko.messaging.mqtt3;version='[2.0.0,2.0.1)',\
+	org.glassfish.hk2.api;version='[3.0.6,3.0.7)',\
+	org.glassfish.hk2.external.aopalliance-repackaged;version='[3.0.6,3.0.7)',\
+	org.glassfish.hk2.locator;version='[3.0.6,3.0.7)',\
+	org.glassfish.hk2.osgi-resource-locator;version='[1.0.4,1.0.5)',\
+	org.glassfish.hk2.utils;version='[3.0.6,3.0.7)',\
+	org.glassfish.jersey.containers.jersey-container-servlet;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.containers.jersey-container-servlet-core;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.core.jersey-client;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.core.jersey-common;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.core.jersey-server;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.inject.jersey-hk2;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.media.jersey-media-jaxb;version='[3.1.12,3.1.13)',\
+	org.glassfish.jersey.media.jersey-media-sse;version='[3.1.12,3.1.13)',\
+	org.objectweb.asm;version='[9.11.1,9.11.2)',\
+	org.objectweb.asm.commons;version='[9.11.1,9.11.2)',\
+	org.objectweb.asm.tree;version='[9.11.1,9.11.2)',\
+	org.objectweb.asm.tree.analysis;version='[9.11.1,9.11.2)',\
+	org.objectweb.asm.util;version='[9.11.1,9.11.2)',\
+	org.opentest4j;version='[1.3.0,1.3.1)',\
+	org.osgi.service.component;version='[1.5.1,1.5.2)',\
+	org.osgi.service.event;version='[1.4.1,1.4.2)',\
+	org.osgi.service.jakartars;version='[2.0.0,2.0.1)',\
+	org.osgi.service.remoteserviceadmin;version='[1.1.0,1.1.1)',\
+	org.osgi.test.common;version='[1.4.0,1.4.1)',\
+	org.osgi.test.junit5;version='[1.4.0,1.4.1)',\
+	org.osgi.util.converter;version='[1.0.9,1.0.10)',\
+	org.osgi.util.function;version='[1.2.0,1.2.1)',\
+	org.osgi.util.promise;version='[1.3.0,1.3.1)',\
+	org.osgi.util.pushstream;version='[1.1.0,1.1.1)',\
+	slf4j.api;version='[2.0.20,2.0.21)',\
+	slf4j.simple;version='[2.0.20,2.0.21)'

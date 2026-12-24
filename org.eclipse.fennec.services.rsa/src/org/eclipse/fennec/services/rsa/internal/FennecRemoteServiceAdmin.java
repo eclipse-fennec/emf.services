@@ -139,20 +139,20 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	 * <p>A node that exports nothing points this at
 	 * {@link NothingIsExported}.
 	 */
-	@Reference
+	@Reference(name = "distribution")
 	private FlavorDistribution distribution;
 
 	/** The discovery that announces what this admin exports, likewise named. */
-	@Reference
+	@Reference(name = "discovery")
 	private ServiceDiscovery discovery;
 
-	@Reference
+	@Reference(name = "models")
 	private ServiceModels models;
 
-	@Reference
+	@Reference(name = "client")
 	private DdsrClient client;
 
-	@Reference
+	@Reference(name = "proxies")
 	private ServiceProxyFactory proxies;
 
 	@Reference

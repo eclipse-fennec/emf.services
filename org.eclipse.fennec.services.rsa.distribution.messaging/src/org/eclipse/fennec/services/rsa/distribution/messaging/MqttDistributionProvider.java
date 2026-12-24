@@ -26,6 +26,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.provider.messaging.BearerSchemes;
 import org.eclipse.fennec.services.provider.messaging.MessagingDistribution;
@@ -138,8 +139,10 @@ public class MqttDistributionProvider implements FlavorDistribution {
 		String scope_claim() default "scope";
 	}
 
-	@Reference
+	@Reference(name = "distribution")
 	private MessagingDistribution distribution;
+
+	private String node;
 
 	private Config config;
 
@@ -154,8 +157,9 @@ public class MqttDistributionProvider implements FlavorDistribution {
 	private boolean active;
 
 	@Activate
-	void activate(BundleContext context, Config config) {
+	void activate(BundleContext context, Config config, Map<String, Object> configuration) {
 		this.config = config;
+		this.node = FennecNode.of(configuration);
 		String uuid = context.getProperty(Constants.FRAMEWORK_UUID);
 		this.frameworkTag = uuid == null || uuid.length() < 8 ? "local" : uuid.substring(0, 8);
 		synchronized (this) {
@@ -172,6 +176,9 @@ public class MqttDistributionProvider implements FlavorDistribution {
 		}
 		Hashtable<String, Object> properties = new Hashtable<>();
 		properties.put(FLAVOR_PROPERTY, CONFIG_TYPE);
+		if (node != null) {
+			properties.put(FennecNode.PROPERTY, node);
+		}
 		registration = context.registerService(FlavorDistribution.class, this, properties);
 		LOG.info("[DDSR] MQTT distribution ready — exports answer on " + broker
 				+ " under " + topicPrefix());

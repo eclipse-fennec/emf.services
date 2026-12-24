@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.rsa.config;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.fennec.services.rsa.config.RsaSettings.CallTimes;
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -201,8 +202,8 @@ public class RsaConsumer extends NodeConfiguration {
 	private ConfigurationAdmin configAdmin;
 
 	@Activate
-	void activate(Config config) {
-		start(configAdmin, settings(config));
+	void activate(Config config, Map<String, Object> configuration) {
+		start(configAdmin, settings(config), configuration);
 	}
 
 	@Modified

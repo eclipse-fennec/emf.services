@@ -24,6 +24,12 @@ importers:
       '@ddsr/client':
         specifier: workspace:*
         version: link:../../packages/ddsr-client
+      '@ddsr/conditions':
+        specifier: workspace:*
+        version: link:../../packages/ddsr-conditions
+      '@ddsr/conditions-model':
+        specifier: workspace:*
+        version: link:../../packages/ddsr-conditions-model
       '@ddsr/flavor-rest':
         specifier: workspace:*
         version: link:../../packages/ddsr-flavor-rest
@@ -186,6 +192,25 @@ importers:
         specifier: ^4.0.0
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(vite@8.3.5(@types/node@24.13.3)(esbuild@0.28.2)(tsx@4.22.3)(yaml@2.9.1))
 
+  packages/ddsr-conditions:
+    dependencies:
+      '@ddsr/client':
+        specifier: workspace:*
+        version: link:../ddsr-client
+      '@ddsr/conditions-model':
+        specifier: workspace:*
+        version: link:../ddsr-conditions-model
+      '@ddsr/conditions-stubs':
+        specifier: workspace:*
+        version: link:../ddsr-conditions-stubs
+    devDependencies:
+      typescript:
+        specifier: ~5.8.0
+        version: 5.8.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(vite@8.3.5(@types/node@24.13.3)(esbuild@0.28.2)(tsx@4.22.3)(yaml@2.9.1))
+
   packages/ddsr-conditions-model:
     dependencies:
       '@emfts/core':
@@ -198,6 +223,31 @@ importers:
       sax:
         specifier: ^1.4.3
         version: 1.6.0
+      typescript:
+        specifier: ~5.8.0
+        version: 5.8.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(vite@8.3.5(@types/node@24.13.3)(esbuild@0.28.2)(tsx@4.22.3)(yaml@2.9.1))
+
+  packages/ddsr-conditions-stubs:
+    dependencies:
+      '@ddsr/client':
+        specifier: workspace:*
+        version: link:../ddsr-client
+      '@ddsr/conditions-model':
+        specifier: workspace:*
+        version: link:../ddsr-conditions-model
+      '@ddsr/model':
+        specifier: workspace:*
+        version: link:../ddsr-model
+      '@emfts/core':
+        specifier: 0.3.0-next.4
+        version: 0.3.0-next.4(sax@1.6.0)
+    devDependencies:
+      '@ddsr/codegen':
+        specifier: workspace:*
+        version: link:../ddsr-codegen
       typescript:
         specifier: ~5.8.0
         version: 5.8.3

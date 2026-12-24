@@ -1,0 +1,28 @@
+{
+  "name": "@ddsr/conditions",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Waits for conditions over services (#388): told when one is satisfied, stops being so, or when the broker cannot be asked",
+  "license": "EPL-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ddsr/client": "workspace:*",
+    "@ddsr/conditions-model": "workspace:*",
+    "@ddsr/conditions-stubs": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.0",
+    "vitest": "^4.1.11"
+  }
+}

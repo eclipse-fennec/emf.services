@@ -1,0 +1,319 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+import { DdsrServiceError } from '@ddsr/client';
+import type { DdsrClient } from '@ddsr/client';
+import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
+import { getConditions } from '@ddsr/conditions-stubs';
+import type { Conditions } from '@ddsr/conditions-stubs';
+
+/** What a listener is told of a condition. */
+export interface ConditionStatus {
+  /** The id as the caller gave it. */
+  id: string;
+  satisfied: boolean;
+  /** The broker no longer has the condition; it is told again should it return. */
+  removed: boolean;
+  /** What each entry found; absent once it is removed. */
+  state?: ConditionState;
+}
+
+/** Told what becomes of a condition, one call at a time. */
+export interface ConditionListener {
+  /**
+   * The first status known, and every newer one. After the broker was
+   * away the same one may be told again.
+   */
+  changed(status: ConditionStatus): void;
+  /**
+   * Nothing is known any more, because the broker cannot be asked. Not
+   * the same as not satisfied: what already runs should stay running.
+   */
+  unknown?(): void;
+}
+
+/** Ends the following; a condition of the caller's own is removed. */
+export type Unfollow = () => Promise<void>;
+
+export interface RemoteConditionsOptions {
+  /** Where problems are said; default console.error. */
+  log?: (message: string) => void;
+}
+
+/** The stream is certainly open by then. */
+const SOON_MILLIS = 2_000;
+const REGULAR_MILLIS = 30_000;
+const LONGEST_RETRY_MILLIS = 30_000;
+const NO_CONSUMER_SESSION = 'NoConsumerSession';
+const INVALID_CONDITION = 'InvalidCondition';
+
+interface Watch {
+  id: string;
+  own?: ConditionDefinition;
+  listener: ConditionListener;
+  declared: boolean;
+  refused: boolean;
+  revision: number;
+  told?: ConditionStatus;
+  lost: boolean;
+  reported?: string;
+}
+
+/**
+ * Follows conditions evaluated beside the broker over one stream of
+ * changes, whatever their number - the twin of RemoteConditions in Java.
+ *
+ * The stream has no replay and does not say when it is open. So the
+ * states are asked for after it was opened, once more shortly after, and
+ * then every now and then; of two states the larger revision counts. When
+ * the stream ends, everything is unknown and starts over.
+ *
+ * Close it before the client. While it follows anything it keeps the
+ * process alive, as a connection does.
+ */
+export class RemoteConditions {
+  private readonly watches = new Set<Watch>();
+  private readonly log: (message: string) => void;
+  private remote: Conditions | undefined;
+  private changes: AsyncIterator<ConditionState> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryMillis = 1_000;
+  private closed = false;
+  /** One thing at a time, in the order it was asked for. */
+  private work: Promise<void> = Promise.resolve();
+
+  /**
+   * @param service finds the contract at the broker; undefined when it is not there
+   * @param consumerId how this client names itself to the broker
+   */
+  constructor(
+    private readonly service: () => Promise<Conditions | undefined>,
+    private readonly consumerId: () => string | undefined,
+    options: RemoteConditionsOptions = {},
+  ) {
+    this.log = options.log ?? (message => console.error(`[ddsr-conditions] ${message}`));
+  }
+
+  /** The conditions at the broker a client talks to. */
+  static of(client: DdsrClient, options: RemoteConditionsOptions = {}): RemoteConditions {
+    return new RemoteConditions(
+      () => getConditions(client.consumer), () => client.runtime.snapshot().consumerId, options);
+  }
+
+  /** Follows a condition that is, or will be, registered at the broker. */
+  watch(id: string, listener: ConditionListener): Unfollow {
+    return this.add({ id, listener, declared: false, refused: false, revision: -1, lost: false });
+  }
+
+  /**
+   * Registers a condition of this client's own and follows it. It belongs
+   * to the client's session at the broker and ends with it, so it is
+   * registered again whenever that is needed. It cannot have expressions,
+   * and the definition must not be changed afterwards.
+   */
+  declare(definition: ConditionDefinition, listener: ConditionListener): Unfollow {
+    const id = definition.id;
+    if (!id) throw new Error('the condition has no id');
+    return this.add({ id, own: definition, listener, declared: false, refused: false, revision: -1, lost: false });
+  }
+
+  /** Nobody is told anything after this; the client's own conditions end with its session. */
+  async close(): Promise<void> {
+    this.closed = true;
+    this.watches.clear();
+    this.disconnect();
+    await this.work;
+    // What was under way may have opened the stream meanwhile.
+    this.disconnect();
+  }
+
+  private add(watch: Watch): Unfollow {
+    if (this.closed) throw new Error('these conditions are closed');
+    this.watches.add(watch);
+    void this.run(() => this.synchronize());
+    return () => {
+      const there = this.watches.delete(watch);
+      return this.run(async () => {
+        if (there) await this.forget(watch);
+      });
+    };
+  }
+
+  private async forget(watch: Watch): Promise<void> {
+    const shared = [...this.watches].some(other => other.own && other.id === watch.id);
+    if (watch.declared && this.remote && !shared) {
+      try {
+        await this.remote.unregisterForSession(this.consumerId() ?? '', watch.id);
+      } catch {
+        // It ends with the session.
+      }
+    }
+    if (this.watches.size === 0) this.disconnect();
+  }
+
+  private run(task: () => Promise<void>): Promise<void> {
+    this.work = this.work.then(task).catch(error => this.log(`unexpected: ${String(error)}`));
+    return this.work;
+  }
+
+  private synchronizeIn(millis: number): void {
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    this.timer = setTimeout(() => void this.run(() => this.synchronize()), millis);
+  }
+
+  /** Asks for every state there is and tells whoever knows an older one. */
+  private async synchronize(): Promise<void> {
+    if (this.closed || this.watches.size === 0) return;
+    try {
+      const opened = !this.changes;
+      this.remote ??= await this.service();
+      if (!this.remote) throw new Error('the broker serves no Conditions');
+      if (opened) {
+        for (const watch of this.watches) watch.revision = -1;
+        this.follow(this.remote.changes()[Symbol.asyncIterator]());
+      }
+      const states = new Map([...(await this.remote.getStates() ?? [])].map(state => [state.conditionId, state]));
+      let soon = opened;
+      for (const watch of [...this.watches]) {
+        if (!await this.settle(this.remote, watch, states.get(this.remoteId(watch)))) soon = true;
+      }
+      this.retryMillis = 1_000;
+      if (this.changes) this.synchronizeIn(soon ? SOON_MILLIS : REGULAR_MILLIS);
+    } catch (error) {
+      this.lost(error);
+    }
+  }
+
+  /** @returns false if it has to be looked at again soon */
+  private async settle(remote: Conditions, watch: Watch, state: ConditionState | undefined): Promise<boolean> {
+    if (watch.own && !watch.refused && (!state || !watch.declared)) {
+      try {
+        const answered = await remote.registerForSession(this.consumerId() ?? '', watch.own);
+        watch.declared = true;
+        this.tell(watch, answered);
+      } catch (error) {
+        const declared = error instanceof DdsrServiceError ? error.exception?.name : undefined;
+        if (declared === NO_CONSUMER_SESSION) {
+          this.report(watch, `waits for this client's session at the broker: ${(error as Error).message}`);
+          this.unknown(watch);
+          return false;
+        }
+        if (declared !== INVALID_CONDITION) throw error;
+        watch.refused = true;
+        this.report(watch, `is refused by the broker: ${(error as Error).message}`);
+      }
+      return true;
+    }
+    if (state) this.tell(watch, state);
+    else if (!watch.own) this.missing(watch);
+    return true;
+  }
+
+  /** Reads one connection's stream; what an earlier one still says is ignored. */
+  private follow(changes: AsyncIterator<ConditionState>): void {
+    this.changes = changes;
+    const current = (task: () => void) => void this.run(async () => {
+      if (this.changes === changes) task();
+    });
+    void (async () => {
+      try {
+        for (let next = await changes.next(); !next.done; next = await changes.next()) {
+          const state = next.value;
+          current(() => this.heard(state));
+        }
+        current(() => this.lost(new Error('the stream of changes ended')));
+      } catch (error) {
+        current(() => this.lost(error));
+      }
+    })();
+  }
+
+  private heard(state: ConditionState): void {
+    for (const watch of [...this.watches]) {
+      if (this.remoteId(watch) !== state.conditionId) continue;
+      if (watch.own && state.removed) {
+        // Its session was gone for a moment; nobody took it back.
+        watch.declared = false;
+        this.synchronizeIn(0);
+      } else {
+        this.tell(watch, state);
+      }
+    }
+  }
+
+  private lost(why: unknown): void {
+    this.disconnect();
+    if (this.closed || this.watches.size === 0) return;
+    if (this.retryMillis === 1_000) {
+      this.log(`the conditions at the broker cannot be asked, trying again: ${String(why)}`);
+    }
+    for (const watch of [...this.watches]) this.unknown(watch);
+    this.synchronizeIn(this.retryMillis);
+    this.retryMillis = Math.min(LONGEST_RETRY_MILLIS, this.retryMillis * 2);
+  }
+
+  private disconnect(): void {
+    clearTimeout(this.timer);
+    const open = this.changes;
+    this.changes = undefined;
+    void open?.return?.().catch(() => undefined);
+  }
+
+  private remoteId(watch: Watch): string {
+    return watch.own ? `${this.consumerId() ?? ''}/${watch.id}` : watch.id;
+  }
+
+  private tell(watch: Watch, state: ConditionState): void {
+    const revision = Number(state.revision ?? 0);
+    if (revision <= watch.revision) return;
+    watch.revision = revision;
+    this.changed(watch, { id: watch.id, satisfied: state.satisfied === true, removed: state.removed === true, state });
+  }
+
+  /** The broker has no such condition. */
+  private missing(watch: Watch): void {
+    if (!watch.told) this.report(watch, 'is not registered at the broker yet');
+    else if (!watch.told.removed) this.changed(watch, { id: watch.id, satisfied: false, removed: true });
+  }
+
+  private changed(watch: Watch, status: ConditionStatus): void {
+    watch.told = status;
+    watch.lost = false;
+    watch.reported = undefined;
+    this.safely(watch, () => watch.listener.changed(status));
+  }
+
+  private unknown(watch: Watch): void {
+    if (!watch.told || watch.lost) return;
+    watch.lost = true;
+    this.safely(watch, () => watch.listener.unknown?.());
+  }
+
+  /** Once, until something else is to be said. */
+  private report(watch: Watch, what: string): void {
+    if (watch.reported === what) return;
+    watch.reported = what;
+    this.log(`the condition '${watch.id}' ${what}`);
+  }
+
+  private safely(watch: Watch, telling: () => void): void {
+    // Unfollowed while something was under way: nobody wants it any more.
+    if (!this.watches.has(watch)) return;
+    try {
+      telling();
+    } catch (error) {
+      this.log(`a listener of '${watch.id}' failed: ${String(error)}`);
+    }
+  }
+}

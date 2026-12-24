@@ -26,7 +26,8 @@ jersey.deps:
 	bnd.identity;id='org.apache.felix.gogo.command',\
 	bnd.identity;id='org.apache.felix.gogo.shell',\
 	bnd.identity;id='org.eclipse.osgitech.rest.sse',\
-	bnd.identity;id='org.eclipse.fennec.services.examples.persons'
+	bnd.identity;id='org.eclipse.fennec.services.examples.persons',\
+	bnd.identity;id='org.eclipse.fennec.conditions.client'
 # Project-local runtime bundles. broker.rest is server-only and pulls
 # mcp.gogo — keep it out of the client launch. The HTTP client side
 # needs a ClientBuilder service. Here it comes from org.eclipse.osgitech.rest
@@ -103,6 +104,8 @@ jersey.deps:
 	org.apache.felix.gogo.runtime;version='[1.1.6,1.1.7)',\
 	org.apache.felix.gogo.shell;version='[1.1.4,1.1.5)',\
 	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.conditions.client;version=snapshot,\
+	org.eclipse.fennec.conditions.model;version=snapshot,\
 	org.apache.commons.commons-io;version='[2.22.0,2.22.1)',\
 	org.eclipse.fennec.emf.osgi.component.minimal;version='[1.1.0,1.1.1)',\
 	org.eclipse.fennec.services.flavor.messaging;version=snapshot,\

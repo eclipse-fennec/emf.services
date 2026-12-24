@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
+import org.eclipse.fennec.services.rsa.config.RsaSettings.CallTimes;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -254,6 +255,26 @@ class DerivationTest {
 				.as("#391: the invoker requires a configuration, so there is one with nothing in it").isEmpty();
 		assertThat(byLabel(three, Derivation.CONNECTION_MESSAGING_PID).properties()).isEmpty();
 		assertThat(speaksMqtt.withMqttVersion(4).mqttVersion()).as("anything else is 3").isEqualTo(3);
+	}
+
+	@Test
+	@DisplayName("#394: how long a call waits is said on the role and reaches the invoker, beside its token")
+	void callTimesReachTheInvokerAlone() {
+		RsaSettings node = new RsaSettings("http://broker:8887/ddsr/rest", "", "", 9095,
+				"0.0.0.0", "services", true, "ddsrHttp", "node-a", "1.0.0", "fennec.mqtt",
+				"promiscuous", "promiscuous", 30, 0, "", "tcp://mosquitto:1883", "ddsr/rpc", "", "");
+
+		List<DerivedConfiguration> waiting = Derivation
+				.forProvider(node.withMaxBodyBytes(5).withCallTimes(new CallTimes(60, 5, 1024)));
+
+		assertThat(byLabel(waiting, Derivation.INVOKER_MESSAGING_PID).properties())
+				.containsEntry("reply.timeout.seconds", "60").containsEntry("connect.timeout.seconds", "5")
+				.containsEntry("broadcast.buffer", "1024").containsEntry("max.body.bytes", "5");
+		assertThat(byLabel(waiting, Derivation.CONNECTION_MESSAGING_PID).properties())
+				.as("the serving side waits for nobody").containsOnlyKeys("max.body.bytes");
+		assertThat(byLabel(Derivation.forConsumer(node.withCallTimes(new CallTimes(60, 0, -1))),
+				Derivation.INVOKER_MESSAGING_PID).properties())
+				.as("what is not set is not said").containsOnlyKeys("reply.timeout.seconds");
 	}
 
 	@Test

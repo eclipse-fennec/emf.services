@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
@@ -91,6 +92,9 @@ public class ClientCredentialsTokens implements TokenSupplier {
 				description = "Space-separated scopes to ask for; empty asks for the client's defaults.")
 		String scope() default "";
 	}
+
+	/** When asking again is worth it while the issuer is not there (#389). */
+	static final Duration ISSUER_PAUSE = Duration.ofSeconds(1);
 
 	/** How long before its expiry a token is replaced, so no call leaves with one about to lapse. */
 	static final Duration RENEW_BEFORE = Duration.ofSeconds(30);
@@ -195,10 +199,17 @@ public class ClientCredentialsTokens implements TokenSupplier {
 		try {
 			response = http.send(request, HttpResponse.BodyHandlers.ofString());
 		} catch (IOException e) {
-			throw new IllegalStateException("no bearer token: " + tokenUri + " is not reachable (" + e + ")", e);
+			throw new RetryLaterException("no bearer token: " + tokenUri + " is not reachable (" + e + ")",
+					ISSUER_PAUSE, e);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new IllegalStateException("no bearer token: interrupted while asking " + tokenUri, e);
+		}
+		if (response.statusCode() >= 500) {
+			// Still starting, or behind a gateway that is there before it.
+			// Nothing was said about this client.
+			throw new RetryLaterException("no bearer token: " + tokenUri + " answered " + response.statusCode(),
+					ISSUER_PAUSE);
 		}
 		if (response.statusCode() != 200) {
 			// The body of a refusal names the reason (invalid_client,

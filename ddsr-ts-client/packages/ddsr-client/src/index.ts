@@ -39,7 +39,7 @@ export { clientCredentials, withBearer, RENEW_BEFORE_SECONDS } from './internal/
 export { effectiveRequirement, demandsAuthentication, bearerScheme, mutualTlsScheme, apiKeyScheme } from './internal/security-requirements.js';
 export { checkCall, checkScopes } from './internal/call-guard.js';
 export type { CallRefusal } from './internal/call-guard.js';
-export { createJwtVerifier, TokenRejectedError } from './internal/jwt-verifier.js';
+export { createJwtVerifier, KeysUnavailableError, TokenRejectedError } from './internal/jwt-verifier.js';
 export type { JwtVerifier, JwtVerifierOptions, VerifiedPrincipal } from './internal/jwt-verifier.js';
 export type { TokenSupplier, ClientCredentialsOptions } from './internal/bearer-token.js';
 export type { ClientOrigin } from './internal/client-origin.js';

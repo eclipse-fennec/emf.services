@@ -12,7 +12,7 @@
  ********************************************************************/
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TokenRejectedError, createJwtVerifier } from '../src/internal/jwt-verifier';
+import { KeysUnavailableError, TokenRejectedError, createJwtVerifier } from '../src/internal/jwt-verifier';
 
 /**
  * The TypeScript verifier, held to what the Java NimbusJwtVerifierTest
@@ -108,6 +108,21 @@ describe('createJwtVerifier', () => {
     await expect(v.verify(await token(claims(), { kid: 'rotated' }))).rejects.toThrow(/no signing key/);
 
     expect(fetched).toBe(2);
+  });
+
+  it('says that the keys are missing, not that the token is wrong, and accepts it once they are there', async () => {
+    let answer: () => Promise<Response> = async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    };
+    const v = verifier({ fetchFn: (async () => answer()) as unknown as typeof fetch });
+    const good = await token(claims());
+
+    await expect(v.verify(good)).rejects.toThrow(KeysUnavailableError);
+    await expect(v.verify(good)).rejects.toThrow(/not available: fetch failed \(ECONNREFUSED\)/);
+    answer = async () => new Response('starting', { status: 502 });
+    await expect(v.verify(good)).rejects.toThrow(/status 502/);
+    answer = async () => new Response(JSON.stringify(jwks), { status: 200 });
+    expect((await v.verify(good)).subject).toBe('rsa-example-consumer');
   });
 
   it('refuses to be built without an audience', () => {

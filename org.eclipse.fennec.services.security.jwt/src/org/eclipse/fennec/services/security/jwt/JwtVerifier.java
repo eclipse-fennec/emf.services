@@ -29,9 +29,26 @@ public interface JwtVerifier {
 	 * @return the verified principal
 	 * @throws TokenRejectedException with the reason, never a runtime
 	 *                                exception: a bad token is an
-	 *                                expected input, not a failure
+	 *                                expected input, not a failure;
+	 *                                {@link KeysUnavailableException} when the
+	 *                                token could not be judged at all
 	 */
 	VerifiedPrincipal verify(String compactJwt) throws TokenRejectedException;
+
+	/**
+	 * The token could not be judged: the issuer's signing keys are not to be
+	 * had right now. Nothing is said about the token — it may well be good,
+	 * so whoever shows it should come back rather than get another one.
+	 * Still a {@link TokenRejectedException}, because the call must not be
+	 * made either way.
+	 */
+	class KeysUnavailableException extends TokenRejectedException {
+		private static final long serialVersionUID = 1L;
+
+		public KeysUnavailableException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
 
 	/** Why a token was not accepted. The message is for the log, never for the response body. */
 	class TokenRejectedException extends Exception {

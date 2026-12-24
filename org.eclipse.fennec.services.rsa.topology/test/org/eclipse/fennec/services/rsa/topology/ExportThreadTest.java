@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.ServiceReference;
@@ -223,6 +225,29 @@ class ExportThreadTest {
 		Thread.sleep(200);
 		topology.settle();
 		assertThat(admin.exportCalls.get()).as("an export that worked is not asked again").isEqualTo(4);
+	}
+
+	@Test
+	@DisplayName("a broker that says when to come back is asked about then, however often it says so")
+	void theBrokersOwnTimeIsKept() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		// Doubling would wait minutes for the sixth attempt.
+		topology.firstRetryMillis = 60_000;
+		topology.longestRetryMillis = 60_000;
+		topology.askedRetryMillis = 10;
+		ScriptedAdmin admin = new ScriptedAdmin();
+		AtomicInteger notYet = new AtomicInteger(5);
+		admin.answer = () -> notYet.getAndDecrement() > 0
+				? new Registration(new IllegalStateException("export failed",
+						new RetryLaterException("not yet", Duration.ZERO)))
+				: new Registration(null);
+		topology.addAdmin(admin, REST);
+
+		Collection<ExportRegistration> registrations = topology.addingService(Fakes.serviceReference());
+
+		awaitUntil(() -> !registrations.isEmpty());
+		topology.settle();
+		assertThat(admin.exportCalls.get()).isEqualTo(6);
 	}
 
 	@Test

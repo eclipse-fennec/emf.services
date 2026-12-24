@@ -35,6 +35,9 @@ public interface TokenVerifier {
 	 * @return the verified principal, with the scopes the token carried
 	 * @throws IllegalArgumentException when the token is not accepted; the
 	 *         message is for the log, never for the caller
+	 * @throws IllegalStateException when the token cannot be judged now, for
+	 *         one because the issuer's signing keys are not to be had; the
+	 *         call is refused as {@link CallGuard#UNAVAILABLE}
 	 */
 	Principal verify(String token);
 }

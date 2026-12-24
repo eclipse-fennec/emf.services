@@ -22,7 +22,7 @@ import type {
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
   bearerScheme, checkCall, decodeInvocation, demandsAuthentication, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
-  serializeToXmi,
+  serializeToXmi, KeysUnavailableError,
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
@@ -280,6 +280,11 @@ async function refusal(operation: ServiceOperation, headers: Record<string, stri
       scopes = (await verifier.verify(header.replace(/^bearer\s+/i, '').trim())).scopes;
     } catch (rejected) {
       // The reason is for the log, never for the caller.
+      if (rejected instanceof KeysUnavailableError) {
+        // Nothing is wrong with the token as far as this node can tell.
+        log(`503 ${operation.name}: ${rejected.message}`);
+        return { status: 503, contentType: 'text/plain', headers: { 'Retry-After': '1' } };
+      }
       log(`401 ${operation.name}: ${String((rejected as Error)?.message ?? rejected)}`);
       return unauthorized;
     }

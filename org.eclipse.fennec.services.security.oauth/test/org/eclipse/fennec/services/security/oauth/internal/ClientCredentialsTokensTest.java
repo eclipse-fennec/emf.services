@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -131,6 +132,28 @@ class ClientCredentialsTokensTest {
 		assertThat(tokens.token("rsa-example")).as("kept like any other").isEqualTo(provider);
 		assertThat(tokens.token()).isEqualTo(broker);
 		assertThat(bodies).hasSize(2);
+	}
+
+	@Test
+	void anIssuerThatIsNotUpYetIsWorthAskingAgainSoon() {
+		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "");
+		status = 503;
+		assertThatThrownBy(tokens::token).isInstanceOf(RetryLaterException.class).hasMessageContaining("503");
+		status = 200;
+		assertThat(tokens.token()).as("nothing of the failure is kept").isEqualTo("token-1");
+
+		endpoint.stop(0);
+		assertThatThrownBy(() -> tokens.token("payments")).isInstanceOf(RetryLaterException.class)
+				.hasMessageContaining("not reachable");
+	}
+
+	@Test
+	void aRefusedClientIsNotToldToComeBack() {
+		status = 401;
+		ClientCredentialsTokens tokens = configured("payments-node", "wrong", "");
+
+		assertThatThrownBy(tokens::token).isInstanceOf(IllegalStateException.class)
+				.isNotInstanceOf(RetryLaterException.class);
 	}
 
 	@Test

@@ -46,6 +46,9 @@ public final class CallGuard {
 	/** A verified caller without every scope the operation names. */
 	public static final int FORBIDDEN = 403;
 
+	/** Whether there is a verified caller cannot be told right now; the same call may go through later. */
+	public static final int UNAVAILABLE = 503;
+
 	private CallGuard() {
 		// no instances
 	}
@@ -53,8 +56,9 @@ public final class CallGuard {
 	/**
 	 * Why a call is not made.
 	 *
-	 * @param status  {@link #UNAUTHENTICATED} or {@link #FORBIDDEN}, the
-	 *                numbers REST answers with and the other paths name
+	 * @param status  {@link #UNAUTHENTICATED}, {@link #FORBIDDEN} or
+	 *                {@link #UNAVAILABLE}, the numbers REST answers with and
+	 *                the other paths name
 	 * @param what    what was called — an operation's name, or a path
 	 * @param missing for {@link #FORBIDDEN}, the scopes the caller lacks;
 	 *                public in the contract, so they may be told
@@ -72,6 +76,9 @@ public final class CallGuard {
 
 		/** What may be said to the caller: {@code <what> needs a, b}, or that a caller is needed. */
 		public String reason() {
+			if (status == UNAVAILABLE) {
+				return what + " cannot verify its callers right now";
+			}
 			return unauthenticated() ? what + " needs a verified caller" : what + " needs " + String.join(", ", missing);
 		}
 	}

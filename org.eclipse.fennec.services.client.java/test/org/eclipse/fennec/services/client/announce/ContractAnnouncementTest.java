@@ -24,6 +24,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Map;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -41,6 +42,7 @@ import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.DdsrProvider;
 import org.eclipse.fennec.services.client.Registration;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.Filter;
 import org.osgi.framework.FrameworkUtil;
@@ -146,6 +148,26 @@ class ContractAnnouncementTest {
 
 		verify(catalog, times(1).description("not at the short interval")).addCatalogEntry(any(), any());
 		verify(provider, timeout(5_000)).publish(any(), any());
+		announcement.deactivate();
+	}
+
+	@Test
+	void aBrokerThatIsNotReadyYetIsAskedAgainWhenItSaid() {
+		// #389: neither doubling nor the interval of a refusal
+		when(catalog.addCatalogEntry(any(), any())).thenThrow(new RetryLaterException("not yet", Duration.ZERO))
+				.thenThrow(new RetryLaterException("not yet", Duration.ZERO))
+				.thenThrow(new RetryLaterException("not yet", Duration.ZERO)).thenReturn(ok());
+		when(client.provider()).thenReturn(provider);
+		when(provider.publish(any(), any())).thenReturn(registration);
+		ContractAnnouncement announcement = announcement(implementation());
+		announcement.firstWait = 60_000;
+		announcement.longestWait = 60_000;
+		announcement.askedWait = 10;
+
+		announcement.activate();
+
+		verify(provider, timeout(5_000)).publish(any(), any());
+		verify(catalog, times(4)).addCatalogEntry(any(), any());
 		announcement.deactivate();
 	}
 

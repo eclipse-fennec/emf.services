@@ -100,6 +100,9 @@ public class BearerAuthFilter implements ContainerRequestFilter, ContainerRespon
 		VerifiedPrincipal principal;
 		try {
 			principal = verifier.verify(header.substring(BEARER.length()).trim());
+		} catch (JwtVerifier.KeysUnavailableException e) {
+			unavailable(request, e.getMessage());
+			return;
 		} catch (JwtVerifier.TokenRejectedException e) {
 			reject(request, e.getMessage());
 			return;
@@ -120,6 +123,17 @@ public class BearerAuthFilter implements ContainerRequestFilter, ContainerRespon
 		LOG.info("[DDSR] 401 " + request.getMethod() + " " + request.getUriInfo().getPath() + ": " + reason);
 		request.abortWith(Response.status(Response.Status.UNAUTHORIZED)
 				.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+				.build());
+	}
+
+	/**
+	 * 503: this node cannot tell whether the token is good. A 401 would tell
+	 * the caller that it is not, and send it for another one.
+	 */
+	private static void unavailable(ContainerRequestContext request, String reason) {
+		LOG.info("[DDSR] 503 " + request.getMethod() + " " + request.getUriInfo().getPath() + ": " + reason);
+		request.abortWith(Response.status(Response.Status.SERVICE_UNAVAILABLE)
+				.header(HttpHeaders.RETRY_AFTER, PacedKeySource.PAUSE_AFTER_FAILURE.toSeconds())
 				.build());
 	}
 

@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.fennec.services.rsa.config.RsaSettings.CallTimes;
+
 /**
  * Turns a node's few decisions into the configurations the bundles
  * below actually read.
@@ -394,6 +396,12 @@ public final class Derivation {
 		if (identity.callsWithToken()) {
 			invoker.put("provider.tokens.target", tokens(true));
 		}
+		// How long a call waits and how much of a broadcast is held (#394):
+		// the invoker's alone, the serving side waits for nobody.
+		CallTimes calls = settings.callTimes();
+		sayIfSet(invoker, "reply.timeout.seconds", calls.replyTimeoutSeconds());
+		sayIfSet(invoker, "connect.timeout.seconds", calls.connectTimeoutSeconds());
+		sayIfSet(invoker, "broadcast.buffer", calls.broadcastBuffer());
 		plan.add(connection(INVOKER_MESSAGING_PID, invoker));
 		if (servesOverMessaging) {
 			plan.add(connection(CONNECTION_MESSAGING_PID, connection));
@@ -404,6 +412,12 @@ public final class Derivation {
 	private static DerivedConfiguration connection(String pid, Map<String, Object> properties) {
 		return properties.isEmpty() ? DerivedConfiguration.unlessPresent(pid, Map.of())
 				: DerivedConfiguration.of(pid, Map.copyOf(properties));
+	}
+
+	private static void sayIfSet(Map<String, Object> configuration, String key, int value) {
+		if (value > 0) {
+			configuration.put(key, String.valueOf(value));
+		}
 	}
 
 	private static void reconnect(Map<String, Object> connection, RsaSettings settings) {

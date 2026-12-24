@@ -282,9 +282,13 @@ empty; a new one is taken while calls are under way, see
 | --- | --- |
 | `reply.timeout.seconds` | `10` |
 | `connect.timeout.seconds` | `30` — how long a call waits for the connection to the messaging broker; the first call to a broker opens it, and that is waited for on its own before the reply timeout starts (#286) |
+| `broadcast.buffer` | `256` — how many values of a broadcast wait for a slow receiver before the contract's overflow policy decides |
 | `max.body.bytes` | `0` — an answer's document up to 1 MiB |
 | `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL (`ssl://`, `amqps://`) |
+
+The RSA roles take the first three under the same names
+([RSA](RSA.md)).
 
 A user and a password are stated here and never in a broker URL: the
 URL is what a flavor announces to every consumer.

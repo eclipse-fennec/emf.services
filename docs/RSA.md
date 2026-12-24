@@ -460,6 +460,12 @@ raises what an answer over a messaging broker may be. Zero, the
 default, leaves the megabyte
 ([Transports](TRANSPORTS.md#how-large-a-body-may-be)).
 
+**How long a call may take.** `reply.timeout.seconds`,
+`connect.timeout.seconds` and `broadcast.buffer` on either role reach the
+invoker that calls over a messaging broker, and mean what they mean there
+([Transports](TRANSPORTS.md)). Left out or zero, the invoker's own
+defaults apply (#394).
+
 Three things the role configuration keeps in step, each of which is a
 silent failure when done by hand:
 

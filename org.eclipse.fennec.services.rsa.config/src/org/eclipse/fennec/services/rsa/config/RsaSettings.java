@@ -57,6 +57,7 @@ import java.util.Set;
  *        {@code flavor} (#349)
  * @param importFlavors the configuration types this node imports and calls, comma-separated; empty
  *        is {@code flavor} (#349)
+ * @param callTimes what the messaging invoker is told about waiting and buffering (#394)
  */
 public record RsaSettings(
 		String brokerUrl,
@@ -86,7 +87,8 @@ public record RsaSettings(
 		int mqttVersion,
 		int reconnectMaxAttempts,
 		long reconnectMaxDelaySeconds,
-		String importFlavors) {
+		String importFlavors,
+		CallTimes callTimes) {
 
 	/** Where RabbitMQ listens when nobody says otherwise. */
 	public static final String DEFAULT_AMQP_URL = "amqp://localhost:5672";
@@ -97,6 +99,7 @@ public record RsaSettings(
 		encoding = encoding == null ? "" : encoding.strip();
 		mqttVersion = mqttVersion == 5 ? 5 : 3;
 		importFlavors = importFlavors == null ? "" : importFlavors.strip();
+		callTimes = callTimes == null ? CallTimes.DEFAULTS : callTimes;
 	}
 
 	/** A node that does not say where its AMQP broker is — every node before #138. */
@@ -107,7 +110,8 @@ public record RsaSettings(
 			String exportFlavors, String discoveryFlavor, NodeIdentity identity) {
 		this(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp, httpId, registryName,
 				defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds, sessionIntervalSeconds,
-				consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor, identity, null, null, 0, 3, -1, -1, "");
+				consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor, identity, null, null, 0, 3, -1, -1, "",
+				CallTimes.DEFAULTS);
 	}
 
 	/** The same node, with its AMQP broker named. */
@@ -116,7 +120,7 @@ public record RsaSettings(
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, url, encoding, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds, importFlavors);
+				reconnectMaxDelaySeconds, importFlavors, callTimes);
 	}
 
 	/**
@@ -129,7 +133,7 @@ public record RsaSettings(
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, contentType, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds, importFlavors);
+				reconnectMaxDelaySeconds, importFlavors, callTimes);
 	}
 
 	/**
@@ -142,7 +146,7 @@ public record RsaSettings(
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, encoding, Math.max(0, bytes), mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds, importFlavors);
+				reconnectMaxDelaySeconds, importFlavors, callTimes);
 	}
 
 	/**
@@ -154,7 +158,7 @@ public record RsaSettings(
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, encoding, maxBodyBytes, version == 5 ? 5 : 3, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds, importFlavors);
+				reconnectMaxDelaySeconds, importFlavors, callTimes);
 	}
 
 	/**
@@ -166,7 +170,7 @@ public record RsaSettings(
 		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
-				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, maxAttempts, maxDelaySeconds, importFlavors);
+				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, maxAttempts, maxDelaySeconds, importFlavors, callTimes);
 	}
 
 	/**
@@ -180,7 +184,31 @@ public record RsaSettings(
 				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
 				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
 				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
-				reconnectMaxDelaySeconds, flavors);
+				reconnectMaxDelaySeconds, flavors, callTimes);
+	}
+
+	/**
+	 * What a node's messaging invoker is told about its calls (#394). Zero
+	 * or less leaves the invoker's own default, and is not said.
+	 *
+	 * @param replyTimeoutSeconds how long a call waits for its answer
+	 * @param connectTimeoutSeconds how long it waits for the connection to the messaging broker
+	 * @param broadcastBuffer how many values of a broadcast the node holds before the contract's
+	 *            overflow policy decides
+	 */
+	public record CallTimes(int replyTimeoutSeconds, int connectTimeoutSeconds, int broadcastBuffer) {
+
+		/** Nothing said: the invoker's defaults. */
+		public static final CallTimes DEFAULTS = new CallTimes(0, 0, 0);
+	}
+
+	/** The same node, its calls over a messaging broker waiting and buffering as this says (#394). */
+	public RsaSettings withCallTimes(CallTimes times) {
+		return new RsaSettings(brokerUrl, publicUrl, publicHost, httpPort, httpHost, contextPath, manageHttp,
+				httpId, registryName, defaultVersion, flavor, exportPolicy, importPolicy, heartbeatSeconds,
+				sessionIntervalSeconds, consumerId, mqttUrl, topicPrefix, exportFlavors, discoveryFlavor,
+				identity, amqpUrl, encoding, maxBodyBytes, mqttVersion, reconnectMaxAttempts,
+				reconnectMaxDelaySeconds, importFlavors, times);
 	}
 
 	/** A node without an identity — what every node was before SECURITY.md §6. */

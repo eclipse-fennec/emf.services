@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.config;
 
 import java.util.List;
 
+import org.eclipse.fennec.services.rsa.config.RsaSettings.CallTimes;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -174,6 +175,21 @@ public class RsaProvider extends NodeConfiguration {
 						+ "leaves the messaging library's own, 30 s.")
 		long reconnect_max_delay_seconds() default -1;
 
+		@AttributeDefinition(name = "Reply timeout (seconds)", required = false,
+				description = "How long a call over a messaging broker waits for its answer (#394); 0 or "
+						+ "less (the default) leaves the invoker's own, 10 s.")
+		int reply_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Connect timeout (seconds)", required = false,
+				description = "How long a call waits for the connection to the messaging broker, which the "
+						+ "first call opens; 0 or less (the default) leaves the invoker's own, 30 s.")
+		int connect_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Broadcast buffer", required = false,
+				description = "How many values of a broadcast this node holds before the contract's "
+						+ "overflow policy decides; 0 or less (the default) leaves the invoker's own, 256.")
+		int broadcast_buffer() default 0;
+
 		@AttributeDefinition(name = "AMQP broker URL",
 				description = "The AMQP broker a node that serves over fennec.amqp listens on, e.g. "
 						+ "amqp://localhost:5672, with the virtual host as its path and without user or "
@@ -310,6 +326,8 @@ public class RsaProvider extends NodeConfiguration {
 				.withAmqpUrl(config.amqp_url()).withEncoding(config.encoding())
 				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(config.mqtt_version())
 				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
+				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
+						config.broadcast_buffer()))
 				.withImportFlavors(String.join(",", config.import_flavors()));
 	}
 }

@@ -20,6 +20,6 @@
   "devDependencies": {
     "sax": "^1.4.3",
     "typescript": "~5.8.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

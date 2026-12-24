@@ -1,0 +1,29 @@
+{
+  "name": "@ddsr/conditions-model",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "The condition model (ConditionDefinition, ServiceMatch, ConditionState, ...) generated from conditions.ecore \u2014 a copy of org.eclipse.fennec.conditions.model/model/conditions.ecore (#388)",
+  "license": "EPL-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "generate": "emfts-codegen generate -m model/conditions.ecore -c model/conditions.genconfig.xmi -o src -v",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@emfts/core": "0.3.0-next.4"
+  },
+  "devDependencies": {
+    "@emfts/codegen": "0.0.2-next.8",
+    "sax": "^1.4.3",
+    "typescript": "~5.8.0",
+    "vitest": "^4.1.11"
+  }
+}

@@ -60,6 +60,11 @@ ids itself. Its TypeScript twin is `@ddsr/tags-model`, generated with
 `pnpm --filter @ddsr/tags-model generate` from a copy kept byte-identical
 by a test; `tagPath` there joins the ids the derived path is made of.
 
+**A third model: conditions.** `org.eclipse.fennec.conditions.model/model/conditions.ecore`
+(nsURI `http://eclipse.org/fennec/conditions/1.0`, #388) with its
+TypeScript twin `@ddsr/conditions-model`, generated and kept in step the
+same way.
+
 In TypeScript, an optional parameter is written `name?: T` only where
 every parameter after it is optional too; before a required one it is
 `name: T | undefined`, and the caller passes `undefined` to leave it out

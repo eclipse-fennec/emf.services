@@ -11,8 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-
-package org.eclipse.fennec.tags.ddsr;
+package org.eclipse.fennec.services.invocation;
 
 import java.util.ArrayDeque;
 import java.util.List;
@@ -21,24 +20,26 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
 import java.util.function.Consumer;
 
-import org.eclipse.fennec.tags.TagChange;
-
 /**
- * The changes of the tag registry as a stream every receiver shares — the
- * source behind {@code Tags.changes()}, served by the generic distribution
- * as it serves any broadcast (#278).
+ * Values as a stream every receiver shares — the source behind a
+ * {@code BROADCAST} operation, for a service that has something to tell
+ * now and then: {@code Tags.changes()} (#278), {@code Conditions.changes()}
+ * (#388).
  *
- * <p>One run per subscriber the distribution makes: a change goes out as
+ * <p>One run per subscriber the distribution makes: a value goes out as
  * soon as it is asked for, the others wait; the distribution asks for the
  * next as soon as it has handed one on, so the queue stays short. Whoever
  * falls behind is the distribution's to handle, by the overflow policy
- * the contract states. The same shape as the broker's events.
+ * the contract states.
+ *
+ * @param <T> what is told
  */
-final class ChangesBroadcast implements Consumer<TagChange> {
+public final class Broadcast<T> implements Consumer<T> {
 
 	private final Set<Run> runs = ConcurrentHashMap.newKeySet();
 
-	Flow.Publisher<TagChange> publisher() {
+	/** What a {@code BROADCAST} operation returns: every subscriber hears what is accepted from then on. */
+	public Flow.Publisher<T> publisher() {
 		return subscriber -> {
 			Run run = new Run(subscriber);
 			runs.add(run);
@@ -47,14 +48,14 @@ final class ChangesBroadcast implements Consumer<TagChange> {
 	}
 
 	@Override
-	public void accept(TagChange change) {
+	public void accept(T value) {
 		for (Run run : runs) {
-			run.offer(change);
+			run.offer(value);
 		}
 	}
 
 	/** Every receiver is told the stream is over. */
-	void close() {
+	public void close() {
 		for (Run run : List.copyOf(runs)) {
 			run.complete();
 		}
@@ -62,24 +63,24 @@ final class ChangesBroadcast implements Consumer<TagChange> {
 
 	private final class Run implements Flow.Subscription {
 
-		private final Flow.Subscriber<? super TagChange> subscriber;
+		private final Flow.Subscriber<? super T> subscriber;
 
-		private final ArrayDeque<TagChange> waiting = new ArrayDeque<>();
+		private final ArrayDeque<T> waiting = new ArrayDeque<>();
 
 		private long demand;
 
 		private boolean over;
 
-		Run(Flow.Subscriber<? super TagChange> subscriber) {
+		Run(Flow.Subscriber<? super T> subscriber) {
 			this.subscriber = subscriber;
 		}
 
-		void offer(TagChange change) {
+		void offer(T value) {
 			synchronized (this) {
 				if (over) {
 					return;
 				}
-				waiting.add(change);
+				waiting.add(value);
 			}
 			drain();
 		}
@@ -114,7 +115,7 @@ final class ChangesBroadcast implements Consumer<TagChange> {
 
 		private void drain() {
 			while (true) {
-				TagChange next;
+				T next;
 				synchronized (this) {
 					if (over || demand == 0 || waiting.isEmpty()) {
 						return;

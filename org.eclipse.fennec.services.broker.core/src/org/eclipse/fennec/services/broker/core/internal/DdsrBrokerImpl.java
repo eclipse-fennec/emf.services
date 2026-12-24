@@ -144,6 +144,7 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 			// snapshot, but the reference and registration pairs and the
 			// lookup index are runtime state and have to be rebuilt.
 			registrations.reindex();
+			liveness.resume(Instant.now());
 		}
 		cold.loadColdStubs();
 		setDisconnectGraceSeconds(settings.sessionDisconnectGraceSeconds());

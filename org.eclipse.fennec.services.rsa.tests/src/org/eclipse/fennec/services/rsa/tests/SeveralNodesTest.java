@@ -87,7 +87,7 @@ class SeveralNodesTest {
 	void theOtherNodeStays() throws Exception {
 		role("portal", "fennec.rest", "fennec.rest");
 		await("the first node is up", () -> isUp("(fennec.node=portal)"));
-		List<Object> before = idsOf("(fennec.node=portal)");
+		List<Object> before = settledIdsOf("(fennec.node=portal)");
 
 		Configuration matter = role("matter", "fennec.mqtt", "fennec.rest");
 		await("the second node is up", () -> isUp("(fennec.node=matter)"));
@@ -114,7 +114,7 @@ class SeveralNodesTest {
 		provider.update(other);
 		// No admin: this launch holds no distribution over REST.
 		await("the unnamed node is up", () -> services(DdsrClient.class, null).size() == 1);
-		List<Object> before = idsOf("(objectClass=" + DdsrClient.class.getName() + ")");
+		List<Object> before = settledIdsOf("(objectClass=" + DdsrClient.class.getName() + ")");
 
 		role("matter", "fennec.mqtt", "fennec.rest");
 		Thread.sleep(1_000);
@@ -187,6 +187,24 @@ class SeveralNodesTest {
 		String[] types = (String[]) service.properties.get(Constants.OBJECTCLASS);
 		return Arrays.stream(types).anyMatch(type -> type.startsWith("org.eclipse.fennec.services.client.")
 				&& !type.endsWith(".CallTracer"));
+	}
+
+	/**
+	 * What is there once nothing has come or gone for a second: a node is
+	 * several configurations, and its topology comes after its admin.
+	 */
+	private List<Object> settledIdsOf(String filter) throws InterruptedException {
+		List<Object> seen = idsOf(filter);
+		long since = System.nanoTime();
+		while (System.nanoTime() - since < 1_000_000_000L) {
+			Thread.sleep(50);
+			List<Object> now = idsOf(filter);
+			if (!now.equals(seen)) {
+				seen = now;
+				since = System.nanoTime();
+			}
+		}
+		return seen;
 	}
 
 	private List<Object> idsOf(String filter) {

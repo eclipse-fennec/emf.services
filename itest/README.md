@@ -185,7 +185,7 @@ broker. Requirements and decisions:
   routing key, with the answer arriving on a key of its own. The first
   time the TypeScript track speaks AMQP on a real wire.
 - **Q (podman only) — MQTT over mutual TLS:** J's call again, over a
-  second mosquitto on 8883 that demands a certificate of the run's CA
+  second mosquitto on 8883 (`MQTT_TLS_PORT`) that demands a certificate of the run's CA
   (`itest/tls/make-certs.sh`), takes the CN as the user and holds the
   topics to an ACL: callers write requests, the provider reads its tree
   and answers into any reply subtree, each node reads only the replies

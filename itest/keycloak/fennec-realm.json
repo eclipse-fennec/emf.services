@@ -414,6 +414,29 @@
       ]
     },
     {
+      "clientId": "rsa-devices",
+      "name": "rsa-devices",
+      "description": "the second node of one framework, calling devices over MQTT (RN)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "rsa-devices-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "basic",
+        "roles"
+      ],
+      "optionalClientScopes": [
+        "ddsr-broker",
+        "rsa-example",
+        "ts-ledger"
+      ]
+    },
+    {
       "clientId": "ts-ledger",
       "name": "ts-ledger",
       "description": "the TypeScript ledger (T) \u2014 and the audience of what it serves",
@@ -713,6 +736,14 @@
       "realmRoles": [
         "service-consumer",
         "ledger-reader"
+      ]
+    },
+    {
+      "username": "service-account-rsa-devices",
+      "enabled": true,
+      "serviceAccountClientId": "rsa-devices",
+      "realmRoles": [
+        "service-consumer"
       ]
     },
     {

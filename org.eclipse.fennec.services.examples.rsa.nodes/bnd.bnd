@@ -1,0 +1,23 @@
+Bundle-Name: Fennec Services RSA Example, two nodes in one framework
+Bundle-Description: \
+	A framework with two unrelated relationships: one node that speaks \
+	REST and is there from the start, and one that calls over MQTT with a \
+	client certificate and exists only while there is a certificate.
+
+-includeresource: \
+	OSGI-INF/configurator/=configs/
+Require-Capability: osgi.extender;filter:='(osgi.extender=osgi.configurator)'
+
+-buildpath: \
+	org.osgi.service.component;version=latest,\
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.metatype.annotations;version=latest,\
+	org.osgi.service.cm;version=latest,\
+	org.eclipse.fennec.services.examples.rsa.api;version=snapshot,\
+	org.osgi.util.promise;version=latest,\
+	org.osgi.util.function;version=latest
+
+# An example, run from this workspace: never released to Maven Central
+# (#261 - every file is a request, and Central's snapshot repository
+# rate-limits a burst of them).
+-maven-release: local

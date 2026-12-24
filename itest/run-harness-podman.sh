@@ -118,7 +118,7 @@ rm -rf "$WORK"; mkdir -p "$WORK"
 podman rm -f -v ddsr-broker ddsr-payment-java ddsr-probe ddsr-provider-ts ddsr-client-java \
   ddsr-payment-f1 ddsr-payment-f2 ddsr-probe-f ddsr-payment-g1 ddsr-payment-g2 ddsr-probe-g \
   ddsr-rsa-export ddsr-rsa-import ddsr-rsa-export-amqp ddsr-rsa-import-amqp ddsr-rabbitmq \
-  ddsr-rsa-export-json ddsr-rsa-import-json \
+  ddsr-rsa-export-json ddsr-rsa-import-json ddsr-rsa-export-n ddsr-rsa-nodes ddsr-mosquitto-n \
   ddsr-payment-h ddsr-probe-h ddsr-probe-mqtt-config ddsr-probe-j ddsr-giveup-mqtt ddsr-keepon-mqtt ddsr-probe-amqp-config ddsr-probe-u \
   ddsr-broker-mqtt ddsr-client-mqtt ddsr-payment-mqtt ddsr-provider-ts-mqtt ddsr-probe-mqtt >/dev/null 2>&1 || true
 rm -f "$ROOT"/org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar \
@@ -132,7 +132,8 @@ rm -f "$ROOT"/org.eclipse.fennec.services.client.java/generated/distributions/ex
 # old RSA bundles against the new broker. The host variant has always
 # deleted them; run on its own, this one did not.
 rm -f "$ROOT"/org.eclipse.fennec.services.examples.rsa/generated/distributions/executable/rsa-example.jar \
-      "$ROOT"/org.eclipse.fennec.services.examples.rsa.consumer/generated/distributions/executable/rsa-consumer.jar
+      "$ROOT"/org.eclipse.fennec.services.examples.rsa.consumer/generated/distributions/executable/rsa-consumer.jar \
+      "$ROOT"/org.eclipse.fennec.services.examples.rsa.nodes/generated/distributions/executable/rsa-nodes.jar
 (cd "$ROOT" && ./gradlew build \
   :org.eclipse.fennec.services.broker.rest:export.broker \
   :org.eclipse.fennec.services.examples.payment:export.payment-provider \
@@ -140,7 +141,8 @@ rm -f "$ROOT"/org.eclipse.fennec.services.examples.rsa/generated/distributions/e
   :org.eclipse.fennec.services.client.java:export.client \
   :org.eclipse.fennec.services.client.java:export.client-mqtt \
   :org.eclipse.fennec.services.examples.rsa:export.rsa-example \
-  :org.eclipse.fennec.services.examples.rsa.consumer:export.rsa-consumer) >"$WORK/gradle.log" 2>&1 \
+  :org.eclipse.fennec.services.examples.rsa.consumer:export.rsa-consumer \
+  :org.eclipse.fennec.services.examples.rsa.nodes:export.rsa-nodes) >"$WORK/gradle.log" 2>&1 \
   || { tail -30 "$WORK/gradle.log"; exit 1; }
 
 podman build -q -f "$ROOT/itest/containers/Containerfile.java" --build-arg JAR=broker.jar \
@@ -157,6 +159,8 @@ podman build -q -f "$ROOT/itest/containers/Containerfile.java" --build-arg JAR=r
   -t ddsr/rsa-example "$ROOT/org.eclipse.fennec.services.examples.rsa/generated/distributions/executable/"
 podman build -q -f "$ROOT/itest/containers/Containerfile.java" --build-arg JAR=rsa-consumer.jar \
   -t ddsr/rsa-consumer "$ROOT/org.eclipse.fennec.services.examples.rsa.consumer/generated/distributions/executable/"
+podman build -q -f "$ROOT/itest/containers/Containerfile.java" --build-arg JAR=rsa-nodes.jar \
+  -t ddsr/rsa-nodes "$ROOT/org.eclipse.fennec.services.examples.rsa.nodes/generated/distributions/executable/"
 # --network=host: the ONLY image whose build needs the network (corepack +
 # pnpm install). Rootless podman 5.x defaults to pasta, which copies the
 # host's /etc/resolv.conf into the build netns verbatim — on hosts resolving
@@ -1019,7 +1023,7 @@ log "Scenario Q: MQTT over mutual TLS — the CN is the user, the ACL keeps answ
 # the answers under its own name. A node with a certificate is its CN on
 # the reply topics — on both sides of the language border.
 TLS_DIR="$WORK/tls"
-"$ROOT/itest/tls/make-certs.sh" "$TLS_DIR" payment-java harness-probe-ts eavesdropper
+"$ROOT/itest/tls/make-certs.sh" "$TLS_DIR" payment-java harness-probe-ts eavesdropper rsa-example rsa-devices
 MQ="$WORK/mosquitto-tls"
 mkdir -p "$MQ"
 cp "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt" "$TLS_DIR/server.key" \
@@ -1112,6 +1116,84 @@ EAVESDROPPED=$(podman exec ddsr-mosquitto-tls sh -c 'cat /tmp/eavesdropper.out 2
 echo "  ✓ acl: a third certificate subscribed to every reply and received none"
 podman stop -t 5 ddsr-mosquitto-tls >/dev/null 2>&1 || true
 echo "Scenario Q OK: MQTT over mutual TLS — no connection without a certificate, the call by CN, answers kept apart"
+
+# ============================================================ Scenario RN
+log "Scenario RN: two RSA nodes in one framework, one of them only while there is a certificate (#397)"
+# The Greeter is exported over REST and over MQTT, and the messaging
+# broker lets nobody in without a certificate. One framework holds two
+# consumer roles: "office" speaks REST and is there from the start,
+# "devices" calls over MQTT and is written by the application when its
+# certificate appears, and deleted when it goes. Office must not notice.
+MN="$WORK/mosquitto-n"
+RN="$WORK/rsa-nodes"
+mkdir -p "$MN" "$RN"
+chmod 0755 "$RN"
+cp "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt" "$TLS_DIR/server.key" "$MN/"
+cat >"$MN/mosquitto.conf" <<CONF
+listener $MQTT_TLS_PORT
+cafile /mosquitto/config/tls/ca.crt
+certfile /mosquitto/config/tls/server.crt
+keyfile /mosquitto/config/tls/server.key
+require_certificate true
+use_identity_as_username true
+CONF
+chmod 0644 "$MN"/*
+podman rm -f -v ddsr-mosquitto-n >/dev/null 2>&1 || true
+podman run -d --name ddsr-mosquitto-n --network=host -v "$MN:/mosquitto/config/tls:ro,Z" \
+  docker.io/library/eclipse-mosquitto:2 mosquitto -c /mosquitto/config/tls/mosquitto.conf >/dev/null
+CONTAINERS+=(ddsr-mosquitto-n)
+wait_for_log ddsr-mosquitto-n "Opening ipv4 listen socket on port $MQTT_TLS_PORT" 30
+
+# shellcheck disable=SC2046
+run_container ddsr-rsa-export-n ddsr/rsa-example $(client_args rsa-example) \
+  -v "$TLS_DIR:/tls:ro,Z" \
+  -e DDSR_BROKER_URL="$BROKER_URL" \
+  -e RSA_EXPORT_FLAVORS=fennec.rest,fennec.mqtt \
+  -e RSA_EXPORT_CONFIGS=fennec.rest,fennec.mqtt \
+  -e RSA_MQTT_URL="ssl://localhost:$MQTT_TLS_PORT" \
+  -e DDSR_TLS_KEYSTORE=/tls/rsa-example.p12 -e DDSR_TLS_KEYSTORE_PASSWORD=changeit \
+  -e DDSR_TLS_TRUSTSTORE=/tls/truststore.p12 -e DDSR_TLS_TRUSTSTORE_PASSWORD=changeit
+wait_for_log ddsr-rsa-export-n "exported Greeter over REST" 150
+wait_for_log ddsr-rsa-export-n "exported Greeter over MQTT" 60
+
+# shellcheck disable=SC2046
+run_container ddsr-rsa-nodes ddsr/rsa-nodes $(client_args rsa-example-consumer) \
+  -v "$TLS_DIR:/tls:ro,Z" -v "$RN:/devices:ro,Z" \
+  -e DDSR_BROKER_URL="$BROKER_URL" \
+  -e DEVICES_CLIENT_ID="$(secured && echo rsa-devices)" -e DEVICES_CLIENT_SECRET="$(secured && echo rsa-devices-secret)" \
+  -e DEVICES_KEYSTORE=/devices/devices.p12 \
+  -e DEVICES_TRUSTSTORE=/tls/truststore.p12 \
+  -e DEVICES_MQTT_URL="ssl://localhost:$MQTT_TLS_PORT"
+wait_for_log ddsr-rsa-nodes "over \[fennec.rest\]: Hello" 150
+podman logs ddsr-rsa-nodes >"$WORK/rsa-nodes.log" 2>&1
+if grep -q "RSA consumer 'devices'\|fennec.services.invoker" "$WORK/rsa-nodes.log"; then
+  echo "SCENARIO RN FAILED: something of the devices node was there before its certificate"; exit 1
+fi
+echo "  ✓ no-certificate-no-node: the office node calls over REST, and nothing of the devices node exists"
+
+# Whole or not at all: the application looks for the file every second.
+cp "$TLS_DIR/rsa-devices.p12" "$RN/devices.tmp"
+chmod 0644 "$RN/devices.tmp"
+mv "$RN/devices.tmp" "$RN/devices.p12"
+wait_for_log ddsr-rsa-nodes "over \[fennec.mqtt\]: Hello" 60
+echo "  ✓ node-with-its-certificate: the devices node came, imported the Greeter and called it over MQTT with mutual TLS"
+rm -f "$RN/devices.p12"
+wait_for_log ddsr-rsa-nodes "the Greeter over \[fennec.mqtt\] is gone" 30
+sleep 5
+podman logs ddsr-rsa-nodes >"$WORK/rsa-nodes.log" 2>&1
+sed -n '/the Greeter over \[fennec.mqtt\] is gone/,$p' "$WORK/rsa-nodes.log" >"$WORK/rsa-nodes-after.log"
+grep -q "over \[fennec.rest\]: Hello" "$WORK/rsa-nodes-after.log" \
+  || { echo "SCENARIO RN FAILED: the office node stopped calling when the devices node went"; tail -30 "$WORK/rsa-nodes.log"; exit 1; }
+if grep -q "over \[fennec.rest\] failed\|the Greeter over \[fennec.rest\] is gone" "$WORK/rsa-nodes.log"; then
+  echo "SCENARIO RN FAILED: the office node noticed the other one"; grep "RSA-Nodes" "$WORK/rsa-nodes.log"; exit 1
+fi
+[ "$(grep -c "DDSR-Client\] activated" "$WORK/rsa-nodes.log")" = 2 ] \
+  || { echo "SCENARIO RN FAILED: each node's client was meant to start once"; grep "activated" "$WORK/rsa-nodes.log"; exit 1; }
+echo "  ✓ the-other-node-stays: REST calls went on, and each client was started exactly once"
+podman stop -t 20 ddsr-rsa-nodes >/dev/null 2>&1 || true
+podman stop -t 20 ddsr-rsa-export-n >/dev/null 2>&1 || true
+podman stop -t 5 ddsr-mosquitto-n >/dev/null 2>&1 || true
+echo "Scenario RN OK: two nodes in one framework, and one of them comes and goes with its certificate"
 
 # ============================================================ Scenario F
 log "Scenario F: same identity restarts on a new port -> MODIFIED in place, consumer follows"

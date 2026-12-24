@@ -1,0 +1,24 @@
+{
+  ":configurator:resource-version": 1,
+  "org.eclipse.fennec.services.rsa.consumer~office": {
+    "token.uri": "$[env:DDSR_OAUTH_TOKEN_URI;default=]",
+    "client.id": "$[env:DDSR_OAUTH_CLIENT_ID;default=]",
+    ".client.secret": "$[env:DDSR_OAUTH_CLIENT_SECRET;default=]",
+    "scope": "$[env:DDSR_OAUTH_SCOPE;default=]",
+    "broker.url": "$[env:DDSR_BROKER_URL;default=http://localhost:8887/ddsr/rest]",
+    "registry.name": "rsa-office",
+    "consumer.id": "$[env:DDSR_OAUTH_CLIENT_ID;default=rsa-office]"
+  },
+  "org.eclipse.fennec.services.examples.rsa.nodes.devices": {
+    "keystore": "$[env:DEVICES_KEYSTORE;default=devices.p12]",
+    ".keystore.password": "$[env:DEVICES_KEYSTORE_PASSWORD;default=changeit]",
+    "truststore": "$[env:DEVICES_TRUSTSTORE;default=]",
+    ".truststore.password": "$[env:DEVICES_TRUSTSTORE_PASSWORD;default=changeit]",
+    "mqtt.url": "$[env:DEVICES_MQTT_URL;default=ssl://localhost:8883]",
+    "broker.url": "$[env:DDSR_BROKER_URL;default=http://localhost:8887/ddsr/rest]",
+    "token.uri": "$[env:DDSR_OAUTH_TOKEN_URI;default=]",
+    "client.id": "$[env:DEVICES_CLIENT_ID;default=]",
+    ".client.secret": "$[env:DEVICES_CLIENT_SECRET;default=]",
+    "scope": "$[env:DDSR_OAUTH_SCOPE;default=]"
+  }
+}

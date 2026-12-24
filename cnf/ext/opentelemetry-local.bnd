@@ -1,0 +1,19 @@
+# OpenTelemetry for OSGi 0.1.0-SNAPSHOT, kept in this workspace because
+# its snapshots are no longer available from the Sonatype snapshot
+# repository, last deployed 2026-09-22 and never released. The jars in
+# cnf/opentelemetry-local are the ones of that deployment, built from
+# main (3d009fa), the poms are from the same commit; Maven layout.
+# https://github.com/eclipse-osgi-technology/opentelemetry
+#
+# Remove this file, cnf/opentelemetry-local.mvn and
+# cnf/opentelemetry-local/ once there is a release on Maven Central, and
+# name it in central.mvn instead.
+-plugin.7.OpenTelemetryLocal: \
+	aQute.bnd.repository.maven.provider.MavenBndRepository; \
+		local=${workspace}/cnf/opentelemetry-local; \
+		releaseUrl=""; \
+		snapshotUrl=""; \
+		index=${workspace}/cnf/opentelemetry-local.mvn; \
+		readOnly=true; \
+		poll.time=-1; \
+		name="OpenTelemetry for OSGi (local)"

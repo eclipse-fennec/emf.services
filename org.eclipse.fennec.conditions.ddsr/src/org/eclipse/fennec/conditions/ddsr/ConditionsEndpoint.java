@@ -39,13 +39,16 @@ public final class ConditionsEndpoint {
 
 	private final ConditionService conditions;
 
+	private final SessionConditions sessions;
+
 	private final Broadcast<ConditionState> changes = new Broadcast<>();
 
 	private final AutoCloseable listening;
 
 	@Activate
-	public ConditionsEndpoint(@Reference ConditionService conditions) {
+	public ConditionsEndpoint(@Reference ConditionService conditions, @Reference SessionConditions sessions) {
 		this.conditions = conditions;
+		this.sessions = sessions;
 		this.listening = conditions.onChange(changes);
 	}
 
@@ -78,5 +81,13 @@ public final class ConditionsEndpoint {
 	/** Every change of a condition from now on, for every receiver. */
 	public Flow.Publisher<ConditionState> changes() {
 		return changes.publisher();
+	}
+
+	public ConditionState registerForSession(String consumerId, ConditionDefinition definition) {
+		return sessions.register(consumerId, definition);
+	}
+
+	public void unregisterForSession(String consumerId, String id) {
+		sessions.unregister(consumerId, id);
 	}
 }

@@ -16,6 +16,7 @@ package org.eclipse.fennec.conditions.service.core;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
@@ -106,6 +107,26 @@ public final class ConditionServiceComponent implements ConditionService {
 	@Override
 	public void unregister(String id) {
 		service.unregister(id);
+	}
+
+	@Override
+	public ConditionState registerFor(String owner, ConditionDefinition definition) {
+		return service.registerFor(owner, definition);
+	}
+
+	@Override
+	public void unregisterFor(String owner, String id) {
+		service.unregisterFor(owner, id);
+	}
+
+	@Override
+	public Set<String> owners() {
+		return service.owners();
+	}
+
+	@Override
+	public void release(String owner) {
+		service.release(owner);
 	}
 
 	@Override

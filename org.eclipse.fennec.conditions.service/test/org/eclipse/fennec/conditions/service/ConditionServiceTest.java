@@ -441,6 +441,58 @@ class ConditionServiceTest {
 						tuple("other", true));
 	}
 
+	@Test
+	void anOwnersConditionIsNamedByItAndNotKept() {
+		service.register(condition("app", match("A")));
+
+		assertThat(service.registerFor("shop", condition("app", match("B"))).getConditionId()).isEqualTo("shop/app");
+		arrive("B");
+
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
+				.containsExactly(tuple("app", false), tuple("shop/app", true));
+		assertThat(store.kept).extracting(ConditionDefinition::getId).containsExactly("app");
+		assertThat(service.owners()).containsExactly("shop");
+	}
+
+	@Test
+	void anOwnerThatIsGoneTakesItsConditionsAlong() {
+		service.register(condition("app"));
+		service.registerFor("shop", condition("one"));
+		service.registerFor("shop", condition("two"));
+		service.registerFor("other", condition("one"));
+		service.unregisterFor("shop", "two");
+		worker.run();
+		heard.clear();
+
+		service.release("shop");
+		worker.run();
+
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId).containsExactly("app", "other/one");
+		assertThat(heard).extracting(ConditionState::getConditionId, ConditionState::isRemoved)
+				.containsExactly(tuple("shop/one", true));
+		assertThatThrownBy(() -> service.unregisterFor("shop", "one")).isInstanceOf(UnknownConditionException.class);
+	}
+
+	@Test
+	void whatAnOwnerMayNotRegisterIsRefused() {
+		ConditionDefinition expressive = condition("app");
+		expressive.getExpressions().add(expression("anything", "true"));
+
+		assertThatThrownBy(() -> service.registerFor("shop", expressive)).isInstanceOf(InvalidConditionException.class)
+				.hasMessageContaining("expressions");
+		assertThatThrownBy(() -> service.registerFor("shop", condition("a/b")))
+				.isInstanceOf(InvalidConditionException.class);
+		assertThatThrownBy(() -> service.register(condition("shop/app"))).as("it would pass for one of the shop's")
+				.isInstanceOf(InvalidConditionException.class);
+		for (int i = 0; i < 100; i++) {
+			service.registerFor("shop", condition("c" + i));
+		}
+		assertThatThrownBy(() -> service.registerFor("shop", condition("one more")))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("100");
+		assertThat(service.registerFor("shop", condition("c1", match("A"))).isSatisfied())
+				.as("replacing one is no addition").isFalse();
+	}
+
 	// ------------------------------------------------------------------
 
 	private void arrive(String contract) {

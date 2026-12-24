@@ -155,6 +155,17 @@ curl_broker() { # curl args...
   fi
 }
 
+# What a URL answers that never became ready: the status and the start of
+# the body. "It timed out" alone does not say whether nothing listens
+# (000), nothing is served there (404), a token is refused (401) or the
+# node is broken (500).
+last_answer() { # url
+  echo "last answer, with the token (000: none at all):" >&2
+  curl_broker -s -m 5 -w '\nHTTP %{http_code}\n' "$1" 2>&1 | head -c 2000 >&2 || true
+  echo "last answer, without a token:" >&2
+  curl -s -m 5 -w '\nHTTP %{http_code}\n' "$1" 2>&1 | head -c 2000 >&2 || true
+}
+
 # The broker serves its three contracts as three applications, and the
 # whiteboard deploys each on its own time: /catalog answering says nothing
 # about /implementations or /references. A path that is not deployed yet

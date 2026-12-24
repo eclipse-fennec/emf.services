@@ -70,6 +70,7 @@ wait_for_url() { # url timeout_s [container that should be answering]
     # script exactly when the wait SUCCEEDS.
     if [ "$waited" -ge $((timeout * 2)) ]; then
       echo "TIMEOUT waiting for $url" >&2
+      last_answer "$url"
       if [ -n "$container" ]; then
         dump_container "$container"
       fi

@@ -189,7 +189,7 @@ class ConditionsOnDdsrTest {
 		ServiceInterface contract = contractDocument();
 		EcoreUtil.resolveAll(contract);
 
-		assertThat(contract.getOperations()).hasSize(5);
+		assertThat(contract.getOperations()).hasSize(7);
 		for (ServiceOperation operation : contract.getOperations()) {
 			assertThat(Arrays.stream(ConditionsEndpoint.class.getMethods())
 					.filter(method -> method.getName().equals(operation.getName())

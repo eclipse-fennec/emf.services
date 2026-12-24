@@ -37,12 +37,28 @@
         <operationFlavors xsi:type="services:RestOperationFlavor" name="changes"
             method="GET" path="/changes" returnCodes="200" produces="application/xml"
             operation="/1/@operations.4"/>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="registerForSession"
+            method="PUT" path="/session/condition" returnCodes="200" consumes="application/xml" produces="application/xml"
+            operation="/1/@operations.5">
+          <parameterBindings parameter="/1/@operations.5/@parameters.0" binding="QUERY"/>
+          <parameterBindings parameter="/1/@operations.5/@parameters.1" binding="BODY"/>
+          <exceptionBindings exception="/1/@exceptions.1" status="400"/>
+          <exceptionBindings exception="/1/@exceptions.3" status="409"/>
+        </operationFlavors>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="unregisterForSession"
+            method="DELETE" path="/session/condition" returnCodes="204"
+            operation="/1/@operations.6">
+          <parameterBindings parameter="/1/@operations.6/@parameters.0" binding="QUERY"/>
+          <parameterBindings parameter="/1/@operations.6/@parameters.1" binding="QUERY"/>
+          <exceptionBindings exception="/1/@exceptions.0" status="404"/>
+          <exceptionBindings exception="/1/@exceptions.3" status="409"/>
+        </operationFlavors>
       </flavors>
     </implementations>
   </services:ServiceProvider>
 
   <services:ServiceInterface name="Conditions" version="1.0.0"
-      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, changing service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
+      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
     <security authenticated="true"/>
     <operations name="register" exceptions="/1/@exceptions.1 /1/@exceptions.2"
         description="Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.">
@@ -82,6 +98,24 @@
       <security authenticated="true" scopes="service-consumer"/>
     </operations>
 
+    <operations name="registerForSession" exceptions="/1/@exceptions.1 /1/@exceptions.3"
+        description="Register a condition of the caller's own, or replace the one with the same id. It is gone when the caller's session is, has no expressions, and is known to everybody else as consumerId/id. Answers the state it has right now.">
+      <parameters name="consumerId" index="0" type="string"/>
+      <parameters name="definition" index="1">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionDefinition"/>
+      </parameters>
+      <returnValue name="result">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
+      </returnValue>
+      <security authenticated="true" scopes="service-consumer"/>
+    </operations>
+    <operations name="unregisterForSession" exceptions="/1/@exceptions.0 /1/@exceptions.3"
+        description="Remove a condition of the caller's own; the id is the one in its definition.">
+      <parameters name="consumerId" index="0" type="string"/>
+      <parameters name="id" index="1" type="string"/>
+      <security authenticated="true" scopes="service-consumer"/>
+    </operations>
+
     <exceptions name="UnknownCondition" type="UnknownConditionException"
         description="No condition with this id is registered.">
       <properties xsi:type="services:IntProperty" name="code" value="310"/>
@@ -93,6 +127,10 @@
     <exceptions name="ConditionNotKept" type="ConditionStoreException"
         description="The change could not be written and was not made.">
       <properties xsi:type="services:IntProperty" name="code" value="312"/>
+    </exceptions>
+    <exceptions name="NoConsumerSession" type="NoConsumerSessionException"
+        description="The caller has no session of this name at the broker, or not yet.">
+      <properties xsi:type="services:IntProperty" name="code" value="313"/>
     </exceptions>
   </services:ServiceInterface>
 </xmi:XMI>

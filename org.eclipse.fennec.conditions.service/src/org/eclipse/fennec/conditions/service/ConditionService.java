@@ -14,6 +14,7 @@
 package org.eclipse.fennec.conditions.service;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
@@ -44,6 +45,31 @@ public interface ConditionService {
 	 * @throws ConditionStoreException the removal could not be kept; nothing changed
 	 */
 	void unregister(String id);
+
+	/**
+	 * Registers a condition for as long as its owner is there, or replaces
+	 * the owner's one with the same id. It is not kept, its id is
+	 * {@code <owner>/<id>} everywhere else, and it has no expressions: an
+	 * expression sees everything there is.
+	 *
+	 * @return the state it has right now
+	 * @throws InvalidConditionException the definition cannot be evaluated, or the owner has too many
+	 */
+	ConditionState registerFor(String owner, ConditionDefinition definition);
+
+	/**
+	 * Removes a condition of an owner.
+	 *
+	 * @param id as in its definition
+	 * @throws UnknownConditionException the owner has no such condition
+	 */
+	void unregisterFor(String owner, String id);
+
+	/** Who has conditions of their own right now. */
+	Set<String> owners();
+
+	/** The owner is gone: removes every condition of theirs. */
+	void release(String owner);
 
 	/** @throws UnknownConditionException there is no such condition */
 	ConditionState getState(String id);

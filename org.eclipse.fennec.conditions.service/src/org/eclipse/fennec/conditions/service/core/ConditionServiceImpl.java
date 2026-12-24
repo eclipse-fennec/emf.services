@@ -21,6 +21,8 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +31,7 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EObject;
@@ -73,6 +76,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	/** How long to wait after an evaluation that failed as a whole. */
 	private static final long RETRY_SECONDS = 1;
 
+	/** A mistake in a client must not fill the service. */
+	private static final int MOST_PER_OWNER = 100;
+
+	/** Between an owner and the id of a condition of theirs; an id has none. */
+	private static final String SEPARATOR = "/";
+
 	private final ConditionStore store;
 	private final ServiceSource source;
 	private final Expressions expressions;
@@ -104,7 +113,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		this.nanos = nanos;
 		try {
 			for (ConditionDefinition definition : store.load()) {
-				conditions.put(definition.getId(), new Tracked(definition, now()));
+				conditions.put(definition.getId(), new Tracked(definition, null, now()));
 			}
 		} catch (IOException failure) {
 			throw new ConditionStoreException("the conditions could not be read: " + failure.getMessage(), failure);
@@ -116,25 +125,40 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 	@Override
 	public ConditionState register(ConditionDefinition definition) {
-		if (definition == null) {
-			throw new InvalidConditionException("there is no condition in the request");
+		ConditionDefinition copy = checked(definition);
+		return put(copy, null);
+	}
+
+	@Override
+	public ConditionState registerFor(String owner, ConditionDefinition definition) {
+		ConditionDefinition copy = checked(definition);
+		if (!copy.getExpressions().isEmpty()) {
+			throw new InvalidConditionException("condition '" + copy.getId()
+					+ "' has expressions, which only a condition registered by an administrator may have");
 		}
-		ConditionDefinition copy = EcoreUtil.copy(definition);
-		check(copy);
+		copy.setId(owned(owner, copy.getId()));
+		return put(copy, owner);
+	}
+
+	private ConditionState put(ConditionDefinition definition, String owner) {
 		synchronized (lock) {
-			Tracked before = conditions.get(copy.getId());
-			if (before != null && EcoreUtil.equals(before.definition, copy)) {
+			Tracked before = conditions.get(definition.getId());
+			if (before != null && EcoreUtil.equals(before.definition, definition)) {
 				return before.state();
 			}
-			Tracked tracked = new Tracked(copy, now());
+			if (owner != null && before == null && ownedBy(owner).size() >= MOST_PER_OWNER) {
+				throw new InvalidConditionException(
+						"'" + owner + "' has " + MOST_PER_OWNER + " conditions already, which is as many as one may");
+			}
+			Tracked tracked = new Tracked(definition, owner, now());
 			if (before != null) {
 				tracked.satisfied = before.satisfied;
 				tracked.since = before.since;
 			}
 			tracked.look(new Services());
 			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
-			next.put(copy.getId(), tracked);
-			keep(next);
+			next.put(definition.getId(), tracked);
+			replace(next, owner == null);
 			if (tracked.satisfied != tracked.fulfilled()) {
 				// Another definition, not an interruption: nothing is held.
 				tracked.turn();
@@ -147,15 +171,44 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	@Override
 	public void unregister(String id) {
 		synchronized (lock) {
-			Tracked tracked = tracked(id);
-			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
-			next.remove(id);
-			keep(next);
-			tracked.satisfied = false;
-			tracked.since = now();
-			tracked.removed = true;
-			tell(tracked);
+			remove(tracked(id));
 		}
+	}
+
+	@Override
+	public void unregisterFor(String owner, String id) {
+		synchronized (lock) {
+			remove(tracked(owned(owner, id)));
+		}
+	}
+
+	@Override
+	public Set<String> owners() {
+		synchronized (lock) {
+			return conditions.values().stream().map(tracked -> tracked.owner).filter(Objects::nonNull)
+					.collect(Collectors.toSet());
+		}
+	}
+
+	@Override
+	public void release(String owner) {
+		synchronized (lock) {
+			ownedBy(owner).forEach(this::remove);
+		}
+	}
+
+	private List<Tracked> ownedBy(String owner) {
+		return conditions.values().stream().filter(tracked -> owner.equals(tracked.owner)).toList();
+	}
+
+	private void remove(Tracked tracked) {
+		Map<String, Tracked> next = new LinkedHashMap<>(conditions);
+		next.remove(tracked.definition.getId());
+		replace(next, tracked.owner == null);
+		tracked.satisfied = false;
+		tracked.since = now();
+		tracked.removed = true;
+		tell(tracked);
 	}
 
 	@Override
@@ -297,6 +350,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private final class Tracked {
 
 		final ConditionDefinition definition;
+		/** Whose it is, or null for one that is kept. */
+		final String owner;
 		private final List<Entry> all;
 		private final List<Entry> none;
 
@@ -310,8 +365,9 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		private List<MatchState> noneFound = List.of();
 		private List<ExpressionState> evaluated = List.of();
 
-		Tracked(ConditionDefinition definition, Date since) {
+		Tracked(ConditionDefinition definition, String owner, Date since) {
 			this.definition = definition;
+			this.owner = owner;
 			this.since = since;
 			this.all = entries(definition.getMatchAll());
 			this.none = entries(definition.getMatchNone());
@@ -360,6 +416,24 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 	// ---- helpers ------------------------------------------------------
 
+	private static String owned(String owner, String id) {
+		return owner + SEPARATOR + id;
+	}
+
+	/** A copy of the definition that can be evaluated. */
+	private ConditionDefinition checked(ConditionDefinition definition) {
+		if (definition == null) {
+			throw new InvalidConditionException("there is no condition in the request");
+		}
+		ConditionDefinition copy = EcoreUtil.copy(definition);
+		check(copy);
+		if (copy.getId().contains(SEPARATOR)) {
+			throw new InvalidConditionException("the id '" + copy.getId() + "' has a '" + SEPARATOR
+					+ "', which only separates an owner from the id of a condition of theirs");
+		}
+		return copy;
+	}
+
 	private void check(ConditionDefinition definition) {
 		Diagnostic result = Diagnostician.INSTANCE.validate(definition);
 		if (result.getSeverity() >= Diagnostic.ERROR) {
@@ -401,11 +475,16 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		return tracked;
 	}
 
-	private void keep(Map<String, Tracked> next) {
-		try {
-			store.save(next.values().stream().map(tracked -> tracked.definition).toList());
-		} catch (IOException failure) {
-			throw new ConditionStoreException("the conditions could not be written: " + failure.getMessage(), failure);
+	/** @param keep whether the change concerns a condition that is kept */
+	private void replace(Map<String, Tracked> next, boolean keep) {
+		if (keep) {
+			try {
+				store.save(next.values().stream().filter(tracked -> tracked.owner == null)
+						.map(tracked -> tracked.definition).toList());
+			} catch (IOException failure) {
+				throw new ConditionStoreException("the conditions could not be written: " + failure.getMessage(),
+						failure);
+			}
 		}
 		conditions = next;
 	}

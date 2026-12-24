@@ -51,7 +51,7 @@ import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
  * whose configuration type nobody here speaks — not a filter's.
  */
 @Component(service = EndpointEventListener.class, immediate = true, configurationPid = TopologyPolicy.PID,
-		configurationPolicy = ConfigurationPolicy.OPTIONAL,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = EndpointEventListener.ENDPOINT_LISTENER_SCOPE + "=(endpoint.id=*)")
 public class ImportWhatIsDiscovered implements EndpointEventListener {
 

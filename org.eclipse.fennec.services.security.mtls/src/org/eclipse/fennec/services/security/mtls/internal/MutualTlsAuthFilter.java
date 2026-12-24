@@ -72,7 +72,7 @@ import jakarta.ws.rs.core.SecurityContext;
  */
 @Designate(ocd = MutualTlsAuthFilter.Config.class)
 @Component(service = { ContainerRequestFilter.class, ContainerResponseFilter.class },
-		configurationPid = MutualTlsAuthFilter.PID, configurationPolicy = ConfigurationPolicy.OPTIONAL,
+		configurationPid = MutualTlsAuthFilter.PID, configurationPolicy = ConfigurationPolicy.REQUIRE,
 		scope = ServiceScope.PROTOTYPE)
 @JakartarsExtension
 @JakartarsName(SecurityNames.MTLS_FILTER)

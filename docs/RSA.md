@@ -330,6 +330,14 @@ console, on `RsaProvider.Config` and `RsaConsumer.Config`.
 | `…rsa.topology` | deciding what gets exported and imported |
 | `…rsa.config` | one configuration per role |
 
+The topology components and the messaging connections require a
+configuration (#391): without one nothing is exported or imported,
+rather than everything until a `policy=manual` arrives. The role derives
+them all, empty where there is nothing to say. A messaging connection it
+has nothing to say about, and what is heard over REST, it leaves to the
+setup where that states them itself. A node wired by hand
+states `…rsa.topology` itself.
+
 The two SPIs are the extension points. **`FlavorDistribution`** knows
 how to serve a contract over one flavor; **`ServiceDiscovery`** knows
 how to announce and find one. MQTT arrived as a second pair of these

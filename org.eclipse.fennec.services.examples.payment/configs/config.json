@@ -24,6 +24,7 @@
     "tls.truststore": "$[env:DDSR_TLS_TRUSTSTORE;default=]",
     ".tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
   },
+  "org.eclipse.fennec.services.client.rest.events": {},
   "org.eclipse.fennec.services.client":
   {
     "provider.heartbeat.seconds": "$[env:DDSR_PROVIDER_HEARTBEAT_SECONDS;default=30]",

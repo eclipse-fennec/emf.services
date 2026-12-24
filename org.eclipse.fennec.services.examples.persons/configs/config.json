@@ -9,6 +9,8 @@
     "tls.truststore": "$[env:DDSR_TLS_TRUSTSTORE;default=]",
     ".tls.truststore.password": "$[env:DDSR_TLS_TRUSTSTORE_PASSWORD;default=]"
   },
+  "org.eclipse.fennec.services.client.rest.events": {},
+  "org.eclipse.fennec.services.client.messaging.invoker": {},
   "org.eclipse.fennec.services.client": {
     "supported.flavors": "REST",
     "invokers.target": "(fennec.invokers=REST)",

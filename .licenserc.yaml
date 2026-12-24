@@ -44,6 +44,7 @@ header:
     - '**/module-info.java'
     - '**/*.sh'
     - '**/*.bnd'
+    - '**/*.bnd.off'
     - '**/*.bndrun'
     - '**/*.xml'
     - '**/*.csv'

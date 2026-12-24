@@ -1282,4 +1282,4 @@ fi
 echo "Scenario H OK: PROVIDER_LOST reached the consumer $H_LATENCY_MS ms after SIGKILL (heartbeat 2 s, two missed + sweep)"
 grep -E '  [✓✗]' "$WORK/probe-h.log" || true
 
-log "HARNESS (podman) PASSED (A + B + C + D + E + I + O + R + S + K + J + P + Z + U + Q + F + G + H)"
+log "HARNESS (podman) PASSED (A + B + C + D + E + I + O + R + S + K + J + P + Z + U + Q + RN + F + G + H)"

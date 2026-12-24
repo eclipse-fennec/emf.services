@@ -23,6 +23,7 @@ header:
     - 'itest/fixtures/**'
     # OSGi Technology REST 1.3 as built upstream, kept until published (#381).
     - 'cnf/osgitech-local/**'
+    - 'cnf/opentelemetry-local/**'
     # public test certificates: a header would break the PEM
     - '**/test/fixtures/tls/*.pem'
     # generated code (emfts-codegen resp. EMF codegen into legacy src/)

@@ -247,9 +247,10 @@ off and keeps the counts.
 
 ## Installing it
 
-The bundles come from the OSGi Technology project's snapshots, which
-resolve from the Central snapshot repository this workspace already
-uses:
+The bundles come from the OSGi Technology project. They have not been
+released, and their snapshots are not kept on the Central snapshot
+repository for good, so this workspace carries them in
+`cnf/opentelemetry-local/`:
 
 ```
 org.eclipse.osgi-technology.opentelemetry.repack              API + SDK

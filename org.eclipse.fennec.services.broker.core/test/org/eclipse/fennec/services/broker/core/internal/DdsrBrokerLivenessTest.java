@@ -90,6 +90,60 @@ class DdsrBrokerLivenessTest {
 	}
 
 	@Test
+	void aProviderThatDoesNotComeBackAfterARestartIsLost() {
+		publish("1.0.0");
+		broker.heartbeat(soleReferenceId(), 2);
+		restart();
+		Instant started = Instant.now();
+
+		assertThat(broker.getServiceReferences(INTERFACE, null, null)).as("restored").hasSize(1);
+		assertThat(broker.providerLeaseCount()).isEqualTo(1);
+		assertThat(broker.retireLostProviders(started.plusSeconds(3))).as("two intervals to be heard from").isZero();
+		assertThat(broker.retireLostProviders(started.plusSeconds(5))).isEqualTo(1);
+		assertThat(sink.reasons()).containsExactly(ServiceEventReasons.PROVIDER_LOST, ServiceEventReasons.PROVIDER_LOST);
+		assertThat(broker.getServiceReferences(INTERFACE, null, null)).isEmpty();
+
+		restart();
+		assertThat(broker.providerLeaseCount()).as("and it is not remembered any longer").isZero();
+	}
+
+	@Test
+	void aProviderThatComesBackAfterARestartStays() {
+		publish("1.0.0");
+		broker.heartbeat(soleReferenceId(), 2);
+		restart();
+
+		publish("1.0.0");
+		broker.heartbeat(soleReferenceId(), 2);
+		Instant renewed = Instant.now();
+		assertThat(broker.providerLeaseCount()).as("one registration, one lease").isEqualTo(1);
+		assertThat(broker.retireLostProviders(renewed.plusSeconds(3))).isZero();
+		assertThat(broker.getServiceReferences(INTERFACE, null, null)).hasSize(1);
+	}
+
+	@Test
+	void whatNobodyPromisedOrWasWithdrawnIsNotSupervisedAfterARestart() {
+		ServiceProvider provider = publish("1.0.0");
+		broker.heartbeat(soleReferenceId(), 1);
+		broker.withdrawImplementation(provider, soleImpl(provider));
+		broker.retireLostProviders(Instant.now());
+		publish("1.0.0");
+		restart();
+
+		assertThat(broker.providerLeaseCount()).isZero();
+		assertThat(broker.retireLostProviders(Instant.now().plus(Duration.ofDays(365)))).isZero();
+		assertThat(broker.getServiceReferences(INTERFACE, null, null)).hasSize(1);
+	}
+
+	/** The next broker on the same files. */
+	private void restart() {
+		broker.close();
+		broker = new DdsrBrokerImpl(tmp.resolve("broker-state.xmi"), new InMemoryLookupBackend(), sink);
+		sink.deliveredBy(broker);
+		sink.clear();
+	}
+
+	@Test
 	void aRegistrationThatNeverHeartbeatsIsNeverRetiredForSilence() {
 		publish("1.0.0");
 		sink.clear();

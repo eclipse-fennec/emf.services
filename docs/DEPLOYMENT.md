@@ -191,6 +191,10 @@ own on the same volume, `broker-tags.xmi` (`DDSR_TAGS_FILE` names
 another); a registry snapshot that cannot be read any more does not take
 them along. The definitions of [Conditions](CONDITIONS.md) are kept the
 same way in `broker-conditions.xmi` (`DDSR_CONDITIONS_FILE`).
+Which providers send heartbeats, and at what interval, is kept in
+`broker-state-liveness.properties` (#399). After a restart each of them
+has two intervals to be heard from; one that does not come back is
+retired as `PROVIDER_LOST` instead of staying listed.
 The payload models providers hand in ([Fingerprints](FINGERPRINTS.md),
 #256) are kept on the same volume too, one file per model under
 `broker-models/` (#376): the broker restores the registrations, and a

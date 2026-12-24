@@ -33,9 +33,11 @@ import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
  * Whether a provider is still there.
  *
  * <p>Opt-in: only a provider that sends heartbeats is watched, and the
- * lease it gets is runtime state like a session. A restart forgets
- * every lease, and the providers' next heartbeat rebuilds them by way
- * of a 404 that tells them to publish again.
+ * lease it gets is runtime state like a session. What outlives a restart
+ * is the interval it promised ({@link SupervisedProviders}): the restored
+ * registration has two of them, from the start of the broker, for its
+ * provider to be heard from. One that is still there gets a 404 for the
+ * reference id it knows, which tells it to publish again.
  *
  * <p>Silence is the only signal there is. Two missed intervals and the
  * registration is retired as PROVIDER_LOST, which is the one path where
@@ -51,18 +53,20 @@ final class Liveness {
 
 	private final Retirement retirement;
 
+	private final SupervisedProviders supervised;
+
 	Liveness(BrokerState state, Announcements announcements, Retirement retirement) {
 		this.state = state;
 		this.announcements = announcements;
 		this.retirement = retirement;
+		this.supervised = new SupervisedProviders(state.snapshotPath());
 	}
 
 	/**
 	 * Provider liveness (#52): the last heartbeat per registration and
 	 * the interval the provider promised. Opt-in — only registrations
-	 * that heartbeat are in here. Runtime state like the sessions: a
-	 * broker restart forgets the leases, and the providers' next
-	 * heartbeat (404 → republish) rebuilds them.
+	 * that heartbeat are in here. Runtime state like the sessions; after
+	 * a broker restart {@link #resume} arms what was supervised before.
 	 */
 	private final Map<ServiceRegistration, ProviderLease> providerLeases = new IdentityHashMap<>();
 
@@ -75,6 +79,34 @@ final class Liveness {
 	/** UPDATE_POLICY.md §4: silence of this many intervals means the provider is gone. */
 	public static final int MISSED_HEARTBEATS_TO_LOSE = 2;
 
+
+	/**
+	 * Supervises the restored registrations again whose providers had
+	 * promised heartbeats before the restart (#399).
+	 */
+	void resume(Instant now) {
+		state.writeLock().lock();
+		try {
+			for (ServiceRegistration registration : state.registrations()) {
+				Long interval = supervised.intervalOf(registration);
+				if (interval != null) {
+					providerLeases.put(registration, new ProviderLease(now, interval));
+				}
+			}
+			if (!providerLeases.isEmpty()) {
+				LOG.info("[DDSR] " + providerLeases.size()
+						+ " restored registration(s) supervised again — lost unless their providers are heard from");
+			}
+		} finally {
+			state.writeLock().unlock();
+		}
+	}
+
+	private void keepSupervised() {
+		Map<ServiceRegistration, Long> intervals = new IdentityHashMap<>();
+		providerLeases.forEach((registration, lease) -> intervals.put(registration, lease.intervalSeconds()));
+		supervised.keep(intervals);
+	}
 
 	Diagnostic heartbeat(String referenceId, long intervalSeconds) {
 		if (referenceId == null || referenceId.isBlank()) {
@@ -107,7 +139,8 @@ final class Liveness {
 				LOG.info("[DDSR] provider liveness armed for " + BrokerState.identityOf(registration)
 						+ " — lost after " + (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
 			}
-			// Runtime state, like the sessions: no persist, no event.
+			// No persist of the registry and no event; the promise is written once.
+			keepSupervised();
 			return DdsrDiagnostics.ok("heartbeat accepted, lost after "
 					+ (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
 		} finally {
@@ -168,6 +201,8 @@ final class Liveness {
 						+ entry.getValue().lastHeartbeat() + " (PROVIDER_LOST)");
 				retired++;
 			}
+			// With every sweep, for what was withdrawn or replaced since.
+			keepSupervised();
 			return retired;
 		} finally {
 			state.writeLock().unlock();

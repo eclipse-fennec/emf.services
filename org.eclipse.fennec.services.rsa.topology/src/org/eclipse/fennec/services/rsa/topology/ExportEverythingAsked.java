@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -156,7 +157,15 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 * applied anew — and does nothing. Read and written on
 	 * {@link #exporter} only.
 	 */
-	private final Map<Asked, Integer> failures = new HashMap<>();
+	private final Map<Asked, Failed> failures = new HashMap<>();
+
+	/**
+	 * @param attempts how often it failed in a row
+	 * @param unexplained how often since somebody last said when to come
+	 *        back; only these make the pause longer (#401)
+	 */
+	record Failed(int attempts, int unexplained) {
+	}
 
 	/** The pause before the first retry; doubled for each one after it. */
 	long firstRetryMillis = TimeUnit.SECONDS.toMillis(1);
@@ -418,11 +427,14 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 * nothing to do.
 	 */
 	private void retryLater(Asked asked, Collection<ExportRegistration> registrations, Throwable reason) {
-		int attempt = failures.merge(asked, 1, Integer::sum);
 		// A broker that is there but not ready yet says when to come back (#389);
 		// waiting longer each time is for the ones that say nothing.
-		long delay = RetryLaterException.pauseAfter(reason, askedRetryMillis, longestRetryMillis)
-				.orElseGet(() -> retryDelay(attempt));
+		OptionalLong told = RetryLaterException.pauseAfter(reason, askedRetryMillis, longestRetryMillis);
+		Failed before = failures.getOrDefault(asked, new Failed(0, 0));
+		Failed failed = new Failed(before.attempts() + 1, told.isPresent() ? 0 : before.unexplained() + 1);
+		failures.put(asked, failed);
+		int attempt = failed.attempts();
+		long delay = told.orElseGet(() -> retryDelay(failed.unexplained()));
 		if (attempt > 1) {
 			LOG.fine(() -> "[DDSR] exporting " + asked.reference() + " failed " + attempt
 					+ " times in a row — tried again in " + TimeUnit.MILLISECONDS.toSeconds(delay) + " s");
@@ -435,7 +447,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	}
 
 	private void retry(Asked asked, Collection<ExportRegistration> registrations, int attempt) {
-		if (!Integer.valueOf(attempt).equals(failures.get(asked)) || !admins.contains(asked.admin())
+		if (!failures.containsKey(asked) || failures.get(asked).attempts() != attempt || !admins.contains(asked.admin())
 				|| !stillTracked(asked.reference(), registrations)) {
 			return;
 		}

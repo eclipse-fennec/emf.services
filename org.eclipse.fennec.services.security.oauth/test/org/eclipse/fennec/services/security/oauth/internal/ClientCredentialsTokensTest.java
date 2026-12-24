@@ -140,6 +140,9 @@ class ClientCredentialsTokensTest {
 		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "");
 		status = 503;
 		assertThatThrownBy(tokens::token).isInstanceOf(RetryLaterException.class).hasMessageContaining("503");
+		status = 404;
+		assertThatThrownBy(tokens::token).as("the server is up before the issuer in it (#401)")
+				.isInstanceOf(RetryLaterException.class).hasMessageContaining("404");
 		status = 200;
 		assertThat(tokens.token()).as("nothing of the failure is kept").isEqualTo("token-1");
 

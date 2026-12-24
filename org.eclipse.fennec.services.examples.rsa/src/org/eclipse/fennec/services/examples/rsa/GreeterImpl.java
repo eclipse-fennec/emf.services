@@ -20,6 +20,7 @@ import java.util.logging.Logger;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.util.promise.Deferred;
 import org.osgi.util.promise.Promise;
 
@@ -36,7 +37,7 @@ import org.osgi.util.promise.Promise;
 // same service over MQTT (#98).
 @Component(
 		service = Greeter.class,
-		configurationPid = "org.eclipse.fennec.services.examples.rsa.greeter",
+		configurationPid = "org.eclipse.fennec.services.examples.rsa.greeter", configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = {
 				"service.exported.interfaces=*",
 				"service.exported.configs=fennec.rest",

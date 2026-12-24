@@ -24,6 +24,7 @@ import java.util.stream.IntStream;
 import org.eclipse.fennec.services.examples.rsa.api.Ticker;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.util.pushstream.PushEvent;
 import org.osgi.util.pushstream.PushEventSource;
 import org.osgi.util.pushstream.PushStream;
@@ -42,7 +43,7 @@ import org.osgi.util.pushstream.PushStreamProvider;
  */
 @Component(
 		service = Ticker.class,
-		configurationPid = "org.eclipse.fennec.services.examples.rsa.ticker",
+		configurationPid = "org.eclipse.fennec.services.examples.rsa.ticker", configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = {
 				"service.exported.interfaces=*",
 				"service.exported.configs=fennec.rest",

@@ -26,7 +26,7 @@ import org.osgi.service.component.annotations.Deactivate;
  * system bundle says {@code STOPPING} before any bundle is stopped, so
  * the streams are over before the HTTP whiteboard waits for them.
  */
-@Component(service = {}, immediate = true)
+@Component(immediate = true)
 public final class StreamsAtShutdown {
 
 	private final BundleContext context;

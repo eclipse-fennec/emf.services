@@ -45,7 +45,7 @@ import jakarta.ws.rs.ext.MessageBodyWriter;
  * whiteboard then sees the very classes the applications use in
  * {@code getSingletons}, as it did before the split.
  */
-@Component(service = {})
+@Component
 @RequireJakartarsWhiteboard
 public final class XmiExtensions {
 

@@ -16,6 +16,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$ROOT/itest/work-podman"
+# Where scenario Q's mosquitto with TLS listens; another one when 8883 is
+# taken on this machine: MQTT_TLS_PORT=18883 ./itest/run-harness-podman.sh
+MQTT_TLS_PORT="${MQTT_TLS_PORT:-8883}"
 BROKER_URL="http://localhost:8887/ddsr/rest"
 CONTAINERS=()
 # shellcheck source=keycloak/auth.sh
@@ -1023,8 +1026,8 @@ cp "$TLS_DIR/ca.crt" "$TLS_DIR/server.crt" "$TLS_DIR/server.key" \
 # Test keys of this run only: mosquitto runs as its own user in the
 # container and has to read them.
 chmod 0644 "$MQ"/*
-cat >"$MQ/mosquitto.conf" <<'CONF'
-listener 8883
+cat >"$MQ/mosquitto.conf" <<CONF
+listener $MQTT_TLS_PORT
 cafile /mosquitto/config/tls/ca.crt
 certfile /mosquitto/config/tls/server.crt
 keyfile /mosquitto/config/tls/server.key
@@ -1049,10 +1052,10 @@ podman run -d --name ddsr-mosquitto-tls --network=host -v "$MQ:/mosquitto/config
   docker.io/library/eclipse-mosquitto:2 mosquitto -c /mosquitto/config/tls/mosquitto.conf >/dev/null
 CONTAINERS+=(ddsr-mosquitto-tls)
 wait_for_log ddsr-mosquitto-tls "mosquitto version 2" 60
-wait_for_log ddsr-mosquitto-tls "Opening ipv4 listen socket on port 8883" 30
+wait_for_log ddsr-mosquitto-tls "Opening ipv4 listen socket on port $MQTT_TLS_PORT" 30
 
 # Without a certificate there is no connection at all.
-if podman exec ddsr-mosquitto-tls mosquitto_sub -h localhost -p 8883 --cafile /mosquitto/config/tls/ca.crt \
+if podman exec ddsr-mosquitto-tls mosquitto_sub -h localhost -p $MQTT_TLS_PORT --cafile /mosquitto/config/tls/ca.crt \
      -t 'ddsr/#' -C 1 -W 5 >/dev/null 2>&1; then
   echo "SCENARIO Q FAILED: mosquitto let a client in without a certificate"; exit 1
 fi
@@ -1060,7 +1063,7 @@ echo "  ✓ tls: no connection without a certificate of the harness CA"
 
 # A certified node that is neither caller nor provider listens to every
 # answer; the ACL must leave it with nothing.
-podman exec -d ddsr-mosquitto-tls sh -c 'mosquitto_sub -h localhost -p 8883 \
+podman exec -d ddsr-mosquitto-tls sh -c 'mosquitto_sub -h localhost -p '"$MQTT_TLS_PORT"' \
   --cafile /mosquitto/config/tls/ca.crt --cert /mosquitto/config/tls/eavesdropper.crt \
   --key /mosquitto/config/tls/eavesdropper.key -t "ddsr/rpc/+/+/reply/#" -v -W 90 \
   >/tmp/eavesdropper.out 2>&1'
@@ -1073,7 +1076,7 @@ run_container ddsr-probe-mqtt-tls ddsr/payment-java-mqtt $(client_args payment-j
   -e DDSR_BROKER_URL="$BROKER_URL" \
   -e PAYMENTS_PUBLIC_URL="http://localhost:9091/payments" \
   -e PAYMENTS_PUBLISH_BINDING_PROBE_MQTT=true \
-  -e PAYMENTS_MQTT_URL="ssl://localhost:8883" \
+  -e PAYMENTS_MQTT_URL="ssl://localhost:$MQTT_TLS_PORT" \
   -e DDSR_TLS_KEYSTORE=/tls/payment-java.p12 -e DDSR_TLS_KEYSTORE_PASSWORD=changeit \
   -e DDSR_TLS_TRUSTSTORE=/tls/truststore.p12 -e DDSR_TLS_TRUSTSTORE_PASSWORD=changeit
 wait_for_log ddsr-probe-mqtt-tls "serving BindingProbe generically on" 150
@@ -1096,7 +1099,7 @@ podman logs ddsr-probe-q >"$WORK/probe-q.log" 2>&1
 if [ "$probe_q_rc" != "0" ]; then
   echo "SCENARIO Q FAILED"; cat "$WORK/probe-q.log"; exit 1
 fi
-grep -q "ssl://localhost:8883" "$WORK/probe-q.log" \
+grep -q "ssl://localhost:$MQTT_TLS_PORT" "$WORK/probe-q.log" \
   || { echo "SCENARIO Q FAILED: BindingProbe was not announced on the TLS broker"; cat "$WORK/probe-q.log"; exit 1; }
 grep -q "✓ mqtt-probe-echo" "$WORK/probe-q.log" \
   || { echo "SCENARIO Q FAILED: the call over mutual TLS did not come back"; cat "$WORK/probe-q.log"; exit 1; }

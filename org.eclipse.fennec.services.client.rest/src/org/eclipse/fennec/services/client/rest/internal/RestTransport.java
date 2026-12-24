@@ -24,6 +24,7 @@ import java.util.function.Function;
 import java.util.logging.Logger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -318,6 +319,12 @@ public final class RestTransport {
 				config.tls_keystore_type(), config.tls_truststore(), config._tls_truststore_password(),
 				config.tls_truststore_type());
 		if (tls != null) {
+			// Jersey uses this context only for a connection that still
+			// carries the JVM's default factory, compared by identity. The JVM
+			// creates that one on first use without a lock, so two first calls
+			// at once could see two of them, and one went out with neither our
+			// certificate nor our authorities (#390). Created here, there is one.
+			HttpsURLConnection.getDefaultSSLSocketFactory();
 			clientBuilder.sslContext(tls);
 			LOG.info("[DDSR-Client] TLS: " + (config.tls_keystore().isBlank() ? "no client certificate"
 					: "client certificate from " + config.tls_keystore())

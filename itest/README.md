@@ -35,6 +35,11 @@ broker. Requirements and decisions:
   (one implementation, `Payment` and `InstallmentPlan`) bring their tags;
   `find` over the hierarchy, card carried by itself and by the rule, the
   facade per tag shows no instalments under `payment/terms/instant`.
+- **CO (host only) — conditions (#388):** a Java component and a
+  TypeScript program wait for services, by a condition of their own and by
+  one an administrator defined; the provider comes, the broker restarts,
+  the provider goes, the clients close. Secured, the roles are asserted
+  first.
 - **V (host only) — a contract on its own (#271):**
   `contract-first-probe.ts` adds a contract with nothing behind it,
   looks it up (none, no error), serves it itself and hears the

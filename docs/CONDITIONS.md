@@ -6,10 +6,10 @@ data, evaluated by a service beside the broker whenever a service comes,
 changes or goes, and tells whoever listens when it becomes satisfied and
 when it stops being so (#388).
 
-What exists today: the model, and the `Conditions` contract served beside
-the broker. The clients that turn a condition into an OSGi `Condition` or
-a TypeScript callback, and conditions bound to a consumer session, are
-the next steps of the issue.
+There are two kinds. An administrator's condition is kept at the broker
+and is there for everybody. A node's own condition belongs to its session
+and goes with it. In Java either becomes an OSGi `Condition` through a
+configuration, in TypeScript a callback ([below](#in-java)).
 
 ## A definition
 
@@ -36,7 +36,7 @@ always is.
 | `matchNone` | none may |
 | `expressions` | named OCL expressions, each must be `true` |
 | `holdSeconds` | how long it stays satisfied after its entries stopped being fulfilled, so a short interruption tells nobody. Default 0. Becoming satisfied is never delayed |
-| `properties` | names and text values for whoever waits. Kept with the definition; the clients to come will hand them on |
+| `properties` | names and text values for whoever waits. Kept with the definition and not evaluated |
 
 A filter always judges one implementation, so "A and B" is two entries.
 Beside an implementation's own properties a filter can use
@@ -70,14 +70,28 @@ catalog like the broker's own contracts.
 | `getState(id)` | `GET /state?id=` | `service-consumer` |
 | `getStates()` | `GET /states` | `service-consumer` |
 | `changes()` | `GET /changes`, server-sent events | `service-consumer` |
+| `registerForSession(consumerId, definition)` | `PUT /session/condition?consumerId=` | `service-consumer` |
+| `unregisterForSession(consumerId, id)` | `DELETE /session/condition?consumerId=&id=` | `service-consumer` |
 
 `register` answers the state the condition has right now. Registering the
 same definition again changes nothing, so an app may do it at every
 start; another definition under the same id replaces the old one.
 
 Refused with 400: a definition that breaks an invariant, an unreadable
-filter or expression. 404: no such condition. 503: the change could not
-be written, and was not made.
+filter or expression. 404: no such condition. 409: no session of that
+consumer. 503: the change could not be written, and was not made.
+
+### A condition of the session
+
+A consumer may define conditions without being an administrator. They
+belong to its session ([Acquisition](ACQUISITION.md)): on a secured broker
+the session has to be the caller's own, and within seconds of its end they
+are removed. The broker names them `<consumerId>/<id>`, which is why no id
+contains a `/`, and everybody who may read sees them.
+
+They are not written to disk, a session holds at most 100, and they cannot
+have `expressions`: OCL sees the whole registry and costs the broker time,
+so it stays with the administrator.
 
 ## The state
 
@@ -108,6 +122,63 @@ found is not told by itself. Nothing is sent on connect, so:
 When the stream ends, start over and forget the revision: it begins again
 when the service restarts.
 
+## In Java
+
+`org.eclipse.fennec.conditions.client` beside the client bundles does all
+of the above. A condition is a configuration of the factory PID
+`org.eclipse.fennec.conditions.client.condition`:
+
+```json
+"org.eclipse.fennec.conditions.client.condition~payment-there": {
+  "condition.id": "payment-there",
+  "match.all": ["Payment", "InstallmentPlan;minimum=2;filter=(payment.scheme=card)"],
+  "hold.seconds": 10
+},
+"org.eclipse.fennec.conditions.client.condition~shop": {
+  "condition.id": "shop"
+}
+```
+
+The first has `match.all` or `match.none` and is the node's own; the
+second names one at the broker. Properties starting with
+`condition.properties.` go to the registered service without that prefix.
+While the condition holds, an `org.osgi.service.condition.Condition` is
+registered, and a component waits for it as for any other:
+
+```java
+@Reference(target = "(osgi.condition.id=payment-there)")
+Condition paymentIsThere;
+```
+
+In code the same is the service `RemoteConditions`: `watch(id, listener)`
+and `declare(definition, listener)`.
+
+## In TypeScript
+
+```ts
+import { RemoteConditions } from '@ddsr/conditions';
+
+const conditions = RemoteConditions.of(client);
+const stop = conditions.watch('shop', {
+  changed: status => (status.satisfied ? start() : halt()),
+  unknown: () => console.log('the broker does not answer'),
+});
+await conditions.close(); // before client.close()
+```
+
+`declare(definition, listener)` takes a `ConditionDefinition` of
+`@ddsr/conditions-model`.
+
+## When the broker is away
+
+A broker that does not answer says nothing about the services, so nothing
+is stopped: a registered `Condition` stays, and a listener hears `unknown`.
+Both clients try again after 1 to 30 seconds, and what turned meanwhile is
+told then. A node's own conditions wait for its session, which a client
+puts within 5 seconds of starting and again when its event stream comes
+back. A client whose sessions are switched off
+(`session.interval.seconds=0`) cannot have conditions of its own.
+
 ## What it does not say
 
 - A satisfied condition is a signal to start, not a guarantee. The next
@@ -130,4 +201,4 @@ The model and `org.eclipse.fennec.conditions.service` know no type of the
 registry: services come through the `ServiceSource` seam, expressions
 through `Expressions`, definitions through `ConditionStore`.
 `org.eclipse.fennec.conditions.ddsr` brings the registry, OCL and the
-contract.
+contract, and ends the conditions of a session with it.

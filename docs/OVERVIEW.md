@@ -150,7 +150,11 @@ never edit them by hand.
   library: definitions, evaluation, hold time, and the `ServiceSource`,
   `Expressions` and `ConditionStore` seams
 - `org.eclipse.fennec.conditions.ddsr` — the `Conditions` contract beside
-  the broker, the registry as source, OCL over it
+  the broker, the registry as source, OCL over it, conditions of a
+  consumer's session
+- `org.eclipse.fennec.conditions.client` — a condition as an OSGi
+  `Condition`, by configuration; `RemoteConditions` in code. TypeScript:
+  `@ddsr/conditions`
 
 **Tags** — see [Tags](TAGS.md)
 - `org.eclipse.fennec.tags.service` — the tag service as a library:

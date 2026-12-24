@@ -212,6 +212,15 @@ that keeps answering, and — after `DELETE /consumers/{id}` — the policy
 sweep retiring it (`UNREGISTERING/REPLACED` + `RETIRED`) and the locator
 rebinding to the successor.
 
+**CO — conditions (#388).** Asserted with `curl` first, on the secured
+broker: a consumer reads the states (200), defines neither for everybody
+(403) nor for a session it does not have (409). Then on an open broker of
+its own: two Java components and a TypeScript program wait for a condition
+of their own and for one with OCL an administrator defined. The provider
+comes (both start), the broker restarts (nothing stops, TypeScript hears
+`unknown` and then the state again), the provider goes (both stop), the
+clients close (their conditions are gone, the administrator's is not).
+
 **H — provider liveness (#52).** The Java provider heartbeats every 2 s
 (`DDSR_PROVIDER_HEARTBEAT_SECONDS=2`) and is then killed with SIGKILL: no
 withdraw, no shutdown hook. The broker has to notice the silence (two

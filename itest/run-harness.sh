@@ -23,6 +23,11 @@
 #             consumers read through the facade /scoped/<tag> (#279), a
 #             TypeScript consumer uses Tags through its stubs (#280), and
 #             the tags survive a restart.
+# Scenario CO: conditions beside the broker (#388): roles on the secured
+#             broker; on an open one a Java component and a TypeScript
+#             program wait for a condition of their own and for one with
+#             OCL an administrator defined; both survive a restart of the
+#             broker, and what belonged to a session ends with it.
 # Scenario X: the Payment example, tagged (#281): PayPal (Java) and card
 #             (TS, Payment and InstallmentPlan from one implementation)
 #             bring their tags; find, a rule and the facade per tag.
@@ -368,6 +373,8 @@ wait_for_line "$WORK/provider-ts.log" "published as reference" 60
 
 wait_for_line "$WORK/client.log" 'ts.charge(10.0, "EUR") =' 90
 echo "  ✓ java-consumer-binds-on-arrival: the waiting consumer called the implementation that came later"
+wait_for_line "$WORK/client.log" "what waits for Payment started" 30
+echo "  ✓ java-condition: the component behind the node's own condition started (#388)"
 echo "Java consumer called the TS provider:"
 grep -E 'ts\.(getBalance|charge)' "$WORK/client.log"
 # That call is the mixed-binding proof in the other direction (#82): the
@@ -423,6 +430,7 @@ wait_for_line "$WORK/client.log" "took the PaymentRemote proxy of" 30
 curl_broker -sf -o /dev/null "$BROKER_URL/catalog/Payment" \
   || { echo "SCENARIO B FAILED: Payment left the catalog with the TS provider"; exit 1; }
 echo "  ✓ java-consumer-lets-go: the proxy went with the implementation, the contract stayed"
+wait_for_line "$WORK/client.log" "what waits for Payment stopped" 30
 
 kill "$CLIENT_PID" 2>/dev/null || true
 
@@ -804,6 +812,145 @@ kill "$TAGS_BROKER_PID" 2>/dev/null || true
 wait "$TAGS_BROKER_PID" 2>/dev/null || true
 echo "  ✓ tags-survive-a-restart: renamed tree, former paths and assignments kept; only what exists is found"
 echo "Scenario W OK"
+
+# ============================================================ Scenario CO
+log "Scenario CO: conditions beside the broker"
+condition() { # id match...
+  local id="$1"; shift
+  printf '<c:ConditionDefinition xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:c="http://eclipse.org/fennec/conditions/1.0" id="%s">%s</c:ConditionDefinition>' "$id" "$*"
+}
+co_status() { # expected method url [curl args...]
+  local expected="$1" method="$2" url="$3" got; shift 3
+  got=$(curl -s -o "$WORK/co-answer.txt" -w '%{http_code}' -X "$method" -H 'Content-Type: application/xml' "$@" "$url")
+  [ "$got" = "$expected" ] \
+    || { echo "SCENARIO CO FAILED: $method $url answered $got, expected $expected"; cat "$WORK/co-answer.txt"; exit 1; }
+}
+SHOP=$(condition shop '<matchAll contract="Payment"/><expressions name="a sandbox" expression="self.implementations-&gt;exists(i | i.offers('"'Payment'"') and i.fulfils('"'(payments.sandbox=true)'"'))"/>')
+if secured; then
+  CONSUMER_TOKEN=$(token_for java-client)
+  ADMIN_TOKEN=$(token_for harness)
+  co_status 401 GET "$BROKER_URL/conditions/states"
+  co_status 403 PUT "$BROKER_URL/conditions/condition" -H "Authorization: Bearer $CONSUMER_TOKEN" -d "$SHOP"
+  co_status 200 PUT "$BROKER_URL/conditions/condition" -H "Authorization: Bearer $ADMIN_TOKEN" -d "$SHOP"
+  co_status 200 GET "$BROKER_URL/conditions/states" -H "Authorization: Bearer $CONSUMER_TOKEN"
+  co_status 204 DELETE "$BROKER_URL/conditions/condition?id=shop" -H "Authorization: Bearer $ADMIN_TOKEN"
+  # One of its own needs a session, and the session has to be the caller's.
+  co_status 409 PUT "$BROKER_URL/conditions/session/condition?consumerId=somebody-else" \
+    -H "Authorization: Bearer $CONSUMER_TOKEN" -d "$(condition mine)"
+  echo "  ✓ conditions-roles: a consumer reads (200), does not define for all (403) nor for another's session (409)"
+fi
+
+CO_URL="http://localhost:8897/ddsr/rest"
+require_port_free 8897
+require_port_free 9093
+start_co_broker() { # log
+  (cd "$WORK" && mkdir -p broker-co && cd broker-co \
+    && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$CO_URL" \
+         java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/$1.log" 2>&1 &
+  CO_BROKER_PID=$!
+  PIDS+=("$CO_BROKER_PID")
+  wait_for_url "$CO_URL/catalog" 60
+  wait_for_broker_contracts "$CO_URL"
+  wait_for_url "$CO_URL/conditions/states" 60
+}
+lines_of() { grep -c -- "$2" "$1" || true; }
+rm -rf "$WORK/broker-co"
+start_co_broker broker-co
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
+co_status 400 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "<nonsense"
+co_status 409 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "$(condition mine)"
+
+(cd "$WORK" && mkdir -p client-co && cd client-co \
+  && exec env -u DDSR_OAUTH_TOKEN_URI -u DDSR_TOKENS DDSR_BROKER_URL="$CO_URL" DDSR_CONSUMER_ID=co-java \
+       java -Dgosh.args=--nointeractive -jar "$CLIENT_JAR") >"$WORK/client-co.log" 2>&1 &
+CO_CLIENT_PID=$!
+PIDS+=("$CO_CLIENT_PID")
+(cd "$TS/examples/payment" && exec env -u DDSR_OAUTH_TOKEN_URI -u DDSR_OAUTH_CLIENT_ID BROKER_URL="$CO_URL" \
+     DDSR_CONSUMER_ID=co-ts node --import tsx conditions-probe.ts) >"$WORK/conditions-probe.log" 2>&1 &
+CO_PROBE_PID=$!
+PIDS+=("$CO_PROBE_PID")
+wait_for_line "$WORK/conditions-probe.log" "^shop: not satisfied" 60
+wait_for_line "$WORK/conditions-probe.log" "^payment-there: not satisfied" 60
+CO_OWN="none"
+for _ in $(seq 60); do
+  CO_OWN=$(curl -sf "$CO_URL/conditions/states" || true)
+  grep -q '/payment-there"' <<<"$CO_OWN" && grep -q 'conditionId="co-java/payment-there"' <<<"$CO_OWN" && break
+  sleep 1
+done
+grep -q 'conditionId="co-java/payment-there"' <<<"$CO_OWN" \
+  || { echo "SCENARIO CO FAILED: the Java client's own condition is not at the broker"; echo "$CO_OWN"; exit 1; }
+if grep -q "what waits for .* started" "$WORK/client-co.log"; then
+  echo "SCENARIO CO FAILED: a component started before there was a Payment"; exit 1
+fi
+
+start_co_provider() { # log
+  (cd "$TS/examples/payment" \
+    && exec env -u DDSR_OAUTH_TOKEN_URI BROKER_URL="$CO_URL" SERVICE_URL="http://localhost:9093/payments" \
+         node --import tsx provider.ts) >"$WORK/$1.log" 2>&1 &
+  CO_PROVIDER_PID=$!
+  PIDS+=("$CO_PROVIDER_PID")
+  wait_for_line "$WORK/$1.log" "published as reference" 60
+}
+start_co_provider provider-co
+for id in shop payment-there; do wait_for_line "$WORK/conditions-probe.log" "^$id: satisfied" 30; done
+wait_for_line "$WORK/client-co.log" "what waits for Payment started" 30
+wait_for_line "$WORK/client-co.log" "what waits for the shop started" 30
+echo "  ✓ conditions-hold: the provider came, both Java components started, TypeScript was told"
+
+# A broker that restarts must not stop what runs: unknown is not "no".
+kill "$CO_BROKER_PID" 2>/dev/null || true
+wait "$CO_BROKER_PID" 2>/dev/null || true
+wait_for_line "$WORK/conditions-probe.log" "^shop: unknown" 30
+start_co_broker broker-co-restarted
+for _ in $(seq 60); do
+  [ "$(lines_of "$WORK/conditions-probe.log" "^shop: satisfied")" -ge 2 ] \
+    && [ "$(lines_of "$WORK/conditions-probe.log" "^payment-there: satisfied")" -ge 2 ] && break
+  sleep 1
+done
+[ "$(lines_of "$WORK/conditions-probe.log" "^shop: satisfied")" -ge 2 ] \
+  && [ "$(lines_of "$WORK/conditions-probe.log" "^payment-there: satisfied")" -ge 2 ] \
+  || { echo "SCENARIO CO FAILED: after the restart the conditions were not told again"; cat "$WORK/conditions-probe.log"; exit 1; }
+if grep -q "what waits for .* stopped" "$WORK/client-co.log"; then
+  echo "SCENARIO CO FAILED: a restart of the broker stopped a component"; exit 1
+fi
+echo "  ✓ conditions-survive-a-restart: unknown meanwhile, told again, nothing stopped"
+
+kill "$CO_PROVIDER_PID" 2>/dev/null || true
+wait "$CO_PROVIDER_PID" 2>/dev/null || true
+wait_for_line "$WORK/client-co.log" "what waits for Payment stopped" 60
+wait_for_line "$WORK/client-co.log" "what waits for the shop stopped" 60
+for id in shop payment-there; do
+  for _ in $(seq 30); do
+    [ "$(lines_of "$WORK/conditions-probe.log" "^$id: not satisfied")" -ge 2 ] && break
+    sleep 1
+  done
+  [ "$(lines_of "$WORK/conditions-probe.log" "^$id: not satisfied")" -ge 2 ] \
+    || { echo "SCENARIO CO FAILED: TypeScript was not told that $id no longer holds"; cat "$WORK/conditions-probe.log"; exit 1; }
+done
+echo "  ✓ conditions-fall: the provider went, both components stopped, TypeScript was told"
+
+# Both clients say goodbye; their own conditions go with their sessions.
+kill "$CO_CLIENT_PID" "$CO_PROBE_PID" 2>/dev/null || true
+wait "$CO_CLIENT_PID" 2>/dev/null || true
+wait_for_line "$WORK/conditions-probe.log" "PROBE_DONE" 30
+for _ in $(seq 20); do kill -0 "$CO_PROBE_PID" 2>/dev/null || break; sleep 1; done
+if kill -0 "$CO_PROBE_PID" 2>/dev/null; then
+  echo "SCENARIO CO FAILED: closed, and something still keeps the TypeScript process alive"; exit 1
+fi
+for _ in $(seq 20); do
+  CO_OWN=$(curl -sf "$CO_URL/conditions/states")
+  grep -q '/payment-there"' <<<"$CO_OWN" || break
+  sleep 1
+done
+if grep -q '/payment-there"' <<<"$CO_OWN"; then
+  echo "SCENARIO CO FAILED: a condition outlived its session"; echo "$CO_OWN"; exit 1
+fi
+grep -q 'conditionId="shop"' <<<"$CO_OWN" \
+  || { echo "SCENARIO CO FAILED: the administrator's condition is gone"; echo "$CO_OWN"; exit 1; }
+kill "$CO_BROKER_PID" 2>/dev/null || true
+wait "$CO_BROKER_PID" 2>/dev/null || true
+echo "  ✓ conditions-of-a-session: gone with it, the administrator's stayed"
+echo "Scenario CO OK"
 
 # ============================================================ Scenario X
 log "Scenario X: the Payment example, tagged"
@@ -1307,4 +1454,4 @@ kill "$MTLS_PID" 2>/dev/null || true
 wait "$MTLS_PID" 2>/dev/null || true
 echo "Scenario M OK: a certificate is the credential — TLS, roles from the mapping, the gateway's header, the Java client$(secured && echo '; discovery by certificate, calls by token')"
 
-log "HARNESS PASSED (A + B + V + F + G + H + T + N + W + X + ${SCENARIO_Y}${SCENARIO_L}M, auth: $HARNESS_AUTH)"
+log "HARNESS PASSED (A + B + V + F + G + H + T + N + W + CO + X + ${SCENARIO_Y}${SCENARIO_L}M, auth: $HARNESS_AUTH)"

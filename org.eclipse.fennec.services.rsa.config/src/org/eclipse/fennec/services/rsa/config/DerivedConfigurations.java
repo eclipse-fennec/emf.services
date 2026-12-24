@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 
@@ -88,6 +89,8 @@ final class DerivedConfigurations implements AutoCloseable {
 	 * rather than leaving them behind.
 	 */
 	void apply(List<DerivedConfiguration> plan) throws IOException {
+		requireNoMixture(plan);
+		requireOneHttpStack(plan);
 		List<DerivedConfiguration> ours = new ArrayList<>();
 		for (DerivedConfiguration entry : plan) {
 			if (write(entry)) {
@@ -102,6 +105,52 @@ final class DerivedConfigurations implements AutoCloseable {
 		}
 		written.clear();
 		written.addAll(ours);
+	}
+
+	/**
+	 * Declarative Services gives a component either its one configuration
+	 * or factory configurations, and drops the one as soon as there is a
+	 * factory's (#397). So a named node beside an unnamed one, or beside a
+	 * handwritten configuration of the same component, would silently stop
+	 * the other: nothing is written then, and the reason is said.
+	 */
+	private void requireNoMixture(List<DerivedConfiguration> plan) throws IOException {
+		for (DerivedConfiguration entry : plan) {
+			String other = entry.isFactory() ? "service.pid" : "service.factoryPid";
+			for (Configuration found : listed("(" + other + "=" + entry.pid() + ")")) {
+				throw new IllegalStateException(entry.label() + " cannot stand beside " + found.getPid()
+						+ " — where a framework holds several nodes, each needs a name: configure every role as "
+						+ "a factory configuration (<role PID>~<name>) and nothing by the plain PID");
+			}
+		}
+	}
+
+	/**
+	 * The applications of every node are taken by every whiteboard, so one
+	 * node of a framework runs the HTTP stack and the others use it.
+	 */
+	private void requireOneHttpStack(List<DerivedConfiguration> plan) throws IOException {
+		for (DerivedConfiguration entry : plan) {
+			Object node = entry.properties().get(NodeScope.PROPERTY);
+			if (node == null || !Derivation.FELIX_HTTP_FACTORY.equals(entry.pid())) {
+				continue;
+			}
+			for (Configuration found : listed("(&(service.factoryPid=" + entry.pid() + ")(" + NodeScope.PROPERTY
+					+ "=*)(!(" + NodeScope.PROPERTY + "=" + node + ")))")) {
+				throw new IllegalStateException("the HTTP stack is already run by the node '"
+						+ found.getProperties().get(NodeScope.PROPERTY)
+						+ "' — say manage.http=false and the public.url of that stack");
+			}
+		}
+	}
+
+	private List<Configuration> listed(String filter) throws IOException {
+		try {
+			Configuration[] found = admin.listConfigurations(filter);
+			return found == null ? List.of() : List.of(found);
+		} catch (InvalidSyntaxException impossible) {
+			throw new IllegalStateException(impossible);
+		}
 	}
 
 	/**

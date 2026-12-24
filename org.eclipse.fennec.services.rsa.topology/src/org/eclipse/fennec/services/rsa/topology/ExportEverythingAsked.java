@@ -98,7 +98,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 * arrival of one is something this component is told about rather
 	 * than something it reads out of a field by luck.
 	 */
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "admins", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addAdmin(RemoteServiceAdmin admin, Map<String, Object> properties) {
 		admins.add(admin);
 		Object supported = properties.get("remote.configs.supported");
@@ -110,7 +110,10 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	void removeAdmin(RemoteServiceAdmin admin) {
 		admins.remove(admin);
 		spokenByAdmin.remove(admin);
-		exporter.execute(() -> failures.keySet().removeIf(asked -> asked.admin() == admin));
+		// Unbound after deactivate, where there is nothing left to forget.
+		if (!exporter.isShutdown()) {
+			exporter.execute(() -> failures.keySet().removeIf(asked -> asked.admin() == admin));
+		}
 	}
 
 	/**

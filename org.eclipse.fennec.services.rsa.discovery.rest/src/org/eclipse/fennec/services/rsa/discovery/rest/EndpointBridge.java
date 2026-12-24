@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.discovery.rest;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -32,12 +33,13 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.ServiceLocator;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.rsa.discovery.Announcements;
 import org.eclipse.fennec.services.rsa.spi.EndpointScopes;
 import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
-import org.osgi.service.component.ComponentContext;
+import org.osgi.service.component.ComponentConstants;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -98,10 +100,10 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 	/** How long shutdown may spend taking announcements back. */
 	private static final long WITHDRAW_BUDGET_MILLIS = 2_000;
 
-	@Reference
+	@Reference(name = "client")
 	private DdsrClient client;
 
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "catalog", target = "(ddsr.broker.transport=rest)")
 	private BrokerCatalog catalog;
 
 	@Reference(target = "(emf.name=services)")
@@ -122,9 +124,19 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 
 	private String frameworkUuid;
 
-	private Object componentId;
+	private final Object componentId;
+
+	/** The node this bridge is part of, {@code null} for the unnamed one. */
+	private final String node;
 
 	private AutoCloseable watch;
+
+	/** Its own properties are needed before the first listener is bound. */
+	@Activate
+	public EndpointBridge(Map<String, Object> properties) {
+		this.componentId = properties.get(ComponentConstants.COMPONENT_ID);
+		this.node = FennecNode.of(properties);
+	}
 
 	// Method injection, and the properties with it: a listener is only
 	// half the news — the scope it asked for is the other half, and it
@@ -154,19 +166,26 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 	}
 
 	/**
-	 * Whether these properties belong to something other than this
-	 * component. We are registered as a listener ourselves — to be handed
-	 * endpoints — and delivering to ourselves would be a loop with no end.
+	 * Whether these properties belong to a listener this bridge serves. Not
+	 * to itself: we are registered as a listener — to be handed endpoints —
+	 * and delivering to ourselves would be a loop with no end. And not to a
+	 * part of another node of this framework (#397): that node asks the
+	 * registry itself, and would import everything a second time.
 	 */
-	private boolean someoneElse(Map<String, Object> properties) {
-		Object id = properties.get("component.id");
-		return id == null || !id.equals(componentId);
+	boolean someoneElse(Map<String, Object> properties) {
+		Object id = properties.get(ComponentConstants.COMPONENT_ID);
+		if (id != null && id.equals(componentId)) {
+			return false;
+		}
+		String theirs = FennecNode.of(properties);
+		boolean isPartOfANode = theirs != null || String.valueOf(properties.get(ComponentConstants.COMPONENT_NAME))
+				.startsWith("org.eclipse.fennec.services.rsa.");
+		return !isPartOfANode || Objects.equals(theirs, node);
 	}
 
 	@Activate
-	void activate(ComponentContext context, BundleContext bundleContext, RestDiscoveryProvider.Config config) {
+	void activate(BundleContext bundleContext, RestDiscoveryProvider.Config config) {
 		this.brokerUrl = config.broker_url();
-		this.componentId = context.getProperties().get("component.id");
 		this.frameworkUuid = bundleContext.getProperty(Constants.FRAMEWORK_UUID);
 
 		// What is there now, then what changes — a duplicate report is

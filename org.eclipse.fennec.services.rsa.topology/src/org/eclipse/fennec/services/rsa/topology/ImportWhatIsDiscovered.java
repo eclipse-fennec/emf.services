@@ -66,7 +66,7 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 	 * arrival of one is something this component is told about rather
 	 * than something it reads out of a field by luck.
 	 */
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "admins", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addAdmin(RemoteServiceAdmin admin) {
 		admins.add(admin);
 		// An endpoint that arrived before any admin did is not gone, it is

@@ -76,10 +76,10 @@ public class ServiceModelsComponent implements ServiceModels {
 		String default_version() default "1.0.0";
 	}
 
-	@Reference(target = "(emf.eobject.registry.name=ddsr.contracts)")
+	@Reference(name = "contracts", target = "(emf.eobject.registry.name=ddsr.contracts)")
 	private EObjectRegistry contracts;
 
-	@Reference(target = "(emf.eobject.registry.name=ddsr.contracts)")
+	@Reference(name = "writer", target = "(emf.eobject.registry.name=ddsr.contracts)")
 	private EObjectRegistryWriter writer;
 
 	private LocalServiceRegistry registry;

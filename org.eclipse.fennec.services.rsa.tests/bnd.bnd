@@ -1,0 +1,42 @@
+Bundle-Name: Fennec Services RSA - OSGi Tests
+Bundle-Description: \
+	Several nodes in one framework, each from a role configuration of \
+	its own: what Declarative Services binds to what, and what stays when \
+	one of them goes.
+
+Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.annotation.Testable;CONCRETE}
+
+-library: enableOSGi-Test
+
+-buildpath: \
+	osgi.core;version=latest,\
+	org.osgi.service.cm;version=latest,\
+	org.osgi.service.component;version=latest,\
+	org.osgi.service.remoteserviceadmin;version=latest,\
+	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.services.client.java;version=snapshot
+
+# What test.bndrun installs: without this the test may run on the bundles of
+# an earlier build, or before there are any.
+-dependson: \
+	org.eclipse.fennec.services.api,\
+	org.eclipse.fennec.services.client.java,\
+	org.eclipse.fennec.services.client.messaging,\
+	org.eclipse.fennec.services.client.rest,\
+	org.eclipse.fennec.services.cloudevents,\
+	org.eclipse.fennec.services.flavor.messaging,\
+	org.eclipse.fennec.services.flavor.rest,\
+	org.eclipse.fennec.services.messaging,\
+	org.eclipse.fennec.services.model,\
+	org.eclipse.fennec.services.rsa,\
+	org.eclipse.fennec.services.rsa.config,\
+	org.eclipse.fennec.services.rsa.discovery.mqtt,\
+	org.eclipse.fennec.services.rsa.discovery.rest,\
+	org.eclipse.fennec.services.rsa.topology,\
+	org.eclipse.fennec.services.runtime,\
+	org.eclipse.fennec.services.xmi.codec,\
+	org.eclipse.fennec.services.xmi.codec.jakartars
+
+Private-Package: org.eclipse.fennec.services.rsa.tests
+
+-maven-release: local

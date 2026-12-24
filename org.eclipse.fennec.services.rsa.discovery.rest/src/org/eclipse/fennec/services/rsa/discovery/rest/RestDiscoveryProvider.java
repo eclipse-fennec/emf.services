@@ -74,10 +74,10 @@ public class RestDiscoveryProvider implements ServiceDiscovery {
 		String broker_url();
 	}
 
-	@Reference
+	@Reference(name = "client")
 	private DdsrClient client;
 
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "catalog", target = "(ddsr.broker.transport=rest)")
 	private BrokerCatalog catalog;
 
 	@Reference(target = "(emf.name=services)")

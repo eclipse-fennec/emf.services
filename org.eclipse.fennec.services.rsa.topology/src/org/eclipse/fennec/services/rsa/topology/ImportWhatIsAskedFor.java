@@ -100,7 +100,7 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 	 * arrival of one is something this component is told about rather
 	 * than something it reads out of a field by luck.
 	 */
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "admins", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addAdmin(RemoteServiceAdmin admin) {
 		admins.add(admin);
 		// Discovery reports a provider once. Whatever appeared while no
@@ -119,7 +119,7 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 	 * Every discovery, for the same reason: one per flavor, coming and
 	 * going with its transport. A watch is placed on all of them.
 	 */
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "discoveries", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addDiscovery(ServiceDiscovery discovery) {
 		discoveries.add(discovery);
 		// A watch subscribes to the discoveries that exist when it is

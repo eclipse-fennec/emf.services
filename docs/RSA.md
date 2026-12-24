@@ -314,6 +314,64 @@ reach the node's MQTT connections — the invoker, the distribution's
 connection and the event source — for a messaging broker that demands
 a certificate; a REST-only node writes none of them.
 
+### Several nodes in one framework
+
+One role is one node: one client, one identity, one moment of starting
+for everything the framework imports and exports. Where a framework has
+relationships that share none of this, it holds several nodes (#397).
+Each is the same role configuration under a name of its own:
+
+```json
+{
+  "org.eclipse.fennec.services.rsa.provider~portal": {
+    "...": "serves over REST, from the start",
+    "flavor": "fennec.rest"
+  },
+  "org.eclipse.fennec.services.rsa.consumer~devices": {
+    "...": "calls over MQTT, with a client certificate",
+    "import.flavors": "fennec.mqtt",
+    "discovery.flavor": "fennec.rest",
+    "tls.keystore": "/etc/fennec/tls/devices.p12"
+  }
+}
+```
+
+A node exists exactly as long as its role configuration does. So a node
+that has to wait for something — a certificate somebody hands over — is
+a role the application writes when that something is there, and deletes
+when it goes. Until then the framework has no invoker, no client and no
+import for it, and so nothing that could try to connect without the
+certificate. The other nodes do not notice either way.
+`…examples.rsa.nodes` is this example; its `DevicesNode` is the
+component that writes the role.
+
+Everything a named role derives is a factory configuration of that name
+with the property `fennec.node`, which Declarative Services puts on the
+services. The references between the parts of a node select by it, so no
+node binds a part of another.
+
+What to know:
+
+- **Several nodes means every node has a name.** Declarative Services
+  gives a component either its one configuration or factory
+  configurations. A named role beside an unnamed one, or beside a
+  handwritten configuration of a component it derives, therefore writes
+  nothing and says so (`wrote nothing: … cannot stand beside …`). A
+  framework with one node needs no name.
+- **Each node is a participant of its own at the broker**, with its own
+  consumer id and session. Two nodes must not share a consumer id, and
+  so no OAuth client either, whose id is the default.
+- **One node runs the HTTP stack.** A second one that serves over REST
+  says `manage.http=false` and the `public.url` of that stack.
+- **One node verifies tokens.** Two issuers in one framework are not
+  supported.
+- **Two nodes that import the same contract** each import it. The
+  proxies differ in `service.imported.configs` where the nodes call over
+  different flavors. An endpoint description of the local discovery goes
+  to every node.
+- **An application that references `DdsrClient` itself** says which node
+  it means: `(fennec.node=devices)`.
+
 Everything both roles accept is in the metatype, visible in any OSGi
 console, on `RsaProvider.Config` and `RsaConsumer.Config`.
 

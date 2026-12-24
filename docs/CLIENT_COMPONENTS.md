@@ -71,14 +71,21 @@ That comes down to four habits:
 | Component | Bundle | Configuration | Waits for |
 | --- | --- | --- | --- |
 | `RestTransport` | `client.rest` | `…client.rest`, **required** | `TokenSupplier` twice: `broker.tokens.target`, `provider.tokens.target` |
-| broker proxies (`BrokerCatalog`, `BrokerImplementations`, `BrokerLookup`, `BrokerSessions`) | `client.rest` | — | `RestTransport` |
+| broker proxies (`BrokerCatalog`, `BrokerImplementations`, `BrokerLookup`, `BrokerSessions`) | `client.rest` | `…client.rest` | `RestTransport` |
 | `RestEventSource` / `MqttEventTransport` | `client.rest` / `client.messaging` | `…client.rest.events` / `…client.mqtt`, both **required** | `RestTransport` / its messaging link |
-| `RestServiceInvoker` | `client.rest` | — | `RestTransport` |
+| `RestServiceInvoker` | `client.rest` | `…client.rest` | `RestTransport` |
 | `MessagingServiceInvoker` | `client.messaging` | `…client.messaging.invoker`, **required** | `TokenSupplier`: `provider.tokens.target` |
-| `InvokerRegistry` (`InvokerProvider`) | `client.java` | — | nothing; collects every `ServiceInvoker` |
+| `InvokerRegistry` (`InvokerProvider`) | `client.java` | `…client` | nothing; collects every `ServiceInvoker` |
 | `DdsrClient` | `client.java` | `…client`, **required** | the four broker proxies, an `EventSource` (`eventSource.target`), the `InvokerProvider` (`invokers.target`) |
-| `ServiceProxyFactory` | `client.java` | — | the `InvokerProvider` |
+| `ServiceProxyFactory` | `client.java` | `…client` | the `InvokerProvider` |
 | `ContractAnnouncement` | `client.java` | `…client.announcement`, **required**, derived | a `ServedContract` (`served.target`), `DdsrClient`, `BrokerCatalog` |
+
+The proxies, the REST invoker, the invoker registry and the proxy
+factory have nothing to be told. They take the configuration of the
+part they belong to because there is one of each per node: a framework
+may hold several ([Remote Service Admin](RSA.md#several-nodes-in-one-framework)),
+and then `fennec.node` in that configuration names the node on the
+service, and the targets in it select the parts of the same node.
 
 **Required means: an empty configuration is enough, none is not.** A
 component that came up on its defaults and was given its configuration
@@ -261,6 +268,8 @@ scr:info org.eclipse.fennec.services.client.internal.DdsrClientComponent
 | client: no configuration | there is no `org.eclipse.fennec.services.client` configuration; the client requires one |
 | client: `invokers` unsatisfied | an invoker for one of the flavors in `invokers.target` is missing — check `fennec.invokers` on the `InvokerProvider` service (`inspect cap service <bundle>`), then why that invoker is not there |
 | client: `lookup` / `sessions` / `implementations` unsatisfied | the broker proxies are missing, which means `RestTransport` is |
+| any part: a target with `(fennec.node=…)` unsatisfied | the part of that node is missing; look for the one whose own references are satisfied but one |
+| a role: `wrote nothing: … cannot stand beside …` | a named node and an unnamed one, or a handwritten configuration, in one framework — name every node |
 | transport: no configuration | there is no `org.eclipse.fennec.services.client.rest` configuration |
 | transport: `broker.tokens` or `provider.tokens` unsatisfied | the target names a token supplier that is not registered — `(fennec.tokens=oauth)` without a `token.uri` for the OAuth supplier is the usual one |
 | announcement: `served` unsatisfied | the contract is not reachable yet: no whiteboard lists the application, or the messaging broker has not confirmed the subscriptions |

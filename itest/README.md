@@ -198,6 +198,13 @@ broker. Requirements and decisions:
   Java provider serves over `ssl://` and the TypeScript probe calls it
   with its own, and a third certificate subscribed to every reply
   receives none.
+- **RN (podman only) — two RSA nodes in one framework (#397):**
+  `rsa-nodes.bndrun` holds two consumer roles. "office" imports the
+  Greeter over REST from the start; "devices" imports it over MQTT from
+  a mosquitto that demands a certificate, and is written by the
+  application (`DevicesNode`) when the certificate appears and deleted
+  when it goes. Nothing of the second node exists before that, and the
+  first one calls on throughout, each client started exactly once.
 - **H — provider liveness:** the Java provider heartbeats every 2 s
   (`DDSR_PROVIDER_HEARTBEAT_SECONDS=2`) and is killed with SIGKILL — no
   withdraw, no shutdown hook. Expected: the broker retires the

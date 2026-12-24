@@ -63,6 +63,11 @@ public final class DdsrClientImpl implements DdsrClient {
 		this.runtime = new ClientRuntimeImpl(provider, consumer, consumer::streamConnected, eventTransport);
 	}
 
+	/** Runs each time the event stream came up; see {@link ConsumerImpl#afterConnect(Runnable)}. */
+	void afterConnect(Runnable action) {
+		consumer.afterConnect(action);
+	}
+
 	/** What this runtime holds, for anything that wants to watch it (#126). */
 	public ClientRuntimeDTO runtimeSnapshot() {
 		return runtime.snapshot();

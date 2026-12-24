@@ -68,8 +68,8 @@ final class ConsumerImpl implements DdsrConsumer {
 		return listeners.isStreamOpen();
 	}
 
-	/** How this runtime names itself to the broker. */
-	String consumerId() {
+	@Override
+	public String consumerId() {
 		return consumerId;
 	}
 
@@ -77,6 +77,9 @@ final class ConsumerImpl implements DdsrConsumer {
 	List<FlavorKind> supportedFlavors() {
 		return List.copyOf(supportedFlavors);
 	}
+
+	private volatile Runnable afterConnect = () -> {
+	};
 
 	ConsumerImpl(BrokerLookup lookup, List<FlavorKind> supportedFlavors, String consumerId) {
 		this(lookup, supportedFlavors, consumerId, null);
@@ -143,6 +146,23 @@ final class ConsumerImpl implements DdsrConsumer {
 	 * snapshot is in place by the time the first event arrives.
 	 */
 	private void refreshFromSnapshot() {
+		try {
+			deliverMissedChanges();
+		} finally {
+			afterConnect.run();
+		}
+	}
+
+	/**
+	 * What to do each time the event stream came up, after its snapshot. A
+	 * stream comes back when the broker does, and a broker that restarted
+	 * knows no session.
+	 */
+	void afterConnect(Runnable action) {
+		this.afterConnect = action;
+	}
+
+	private void deliverMissedChanges() {
 		Set<String> interfaces = new LinkedHashSet<>(listeners.subscribedInterfaces());
 		if (interfaces.isEmpty()) {
 			return;

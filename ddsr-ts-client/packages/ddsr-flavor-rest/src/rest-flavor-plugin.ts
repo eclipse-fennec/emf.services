@@ -169,7 +169,9 @@ export class RestFlavorPlugin implements FlavorPlugin {
 
   private streamOf(operation: ServiceOperation, restOpFlavor: RestOperationFlavor, url: string,
     init: RequestInit): AsyncIterable<unknown> {
-    return streamValues(this.fetchFn, this.timeoutMillis, operation, restOpFlavor, url, init);
+    const connection = new AbortController();
+    return leavable(connection,
+      streamValues(this.fetchFn, this.timeoutMillis, operation, restOpFlavor, url, init, connection));
   }
 
   canHandle(flavor: ServiceFlavor): boolean {
@@ -301,9 +303,8 @@ export class RestFlavorPlugin implements FlavorPlugin {
  */
 async function* streamValues(
   fetchFn: typeof fetch, timeoutMillis: number, operation: ServiceOperation, restOpFlavor: RestOperationFlavor,
-  url: string, init: RequestInit,
+  url: string, init: RequestInit, connection: AbortController,
 ): AsyncGenerator<unknown> {
-  const connection = new AbortController();
   const waiting = timeoutMillis > 0
     ? setTimeout(() => connection.abort(new Error(`no answer within ${timeoutMillis}ms`)), timeoutMillis)
     : undefined;
@@ -336,6 +337,35 @@ async function* streamValues(
   } finally {
     connection.abort();
   }
+}
+
+/**
+ * A generator that can be left while it waits: `return()` of a plain one
+ * is queued behind the pending `next()`, so a stream on which nothing
+ * happens would stay open for good. Here it closes the connection first,
+ * and whoever still waits is told the iteration is over.
+ */
+function leavable(connection: AbortController, values: AsyncGenerator<unknown>): AsyncIterable<unknown> {
+  const over: IteratorReturnResult<undefined> = { done: true, value: undefined };
+  let left = false;
+  let leave!: () => void;
+  const gone = new Promise<typeof over>(resolve => { leave = () => resolve(over); });
+  const iterator: AsyncIterator<unknown> = {
+    async next() {
+      if (left) return over;
+      const next = values.next();
+      next.catch(() => undefined); // left: nobody asks any more why it broke off
+      return Promise.race([next, gone]);
+    },
+    async return() {
+      left = true;
+      leave();
+      connection.abort();
+      values.return(undefined).catch(() => undefined);
+      return over;
+    },
+  };
+  return { [Symbol.asyncIterator]: () => iterator };
 }
 
 /**

@@ -13,10 +13,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
-import type { RestFlavor } from '@ddsr/model';
+import type { RestFlavor, RestOperationFlavor } from '@ddsr/model';
 import { dataAsText, decodeResult, readStructured } from '@ddsr/client';
 import { restDispatcher } from '../src/operation-dispatch';
 import { eventsOf } from '../src/rest-streams';
+import { RestFlavorPlugin } from '../src/rest-flavor-plugin';
 
 // #252: one source, many receivers over REST, each with a buffer of its own.
 
@@ -100,5 +101,31 @@ describe('a broadcast over REST', () => {
     expect(fast.values).toHaveLength(300);
     expect(slow.last).toMatch(/^error: .*fell behind/);
     expect(slow.values).toEqual(slow.values.map((_, i) => i));
+  });
+});
+
+describe('leaving a stream', () => {
+  // #388: return() of a generator waits for the pending next(), so a
+  // stream on which nothing happens could not be left.
+  it('closes the connection although no value comes', async () => {
+    const flavor = sensor('FAIL');
+    let aborted = false;
+    const plugin = new RestFlavorPlugin(async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          controller.error(new Error('aborted'));
+        });
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    const operation = flavor.operationFlavors[0] as RestOperationFlavor;
+    const values = await plugin.invoke(operation.operation!, {}, flavor, operation) as AsyncIterable<unknown>;
+    const iterator = values[Symbol.asyncIterator]();
+    const waiting = iterator.next();
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(await iterator.return!()).toEqual({ done: true, value: undefined });
+    expect(await waiting).toEqual({ done: true, value: undefined });
+    expect(aborted).toBe(true);
   });
 });

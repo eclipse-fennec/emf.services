@@ -122,6 +122,20 @@ class ConsumerImplSnapshotTest {
 	}
 
 	@Test
+	void everyConnectOfTheStreamIsReportedAfterItsSnapshot() {
+		ConsumerImpl consumer = consumer();
+		List<Integer> lookupsByThen = new ArrayList<>();
+		consumer.afterConnect(() -> lookupsByThen.add(broker.lookupCalls));
+		consumer.addServiceListener("Payment", null, event -> {
+		});
+
+		source.handler.onStreamEstablished();
+		source.handler.onStreamEstablished();
+
+		assertThat(lookupsByThen).containsExactly(1, 2);
+	}
+
+	@Test
 	void aWithdrawalOfAServiceWeNeverSawRegisteredIsStillRoutedCorrectly() {
 		// The service exists before the consumer starts listening — the
 		// case the snapshot is there for.

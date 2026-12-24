@@ -132,6 +132,31 @@ describe('DdsrClientImpl session lifecycle', () => {
     expect(put?.body).toContain('id="ref-9"');
   });
 
+  it('puts the session again when the event stream comes back: a restarted broker has forgotten it', async () => {
+    const { fetchFn, requests } = fakeFetch([
+      { urlIncludes: '/references', body: lookupResultXmi('payments-ts', 'ref-9') },
+      { method: 'PUT', urlIncludes: '/consumers/', body: OK_DIAGNOSTIC_XMI },
+    ]);
+    let connected: () => void | Promise<void> = () => undefined;
+    const client = DdsrClientImpl.create({
+      brokerUrl: BROKER,
+      fetchFn,
+      consumerId: 'session-tester',
+      eventSource: {
+        open: handler => {
+          connected = () => handler.onStreamEstablished();
+          return { close: async () => undefined };
+        },
+      },
+    });
+    client.consumer.addServiceListener('Payment', undefined, () => undefined);
+
+    await connected();
+
+    await vi.waitFor(() => expect(requests.filter(r => r.method === 'PUT')).toHaveLength(1));
+    await client.close();
+  });
+
   it('a client without a consumerId names itself consumer-<uuid>, as the Java client does (#167)', async () => {
     const { fetchFn, requests } = fakeFetch([
       { method: 'PUT', urlIncludes: '/consumers/', body: OK_DIAGNOSTIC_XMI },

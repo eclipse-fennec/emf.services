@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -277,6 +278,17 @@ public final class DdsrClientComponent implements DdsrClient {
 				// happened), then the flat renewal interval.
 				sessionRenewal.scheduleAtFixedRate(this::renewSession,
 						Math.min(renewalSeconds, 5), renewalSeconds, TimeUnit.SECONDS);
+				// And whenever the event stream comes back: a broker that
+				// restarted has forgotten the session, and the interval is
+				// ten minutes. On the maintenance thread, not the stream's.
+				ScheduledExecutorService maintenance = sessionRenewal;
+				delegate.afterConnect(() -> {
+					try {
+						maintenance.execute(this::renewSession);
+					} catch (RejectedExecutionException shuttingDown) {
+						LOG.log(Level.FINE, "[DDSR-Client] no renewal, the client is going", shuttingDown);
+					}
+				});
 			}
 			if (heartbeatSeconds > 0) {
 				// First heartbeat shortly after activation so the broker's

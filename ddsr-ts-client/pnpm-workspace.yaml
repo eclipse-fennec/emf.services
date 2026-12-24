@@ -23,5 +23,7 @@ minimumReleaseAgeExclude:
 # 2.1.4 is the first fully patched 2.x (semver-compatible for minimatch & co).
 overrides:
   "brace-expansion@2": "^2.1.4"
-  # GHSA-fx2h-pf6j-xcff: vite server.fs.deny bypass (high); 8.0.16 patcht.
-  "vite@8": "^8.0.16"
+  # GHSA-fx2h-pf6j-xcff: vite server.fs.deny bypass (high), fixed in 8.0.16.
+  # GHSA-p4f5-76q4-ffq7: remote code execution through a dev server that is
+  # exposed to the network (critical), fixed in 8.3.7.
+  "vite@8": "^8.3.7"

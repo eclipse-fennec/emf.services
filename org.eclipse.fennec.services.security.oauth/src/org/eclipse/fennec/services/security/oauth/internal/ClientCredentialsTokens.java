@@ -210,9 +210,10 @@ public class ClientCredentialsTokens implements TokenSupplier {
 			Thread.currentThread().interrupt();
 			throw new IllegalStateException("no bearer token: interrupted while asking " + tokenUri, e);
 		}
-		if (response.statusCode() >= 500) {
-			// Still starting, or behind a gateway that is there before it.
-			// Nothing was said about this client.
+		if (response.statusCode() >= 500 || response.statusCode() == 404) {
+			// Still starting, or behind a gateway or in a server that is
+			// there before it, which may as well answer 404 (#401). Nothing
+			// was said about this client: a refusal is a 400 or a 401.
 			throw new RetryLaterException("no bearer token: " + tokenUri + " answered " + response.statusCode(),
 					ISSUER_PAUSE);
 		}

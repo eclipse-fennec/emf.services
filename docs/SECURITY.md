@@ -438,9 +438,10 @@ a credential into a principal:
   Java node keep to the time a `503` names: they try again after two to
   three seconds (or the named time, if longer) instead of doubling their
   pause. They do the same while the node gets no token of its own because
-  the token endpoint is unreachable or answers `5xx`; a refused client
-  (`4xx`) still waits longer each time. TypeScript answers the same way, without the
-  limit.
+  the token endpoint is unreachable or answers `5xx` or `404`, as a
+  server does that is up before the issuer in it (#401); a refused client
+  (`400`, `401`) still waits longer each time. TypeScript answers the
+  same way, without the limit.
 - `CallPrincipal` (api bundle, next to `CallOrigin`) carries the
   verified model `Principal` on the calling thread, for the broker core.
 

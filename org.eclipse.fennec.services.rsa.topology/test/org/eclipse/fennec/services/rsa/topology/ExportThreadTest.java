@@ -251,6 +251,34 @@ class ExportThreadTest {
 	}
 
 	@Test
+	@DisplayName("after somebody said when to come back, an ordinary failure waits the first pause again (#401)")
+	void whatWasExplainedDoesNotMakeThePauseLonger() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		topology.askedRetryMillis = 10;
+		topology.firstRetryMillis = 20;
+		// Counted with the twelve before it, the thirteenth failure would
+		// wait this long.
+		topology.longestRetryMillis = 60_000;
+		ScriptedAdmin admin = new ScriptedAdmin();
+		AtomicInteger asked = new AtomicInteger();
+		admin.answer = () -> {
+			int attempt = asked.incrementAndGet();
+			if (attempt <= 12) {
+				return new Registration(new IllegalStateException("export failed",
+						new RetryLaterException("not yet", Duration.ZERO)));
+			}
+			return attempt == 13 ? new Registration(new IllegalStateException("401")) : new Registration(null);
+		};
+		topology.addAdmin(admin, REST);
+
+		Collection<ExportRegistration> registrations = topology.addingService(Fakes.serviceReference());
+
+		awaitUntil(() -> !registrations.isEmpty());
+		topology.settle();
+		assertThat(admin.exportCalls.get()).isEqualTo(14);
+	}
+
+	@Test
 	@DisplayName("the pause before a retry doubles and stops at the longest")
 	void thePauseDoublesUpToTheLongest() {
 		ExportEverythingAsked topology = new ExportEverythingAsked();

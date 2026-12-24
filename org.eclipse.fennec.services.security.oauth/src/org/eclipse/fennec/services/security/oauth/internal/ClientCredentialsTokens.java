@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.osgi.framework.BundleContext;
@@ -128,7 +129,7 @@ public class ClientCredentialsTokens implements TokenSupplier {
 	}
 
 	@Activate
-	void activate(BundleContext context, Config config) {
+	void activate(BundleContext context, Config config, Map<String, Object> configuration) {
 		if (config.token_uri().isBlank()) {
 			LOG.info("[DDSR] no token endpoint configured — this node shows no bearer token");
 			return;
@@ -136,6 +137,10 @@ public class ClientCredentialsTokens implements TokenSupplier {
 		configure(config);
 		Dictionary<String, Object> properties = new Hashtable<>();
 		properties.put(TokenSupplier.KIND, TokenSupplier.KIND_OAUTH);
+		String node = FennecNode.of(configuration);
+		if (node != null) {
+			properties.put(FennecNode.PROPERTY, node);
+		}
 		registration = context.registerService(TokenSupplier.class, this, properties);
 		LOG.info("[DDSR] bearer tokens for client '" + config.client_id() + "' from " + tokenUri);
 	}

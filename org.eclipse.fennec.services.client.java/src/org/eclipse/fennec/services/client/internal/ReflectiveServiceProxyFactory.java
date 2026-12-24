@@ -55,7 +55,9 @@ import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
@@ -73,7 +75,8 @@ import org.osgi.service.component.propertytypes.ServiceDescription;
  * convention expects (query-param names for GET; for our current
  * single-EObject convention the key is ignored anyway).
  */
-@Component(service = ServiceProxyFactory.class)
+@Component(service = ServiceProxyFactory.class, configurationPid = DdsrClientComponent.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @ServiceDescription("DDSR reflective service-proxy factory")
 public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory {
 
@@ -84,7 +87,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	 * {@code DdsrClient}), and a proxy needs a locator, which only a
 	 * client hands out.
 	 */
-	@Reference
+	@Reference(name = "invokerProvider")
 	InvokerProvider invokers;
 
 	private final AtomicReference<CallerIdentity> identity = new AtomicReference<>();
@@ -198,6 +201,11 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			});
 		}
 		return asyncCalls;
+	}
+
+	/** Shares the client's configuration, one per node (#397), and reads nothing from it. */
+	@Modified
+	void modified() {
 	}
 
 	@Deactivate

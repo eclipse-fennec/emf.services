@@ -26,6 +26,8 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
@@ -42,12 +44,23 @@ import jakarta.ws.rs.core.Response;
  * reference is transient and never serialized.
  */
 @Component(
+		configurationPid = RestTransport.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		service = BrokerSessions.class,
 		property = "ddsr.broker.transport=rest")
 @ServiceDescription("DDSR BrokerSessions REST proxy")
 public final class SessionsHttpProxy implements BrokerSessions {
 
-	@Reference
+	/**
+	 * This part shares the transport's configuration, which is what makes
+	 * it one per node (#397). The transport takes what changed; there is
+	 * nothing to take here, and without this a new timeout would rebuild it.
+	 */
+	@Modified
+	void modified() {
+	}
+
+	@Reference(name = "transport")
 	private RestTransport tx;
 
 	@Override

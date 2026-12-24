@@ -67,7 +67,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  */
 @Component(
 		service = DdsrClient.class,
-		configurationPid = "org.eclipse.fennec.services.client",
+		configurationPid = DdsrClientComponent.PID,
 		// Required: the target of a static reference comes from this
 		// configuration, and a client started on defaults is torn down
 		// and rebuilt the moment it arrives — together with everything
@@ -83,6 +83,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 				target = InvokerProvider.REST_TARGET))
 @Designate(ocd = DdsrClientComponent.Config.class)
 public final class DdsrClientComponent implements DdsrClient {
+
+	/** Shared with the invoker whiteboard and the proxy factory, so that each exists once per node (#397). */
+	static final String PID = "org.eclipse.fennec.services.client";
+
+	private static final String OVER_REST = "(ddsr.broker.transport=rest)";
 
 	private static final Logger LOG = Logger.getLogger(DdsrClientComponent.class.getName());
 
@@ -205,7 +210,7 @@ public final class DdsrClientComponent implements DdsrClient {
 		links.removed(link);
 	}
 
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "implementations", target = OVER_REST)
 	private BrokerImplementations implementations;
 
 	/**
@@ -219,7 +224,7 @@ public final class DdsrClientComponent implements DdsrClient {
 	 * drain protection — which is not a setup anyone configures, only
 	 * one nobody noticed.
 	 */
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "sessions", target = OVER_REST)
 	private BrokerSessions sessions;
 
 	private ScheduledExecutorService sessionRenewal;
@@ -228,7 +233,7 @@ public final class DdsrClientComponent implements DdsrClient {
 
 	private List<FlavorKind> supportedFlavors;
 
-	@Reference(target = "(ddsr.broker.transport=rest)")
+	@Reference(name = "lookup", target = OVER_REST)
 	private BrokerLookup lookup;
 
 	private DdsrClientImpl delegate;

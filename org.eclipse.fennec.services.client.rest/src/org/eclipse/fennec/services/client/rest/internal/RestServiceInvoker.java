@@ -63,6 +63,8 @@ import org.eclipse.fennec.services.telemetry.TraceCarrier;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
@@ -91,6 +93,8 @@ import jakarta.ws.rs.core.Response;
  * Empty bodies return {@code null}.
  */
 @Component(
+		configurationPid = RestTransport.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		service = ServiceInvoker.class,
 		// Two properties, two different questions. The transport one says
 		// which broker this talks to; the flavor one says how it calls a
@@ -101,7 +105,16 @@ public final class RestServiceInvoker implements ServiceInvoker {
 
 	private static final Logger LOG = Logger.getLogger(RestServiceInvoker.class.getName());
 
-	@Reference
+	/**
+	 * This part shares the transport's configuration, which is what makes
+	 * it one per node (#397). The transport takes what changed; there is
+	 * nothing to take here, and without this a new timeout would rebuild it.
+	 */
+	@Modified
+	void modified() {
+	}
+
+	@Reference(name = "transport")
 	private RestTransport tx;
 
 	/**

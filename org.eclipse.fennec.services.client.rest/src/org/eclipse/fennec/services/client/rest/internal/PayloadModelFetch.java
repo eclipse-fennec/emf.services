@@ -54,7 +54,9 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 
 import jakarta.ws.rs.core.MediaType;
@@ -96,7 +98,8 @@ import jakarta.ws.rs.core.Response;
  * operations that carry no payload of it still work, and the one that
  * does fails where its payload is read, naming the package.
  */
-@Component(service = PayloadModelFetch.class)
+@Component(service = PayloadModelFetch.class, configurationPid = RestTransport.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class PayloadModelFetch {
 
 	private static final Logger LOG = Logger.getLogger(PayloadModelFetch.class.getName());
@@ -124,8 +127,18 @@ public final class PayloadModelFetch {
 	}
 
 	@Activate
-	public PayloadModelFetch(BundleContext context, @Reference RestTransport tx) {
+	public PayloadModelFetch(BundleContext context,
+			@Reference(name = "transport") RestTransport tx) {
 		this(viaRest(tx), registeredIn(context), context);
+	}
+
+	/**
+	 * This part shares the transport's configuration, which is what makes
+	 * it one per node (#397). The transport takes what changed; there is
+	 * nothing to take here, and without this a new timeout would rebuild it.
+	 */
+	@Modified
+	void modified() {
 	}
 
 	PayloadModelFetch(Broker broker, Known known, BundleContext context) {

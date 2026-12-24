@@ -57,7 +57,7 @@ class InvokerRegistryTest {
 			record(call.getArgument(0), watched);
 			return null;
 		}).when(registration).setProperties(any());
-		registry.activate(context);
+		registry.activate(context, Map.of());
 	}
 
 	private void record(Dictionary<String, Object> properties, FlavorKind watched) {

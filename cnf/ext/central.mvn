@@ -276,13 +276,6 @@ org.eclipse.fennec.util:org.eclipse.fennec.protobuf:0.1.0-SNAPSHOT
 # ResourceSet. Runtime half of the above: added to the invocation runs only.
 org.eclipse.fennec.util:org.eclipse.fennec.protobuf.osgi:0.1.0-SNAPSHOT
 
-# OpenTelemetry for OSGi (#126). The OSGi Technology project publishes the
-# SDK, the OTLP/HTTP sender and the framework integrations as ordinary
-# bundles; `repack` carries the OpenTelemetry API and SDK packages. Only the
-# API half is on a buildpath here — our telemetry bundle talks to the
-# published services and knows nothing about which exporter is installed.
-# The bundles themselves come from cnf/opentelemetry-local, see
-# cnf/ext/opentelemetry-local.bnd.
 com.nimbusds:nimbus-jose-jwt:10.3
 
 # Model Atlas client (#256): the broker's atlas ModelSource reads released payload models

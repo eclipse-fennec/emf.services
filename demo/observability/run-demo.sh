@@ -18,6 +18,11 @@
 # picked up below.
 set -euo pipefail
 
+# Out of order for now (docs/TELEMETRY.md): the launches below need bundles
+# that are on no repository. Take this out when the projects are back in.
+echo "the demo cannot run at the moment: its OpenTelemetry bundles are out of the build, see docs/TELEMETRY.md" >&2
+exit 1
+
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
 TS="$ROOT/ddsr-ts-client"

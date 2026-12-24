@@ -1,5 +1,19 @@
 # Telemetry — traces across the three parties
 
+> **Out of the build for now.** The OpenTelemetry bundles of the OSGi
+> Technology project were never released, and their snapshots are gone
+> from the Central snapshot repository. `…telemetry` and
+> `…demo.telemetry` are therefore neither built, tested nor published,
+> and the demo does not run; their code is still in the repository and
+> this page describes it. The `CallTracer` seam and `…telemetry.rest`
+> need no OpenTelemetry and stay.
+>
+> To bring it back: rename `bnd.bnd.off` to `bnd.bnd` in both projects,
+> take them out of `bnd_exclude` in `gradle.properties`, put the coordinates listed under
+> [Installing it](#installing-it) into `cnf/ext/central.mvn`, and remove
+> the exit at the top of `demo/observability/run-demo.sh`. The history
+> of pull request #392 holds the last snapshots as a local repository.
+
 A call that starts at a consumer, asks the broker who serves a
 contract, and ends at a provider is three processes doing one thing.
 This page is about making it look like one thing.
@@ -247,10 +261,8 @@ off and keeps the counts.
 
 ## Installing it
 
-The bundles come from the OSGi Technology project. They have not been
-released, and their snapshots are not kept on the Central snapshot
-repository for good, so this workspace carries them in
-`cnf/opentelemetry-local/`:
+The bundles come from the OSGi Technology project (group
+`org.eclipse.osgi-technology.opentelemetry`):
 
 ```
 org.eclipse.osgi-technology.opentelemetry.repack              API + SDK

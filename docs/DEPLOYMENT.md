@@ -133,11 +133,9 @@ Both transports run side by side: a consumer that subscribes over SSE
 and one that subscribes over MQTT see the same events, and
 [EVENTING.md](EVENTING.md) says what each is guaranteed.
 
-What the image does **not** carry yet is OpenTelemetry. The SDK is a
-snapshot dependency whose propagators are still a no-op upstream
-(eclipse-osgi-technology/opentelemetry#22), and
-[TELEMETRY.md](TELEMETRY.md) describes how a deployment adds it in the
-meantime.
+What the image does **not** carry is OpenTelemetry. The bundles it needs
+have not been released, and this project's half is out of the build for
+now, see [TELEMETRY.md](TELEMETRY.md).
 
 ### Payload models from a Model Atlas
 

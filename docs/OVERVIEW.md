@@ -185,7 +185,7 @@ never edit them by hand.
 
 **Watching**
 - `…telemetry` — OpenTelemetry behind the `CallTracer` seam and the
-  runtime services (#126)
+  runtime services (#126); out of the build for now
 
 **Examples and tests**
 - `…examples.payment`, `…examples.model`, `…examples.rsa*`

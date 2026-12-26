@@ -32,10 +32,12 @@ import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
 import org.eclipse.fennec.services.LocalServiceRegistry;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.RestFlavor;
+import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -256,6 +258,25 @@ class FacadeTest {
 		return event;
 	}
 
+	/** Binds an operation of each contract the implementation serves, as a flavor of its document does. */
+	private static void bindAnOperationPerContract(ServiceImplementation implementation) {
+		RestFlavor flavor = F.createRestFlavor();
+		for (ServiceInterface contract : implementation.getServiceInterfaces()) {
+			ServiceOperation operation = F.createServiceOperation();
+			operation.setName("of" + contract.getName());
+			contract.getOperations().add(operation);
+			RestOperationFlavor bound = F.createRestOperationFlavor();
+			bound.setOperation(operation);
+			flavor.getOperationFlavors().add(bound);
+		}
+		implementation.getFlavors().add(flavor);
+	}
+
+	private static List<String> boundOperations(ServiceProvider provider) {
+		return provider.getImplementations().get(0).getFlavors().get(0).getOperationFlavors().stream()
+				.map(bound -> bound.getOperation().getName()).toList();
+	}
+
 	/** The broker's catalog adapter, as the facade calls it. */
 	public static final class FakeCatalog {
 		final RemoteServiceRegistry registry = F.createRemoteServiceRegistry();
@@ -278,6 +299,7 @@ class FacadeTest {
 		card.setName("card-impl");
 		card.getServiceInterfaces().add(payment);
 		card.getServiceInterfaces().add(plan);
+		bindAnOperationPerContract(card);
 		ServiceProvider provider = F.createServiceProvider();
 		provider.setName("card");
 		provider.getImplementations().add(card);
@@ -289,6 +311,8 @@ class FacadeTest {
 		assertThat(seen.getCatalog()).extracting(ServiceInterface::getName).containsExactly("Payment");
 		assertThat(seen.getProviders().get(0).getImplementations().get(0).getServiceInterfaces())
 				.extracting(ServiceInterface::getName).containsExactly("Payment");
+		assertThat(boundOperations(seen.getProviders().get(0)))
+				.as("an operation of a contract that does not travel cannot be written").containsExactly("ofPayment");
 		assertThat(broker.registry.getCatalog()).as("the broker's own registry is untouched").hasSize(2);
 	}
 
@@ -298,6 +322,7 @@ class FacadeTest {
 		ServiceInterface plan = F.createServiceInterface();
 		plan.setName("InstallmentPlan");
 		card.getImplementations().get(0).getServiceInterfaces().add(plan);
+		bindAnOperationPerContract(card.getImplementations().get(0));
 		tags.assign("payment", "contract", "Payment");
 
 		FakeLookup lookup = new FakeLookup();
@@ -306,6 +331,7 @@ class FacadeTest {
 				.getServiceReferences("Payment", null, null, null, null);
 		assertThat(answer.getProviders().get(0).getImplementations().get(0).getServiceInterfaces())
 				.extracting(ServiceInterface::getName).containsExactly("Payment");
+		assertThat(boundOperations(answer.getProviders().get(0))).containsExactly("ofPayment");
 		assertThat(answer.getReferences().get(0).getProperties()).extracting(property -> property.getName())
 				.containsExactly("ddsr.fingerprint.Payment");
 
@@ -336,6 +362,7 @@ class FacadeTest {
 		ServiceProvider shown = (ServiceProvider) heard.get(0).getReference().getProvider();
 		assertThat(shown.getImplementations().get(0).getServiceInterfaces())
 				.extracting(ServiceInterface::getName).containsExactly("Payment");
+		assertThat(boundOperations(shown)).containsExactly("ofPayment");
 		assertThat(card.getImplementations().get(0).getServiceInterfaces())
 				.as("the event every receiver shares is untouched").hasSize(2);
 	}

@@ -23,6 +23,7 @@ import org.eclipse.fennec.services.LocalServiceRegistry;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.invocation.ServiceMethods;
@@ -81,8 +82,7 @@ public final class ScopedLookup {
 		// contract nothing references any more does not travel.
 		for (ServiceProvider provider : answer.getProviders()) {
 			for (ServiceImplementation implementation : provider.getImplementations()) {
-				implementation.getServiceInterfaces()
-						.removeIf(contract -> !visible.implementation(provider.getName(), contract.getName()));
+				keep(implementation, contract -> visible.implementation(provider.getName(), contract));
 			}
 		}
 		for (ServiceReference reference : answer.getReferences()) {
@@ -100,6 +100,20 @@ public final class ScopedLookup {
 			}
 		}
 		return answer;
+	}
+
+	/**
+	 * Leaves an implementation the contracts it is visible for, and its
+	 * flavors the operations of those: an operation of a contract that does
+	 * not travel is a reference to nothing, and the document cannot be written.
+	 */
+	static void keep(ServiceImplementation implementation, Predicate<String> visibleContract) {
+		implementation.getServiceInterfaces().removeIf(contract -> !visibleContract.test(contract.getName()));
+		for (ServiceFlavor flavor : implementation.getFlavors()) {
+			flavor.getOperationFlavors().removeIf(bound -> bound.getOperation() != null
+					&& bound.getOperation().eContainer() instanceof ServiceInterface contract
+					&& !visibleContract.test(contract.getName()));
+		}
 	}
 
 	/**

@@ -145,8 +145,7 @@ public final class ScopedEvents implements BroadcastReceivers {
 		ServiceProvider providerCopy = (ServiceProvider) copier.get(provider);
 		ScopedLookup.trim(copy.getReference(), contract -> visible.implementation(providerCopy.getName(), contract));
 		for (ServiceImplementation implementation : providerCopy.getImplementations()) {
-			implementation.getServiceInterfaces()
-					.removeIf(contract -> !visible.implementation(providerCopy.getName(), contract.getName()));
+			ScopedLookup.keep(implementation, contract -> visible.implementation(providerCopy.getName(), contract));
 		}
 		return copy;
 	}

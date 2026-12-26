@@ -72,6 +72,26 @@ describe('DdsrProviderImpl', () => {
     expect(requests.map(r => r.method)).toEqual(['GET']);
   });
 
+  it.each([200, 500])('a reused registration is reported to the broker at once, answered %i', async status => {
+    const fixture = paymentProvider('payments-ts');
+    const im1 = implementationFingerprint(fixture.implementation)!;
+    const { fetchFn, requests } = fakeFetch([
+      { method: 'PUT', urlIncludes: '/heartbeat', status, body: status === 200 ? OK_DIAGNOSTIC_XMI : 'down' },
+      { urlIncludes: '/references', body: lookupResultXmi('payments-ts', 'ref-held').replace(
+        '</references>',
+        `<properties xsi:type="services:StringProperty" name="ddsr.impl.fingerprint" value="${im1}"/></references>`) },
+    ]);
+    const provider = new DdsrProviderImpl(new BrokerHttp({ brokerUrl: BROKER, fetchFn }), undefined, 30);
+
+    const registration = await provider.publish(fixture.provider, fixture.implementation);
+
+    // A restarted broker waits for a sign of life, and a lookup is none.
+    expect(requests.filter(r => r.method === 'PUT').map(r => r.url))
+      .toEqual([`${BROKER}/references/ref-held/heartbeat?intervalSeconds=30`]);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+    expect(provider.registrationOf('ref-held')).toBe(registration);
+  });
+
   it('reconnect with endpoint drift modifies in place — PUT, no POST (#55)', async () => {
     const fixture = paymentProvider('payments-ts');
     // the broker-held reference carries our exact sd1 but no matching im1:

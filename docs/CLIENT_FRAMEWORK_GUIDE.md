@@ -219,7 +219,8 @@ within roughly `2 × interval` plus the broker's sweep. A registration the
 broker no longer knows (404 on the heartbeat: broker restart, cold cache,
 earlier silence) is published again through the normal publish protocol
 and the application's `Registration` handle follows the fresh reference —
-keep the handle, do not re-publish yourself. `0` disables heartbeats; the
+keep the handle, do not re-publish yourself. A registration the broker still
+holds is reused, and reported with a heartbeat at once. `0` disables heartbeats; the
 broker then never retires that provider for silence.
 
 #### Typed operations — EMF values and lists (#41)

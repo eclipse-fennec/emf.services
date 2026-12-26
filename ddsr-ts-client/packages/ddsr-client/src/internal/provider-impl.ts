@@ -46,10 +46,17 @@ export class DdsrProviderImpl implements DdsrProvider {
   private readonly broker: BrokerHttp;
   private readonly registrations = new Map<string, RegistrationImpl>();
   private readonly endpoints: LocalEndpoints;
+  /** Seconds between two heartbeats, as promised to the broker; 0 for a provider that sends none. */
+  private readonly heartbeatSeconds: number;
 
-  constructor(broker: BrokerHttp, endpoints: LocalEndpoints = sharedLocalEndpoints()) {
+  constructor(
+    broker: BrokerHttp,
+    endpoints: LocalEndpoints = sharedLocalEndpoints(),
+    heartbeatSeconds = 0
+  ) {
     this.broker = broker;
     this.endpoints = endpoints;
+    this.heartbeatSeconds = heartbeatSeconds;
   }
 
   /** What this provider published and has not withdrawn, for the runtime snapshot (#167). */
@@ -87,7 +94,7 @@ export class DdsrProviderImpl implements DdsrProvider {
       stampLocal(implementation, endpoint.key);
       this.endpoints.add(endpoint);
     }
-    let published: { reference: ServiceReference; diagnostic: Diagnostic };
+    let published: Published;
     try {
       published = await this.publishInternal(provider, implementation, stubs);
     } catch (failure) {
@@ -102,8 +109,26 @@ export class DdsrProviderImpl implements DdsrProvider {
         this.registrations.delete(r.reference.id ?? '');
         if (endpoint) this.endpoints.remove(endpoint);
       });
-    this.registrations.set(published.reference.id ?? '', registration);
+    // Before the timer knows the handle, so only one of them beats.
+    if (published.reused && this.heartbeatSeconds > 0) await this.reportBack(registration);
+    this.registrations.set(registration.reference.id ?? '', registration);
     return registration;
+  }
+
+  /**
+   * Tells the broker that the provider of a registration it kept is there
+   * again. Reusing one is only a lookup, and after a restart the broker
+   * waits two intervals and no longer: the next regular heartbeat may come
+   * too late.
+   */
+  private async reportBack(registration: RegistrationImpl): Promise<void> {
+    try {
+      await this.heartbeat(registration, this.heartbeatSeconds);
+    } catch (error) {
+      console.warn(
+        `[ddsr] heartbeat for '${registration.implementation.implementationId}' failed, ` +
+        `retrying next interval: ${String(error)}`);
+    }
   }
 
   /** The publish protocol without the handle: what the broker assigned and what it said. */
@@ -111,7 +136,7 @@ export class DdsrProviderImpl implements DdsrProvider {
     provider: ServiceProvider,
     implementation: ServiceImplementation,
     stubs: ServiceInterface[]
-  ): Promise<{ reference: ServiceReference; diagnostic: Diagnostic }> {
+  ): Promise<Published> {
     // Idempotent reconnect (ACQUISITION.md §11.1): if the broker still
     // holds an identical registration — im1 match — reuse it instead of
     // re-publishing. Consumers then see no UNREGISTERING/REGISTERED
@@ -122,7 +147,7 @@ export class DdsrProviderImpl implements DdsrProvider {
         `[ddsr] publish skipped for '${implementation.implementationId}': ` +
         `broker already holds an identical registration (im1 match), reusing ${held.reference.id}`
       );
-      return { reference: held.reference, diagnostic: synthAlreadyPublished() };
+      return { reference: held.reference, diagnostic: synthAlreadyPublished(), reused: true };
     }
     if (held?.sameContract) {
       // Row 2 of the reconnect check (FINGERPRINTS.md): same contract,
@@ -132,7 +157,7 @@ export class DdsrProviderImpl implements DdsrProvider {
       if (!isError(modified)) {
         const refreshed =
           (await this.discoverReference(provider, implementation, stubs[0].name)) ?? held.reference;
-        return { reference: refreshed, diagnostic: modified };
+        return { reference: refreshed, diagnostic: modified, reused: false };
       }
       console.info(
         `[ddsr] modify of '${implementation.implementationId}' refused ` +
@@ -154,7 +179,7 @@ export class DdsrProviderImpl implements DdsrProvider {
     const reference =
       (await this.discoverReference(provider, implementation, stubs[0].name))
       ?? pendingReference(implementation);
-    return { reference, diagnostic };
+    return { reference, diagnostic, reused: false };
   }
 
   registrationOf(referenceId: string): Registration | undefined {
@@ -339,6 +364,13 @@ function isOf(reference: ServiceReference, implementation: ServiceImplementation
     : listed.find(candidate => implementationFingerprint(candidate) === im1);
   return theirs !== undefined && theirs.name === implementation.name
     && (theirs.version ?? undefined) === (implementation.version ?? undefined);
+}
+
+/** Outcome of the publish protocol; `reused` when the broker held the registration already and was sent nothing. */
+interface Published {
+  reference: ServiceReference;
+  diagnostic: Diagnostic;
+  reused: boolean;
 }
 
 /** What the broker holds for us: identical (im1 match), same contract but drifted, or a contract drift. */

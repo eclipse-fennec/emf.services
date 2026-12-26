@@ -267,10 +267,10 @@ public final class DdsrClientComponent implements DdsrClient {
 			// dynamic, so reading it once at activation would freeze
 			// whatever happened to be bound at that moment — the same
 			// mistake the broker side avoids with its fan-out.
-			this.delegate = new DdsrClientImpl(implementations, lookup, flavors, consumerId,
-					eventStreams, config.greedy_rebind(), () -> eventTransport);
 			long renewalSeconds = config.session_interval_seconds();
 			long heartbeatSeconds = config.provider_heartbeat_seconds();
+			this.delegate = new DdsrClientImpl(implementations, lookup, flavors, consumerId,
+					eventStreams, config.greedy_rebind(), () -> eventTransport, heartbeatSeconds);
 			if (renewalSeconds > 0 || heartbeatSeconds > 0) {
 				sessionRenewal = Executors.newSingleThreadScheduledExecutor(task -> {
 					Thread thread = new Thread(task, "ddsr-client-maintenance");

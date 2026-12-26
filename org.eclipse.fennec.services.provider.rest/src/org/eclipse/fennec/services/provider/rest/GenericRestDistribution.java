@@ -525,14 +525,19 @@ public class GenericRestDistribution extends Application {
 			}
 			announcement = null;
 		}
+		// Outside the monitor as well: a whiteboard may wait until its own
+		// thread has let go of the application, and that thread tells of the
+		// change through updatedRuntime, which takes the monitor.
+		ServiceRegistration<Application> leaving;
 		synchronized (this) {
-			if (application != null) {
-				try {
-					application.unregister();
-				} catch (IllegalStateException alreadyGone) {
-					// the framework is on its way out and took it already
-				}
-				application = null;
+			leaving = application;
+			application = null;
+		}
+		if (leaving != null) {
+			try {
+				leaving.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the framework is on its way out and took it already
 			}
 		}
 		if (local != null) {

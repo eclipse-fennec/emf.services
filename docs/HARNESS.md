@@ -249,6 +249,14 @@ as a job on its own runner. A red gate
 never wastes harness minutes; a green harness is the merge signal that
 cross-language behavior still holds.
 
+## Load test
+
+How fast calls are is a separate question, answered by hand and never by a
+workflow: `./gradlew :org.eclipse.fennec.services.examples.rsa.load:loadTest`
+measures calls between two Java nodes over Remote Service Admin. What it
+calls and how to read the numbers is in the
+[README of the bundle](../org.eclipse.fennec.services.examples.rsa.load/README.md).
+
 ## Reading a failure
 
 Every scenario prints its assertion inline (`✓`/`✗` per probe check,

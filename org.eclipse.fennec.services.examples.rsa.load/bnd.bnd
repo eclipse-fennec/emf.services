@@ -1,0 +1,22 @@
+Bundle-Name: Fennec Services RSA Load
+Bundle-Description: \
+	Measures calls between two Java nodes: exports a service over Remote \
+	Service Admin in one framework and calls it from another. Which of the \
+	two it is says the environment (LOAD_ROLE=provider or driver). Added to \
+	the two RSA example launches, never part of a product.
+
+-buildpath: \
+	org.osgi.framework;version=latest,\
+	org.osgi.util.tracker;version=latest,\
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.util.promise;version=latest,\
+	org.osgi.util.function;version=latest,\
+	org.osgi.util.pushstream;version=latest,\
+	org.eclipse.emf.common;version=latest,\
+	org.eclipse.emf.ecore;version=latest,\
+	org.eclipse.fennec.services.examples.model;version=snapshot
+
+# An example, run from this workspace: never released to Maven Central
+# (#261 - every file is a request, and Central's snapshot repository
+# rate-limits a burst of them).
+-maven-release: local

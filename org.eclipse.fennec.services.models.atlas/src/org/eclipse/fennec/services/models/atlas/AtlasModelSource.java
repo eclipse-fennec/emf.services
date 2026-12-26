@@ -37,6 +37,7 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceScope;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -103,7 +104,8 @@ public final class AtlasModelSource implements ModelSource {
 
 	@Activate
 	public AtlasModelSource(Config config, BundleContext context, @Reference ModelAtlasClientFactory clients,
-			@Reference ClientBuilder http, @Reference FingerprintService fingerprints) {
+			@Reference(scope = ReferenceScope.PROTOTYPE_REQUIRED) ClientBuilder http,
+			@Reference FingerprintService fingerprints) {
 		this(config.base_uri().isBlank() ? null : open(config, clients, http), config.scope(), config.stage(),
 				ePackage -> fingerprints.fingerprint(ePackage), context);
 		if (registration == null) {

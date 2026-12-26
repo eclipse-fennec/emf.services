@@ -49,6 +49,7 @@ import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.component.annotations.ReferenceScope;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.AttributeType;
 import org.osgi.service.metatype.annotations.Designate;
@@ -169,8 +170,14 @@ public final class RestTransport {
 	@Reference(target = "(emf.name=services)")
 	private ComponentServiceObjects<ResourceSet> rsObjects;
 
-	@Reference
-	private ClientBuilder clientBuilder;
+	/**
+	 * A builder of its own for every client that is built. A plain
+	 * reference hands every component of this bundle the same instance,
+	 * and with it the filters of the first node: the second one would
+	 * call under the first one's name and with its token (#397).
+	 */
+	@Reference(scope = ReferenceScope.PROTOTYPE_REQUIRED)
+	private ComponentServiceObjects<ClientBuilder> clientBuilders;
 
 	/**
 	 * Whoever is watching calls, if anyone is (#126). Optional and
@@ -308,6 +315,15 @@ public final class RestTransport {
 	}
 
 	private Client build(Config config) {
+		ClientBuilder clientBuilder = clientBuilders.getService();
+		try {
+			return build(clientBuilder, config);
+		} finally {
+			clientBuilders.ungetService(clientBuilder);
+		}
+	}
+
+	private Client build(ClientBuilder clientBuilder, Config config) {
 		if (config.connect_timeout_millis() > 0) {
 			clientBuilder.connectTimeout(config.connect_timeout_millis(), TimeUnit.MILLISECONDS);
 		}

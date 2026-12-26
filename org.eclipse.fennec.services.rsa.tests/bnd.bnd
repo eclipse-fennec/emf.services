@@ -14,6 +14,7 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 	org.osgi.service.component;version=latest,\
 	org.osgi.service.remoteserviceadmin;version=latest,\
 	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.client.java;version=snapshot
 
 # What test.bndrun installs: without this the test may run on the bundles of

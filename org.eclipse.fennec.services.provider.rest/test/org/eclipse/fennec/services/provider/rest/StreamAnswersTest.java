@@ -13,9 +13,14 @@
 
 package org.eclipse.fennec.services.provider.rest;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -43,22 +48,42 @@ class StreamAnswersTest {
 	}
 
 	@Test
-	void aStreamIsWrittenOnAThreadOfItsOwn() throws Exception {
+	void aRequestLastsUntilItsStreamHasBegunAndNoLonger() throws Exception {
+		CountDownLatch begin = new CountDownLatch(1);
 		CountDownLatch over = new CountDownLatch(1);
 		CompletableFuture<Thread> writer = new CompletableFuture<>();
 		StreamingOutput open = out -> {
-		};
-		CallPrincipal.set(ServicesFactory.eINSTANCE.createPrincipal());
-
-		StreamAnswers.send(Response.ok(open).build(), resumed(() -> {
 			writer.complete(Thread.currentThread());
+			await(begin);
+			out.write(": connected\n\n".getBytes(UTF_8));
+			out.flush();
 			await(over);
-		}));
+		};
+		CompletableFuture<Boolean> cleared = new CompletableFuture<>();
+		Thread request = Thread.ofPlatform().start(() -> {
+			CallPrincipal.set(ServicesFactory.eINSTANCE.createPrincipal());
+			StreamAnswers.send(Response.ok(open).build(), WRITES);
+			cleared.complete(CallPrincipal.current() == null);
+		});
 
-		// Back here although the stream is still being written.
-		assertThat(writer.get(10, TimeUnit.SECONDS)).isNotSameAs(Thread.currentThread());
-		assertThat(CallPrincipal.current()).as("nothing of the caller stays on the request's thread").isNull();
+		assertThat(writer.get(10, TimeUnit.SECONDS)).isNotSameAs(request);
+		request.join(300);
+		assertThat(request.isAlive()).as("a reload now would leave the caller without an answer").isTrue();
+
+		begin.countDown();
+		assertThat(cleared.get(5, TimeUnit.SECONDS)).as("over while the stream is open, and nothing left behind")
+				.isTrue();
 		over.countDown();
+	}
+
+	@Test
+	void aStreamThatCannotBeginDoesNotHoldTheRequest() {
+		StreamingOutput never = out -> {
+			throw new IOException("the caller went away");
+		};
+
+		assertTimeoutPreemptively(Duration.ofSeconds(5),
+				() -> StreamAnswers.send(Response.ok(never).build(), WRITES));
 	}
 
 	@Test
@@ -92,6 +117,18 @@ class StreamAnswersTest {
 			assertThat(ended).as("one that comes too late is ended at once").hasValue(2);
 		}
 	}
+
+	/** Writes a stream where it is resumed, as Jersey does. */
+	private static final AsyncResponse WRITES = (AsyncResponse) Proxy.newProxyInstance(
+			StreamAnswersTest.class.getClassLoader(), new Class<?>[] { AsyncResponse.class },
+			(proxy, method, arguments) -> {
+				try {
+					((StreamingOutput) ((Response) arguments[0]).getEntity()).write(new ByteArrayOutputStream());
+				} catch (IOException gone) {
+					throw new IllegalStateException(gone);
+				}
+				return true;
+			});
 
 	private static AsyncResponse resumed(Runnable resume) {
 		return (AsyncResponse) Proxy.newProxyInstance(StreamAnswersTest.class.getClassLoader(),

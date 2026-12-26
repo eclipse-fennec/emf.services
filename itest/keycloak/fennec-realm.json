@@ -24,6 +24,10 @@
         }
       },
       {
+        "name": "condition-reporter",
+        "description": "may report what conditions expect; whose word counts, each condition says (CONDITIONS.md)"
+      },
+      {
         "name": "condition-admin",
         "description": "may define and remove the conditions everybody can wait for (CONDITIONS.md)"
       },
@@ -695,6 +699,7 @@
       "enabled": true,
       "serviceAccountClientId": "java-client",
       "realmRoles": [
+        "condition-reporter",
         "service-consumer"
       ]
     },

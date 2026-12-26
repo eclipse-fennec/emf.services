@@ -16,12 +16,20 @@ import type { ServiceMatch } from './ServiceMatch.js';
 import { ServiceMatchImpl } from './ServiceMatchImpl.js';
 import type { ConditionExpression } from './ConditionExpression.js';
 import { ConditionExpressionImpl } from './ConditionExpressionImpl.js';
+import type { ExpectedReport } from './ExpectedReport.js';
+import { ExpectedReportImpl } from './ExpectedReportImpl.js';
+import type { Reporter } from './Reporter.js';
+import { ReporterImpl } from './ReporterImpl.js';
+import type { ConditionReport } from './ConditionReport.js';
+import { ConditionReportImpl } from './ConditionReportImpl.js';
 import type { ConditionState } from './ConditionState.js';
 import { ConditionStateImpl } from './ConditionStateImpl.js';
 import type { MatchState } from './MatchState.js';
 import { MatchStateImpl } from './MatchStateImpl.js';
 import type { ExpressionState } from './ExpressionState.js';
 import { ExpressionStateImpl } from './ExpressionStateImpl.js';
+import type { ReportState } from './ReportState.js';
+import { ReportStateImpl } from './ReportStateImpl.js';
 
 /**
  * Factory for creating Conditions model objects
@@ -72,6 +80,27 @@ export class ConditionsFactory extends BasicEFactory {
   }
 
   /**
+   * Create a new ExpectedReport instance
+   */
+  createExpectedReport(): ExpectedReport {
+    return new ExpectedReportImpl();
+  }
+
+  /**
+   * Create a new Reporter instance
+   */
+  createReporter(): Reporter {
+    return new ReporterImpl();
+  }
+
+  /**
+   * Create a new ConditionReport instance
+   */
+  createConditionReport(): ConditionReport {
+    return new ConditionReportImpl();
+  }
+
+  /**
    * Create a new ConditionState instance
    */
   createConditionState(): ConditionState {
@@ -93,6 +122,13 @@ export class ConditionsFactory extends BasicEFactory {
   }
 
   /**
+   * Create a new ReportState instance
+   */
+  createReportState(): ReportState {
+    return new ReportStateImpl();
+  }
+
+  /**
    * Create an instance of the given class
    */
   override create(eClass: EClass): EObject {
@@ -105,12 +141,20 @@ export class ConditionsFactory extends BasicEFactory {
         return this.createServiceMatch();
       case 'ConditionExpression':
         return this.createConditionExpression();
+      case 'ExpectedReport':
+        return this.createExpectedReport();
+      case 'Reporter':
+        return this.createReporter();
+      case 'ConditionReport':
+        return this.createConditionReport();
       case 'ConditionState':
         return this.createConditionState();
       case 'MatchState':
         return this.createMatchState();
       case 'ExpressionState':
         return this.createExpressionState();
+      case 'ReportState':
+        return this.createReportState();
       default:
         throw new Error(`Unknown class: ${eClass.getName()}`);
     }

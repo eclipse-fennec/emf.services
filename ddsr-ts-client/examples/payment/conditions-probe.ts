@@ -48,6 +48,7 @@ payment.contract = 'Payment';
 own.matchAll.push(payment);
 
 conditions.follow(['shop'], printed);
+conditions.report('probe-ready').set(true, 'the probe runs');
 conditions.declare(own, printed('payment-there'));
 
 process.once('SIGTERM', () => {

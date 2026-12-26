@@ -2,7 +2,8 @@
 	":configurator:resource-version": 1,
 	"org.eclipse.fennec.conditions.service":
 	{
-		"store.file": "$[env:DDSR_CONDITIONS_FILE;default=broker-conditions.xmi]"
+		"store.file": "$[env:DDSR_CONDITIONS_FILE;default=broker-conditions.xmi]",
+		"report.grace.seconds": "$[env:DDSR_REPORT_GRACE_SECONDS;default=60]"
 	},
 	"org.eclipse.fennec.conditions.ddsr.session":
 	{

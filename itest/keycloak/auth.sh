@@ -18,7 +18,7 @@
 # the caller's name from azp — the client id — so a consumer's session id
 # is its client id. Roles are realm roles, read from realm_access.roles —
 # the broker's three (service-provider, service-consumer, service-admin,
-# SECURITY.md §3), condition-admin, which service-admin includes, and the
+# SECURITY.md §3), condition-admin, which service-admin includes, condition-reporter, and the
 # RSA example's ledger roles.
 
 HARNESS_AUTH="${HARNESS_AUTH:-bearer}"

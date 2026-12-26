@@ -34,6 +34,8 @@ export function conditionCanonicalForm(definition: ConditionDefinition): string 
     ...[...definition.matchNone].map(entry => `  none|${match(entry)}`),
     ...[...definition.properties].map(entry => `  p|${escaped(entry.name)}|value=${escaped(entry.value)}`),
     ...[...definition.expressions].map(entry => `  x|${escaped(entry.name)}|expression=${escaped(entry.expression)}`),
+    ...[...definition.reports].map(entry => `  r|${escaped(entry.name)}${[...entry.reporters]
+      .map(by => `|by=${escaped(by.subject)}|of=${escaped(by.issuer)}`).sort().join('')}`),
   ];
   // Without a comparator: by UTF-16 code units, as Java sorts strings.
   lines.sort();

@@ -94,12 +94,20 @@ public class ConditionsValidator extends EObjectValidator {
 				return validateServiceMatch((ServiceMatch)value, diagnostics, context);
 			case ConditionsPackage.CONDITION_EXPRESSION:
 				return validateConditionExpression((ConditionExpression)value, diagnostics, context);
+			case ConditionsPackage.EXPECTED_REPORT:
+				return validateExpectedReport((ExpectedReport)value, diagnostics, context);
+			case ConditionsPackage.REPORTER:
+				return validateReporter((Reporter)value, diagnostics, context);
+			case ConditionsPackage.CONDITION_REPORT:
+				return validateConditionReport((ConditionReport)value, diagnostics, context);
 			case ConditionsPackage.CONDITION_STATE:
 				return validateConditionState((ConditionState)value, diagnostics, context);
 			case ConditionsPackage.MATCH_STATE:
 				return validateMatchState((MatchState)value, diagnostics, context);
 			case ConditionsPackage.EXPRESSION_STATE:
 				return validateExpressionState((ExpressionState)value, diagnostics, context);
+			case ConditionsPackage.REPORT_STATE:
+				return validateReportState((ReportState)value, diagnostics, context);
 			default:
 				return true;
 		}
@@ -123,6 +131,7 @@ public class ConditionsValidator extends EObjectValidator {
 		if (result || diagnostics != null) result &= validateConditionDefinition_idNotBlank(conditionDefinition, diagnostics, context);
 		if (result || diagnostics != null) result &= validateConditionDefinition_propertyNamesUnique(conditionDefinition, diagnostics, context);
 		if (result || diagnostics != null) result &= validateConditionDefinition_expressionNamesUnique(conditionDefinition, diagnostics, context);
+		if (result || diagnostics != null) result &= validateConditionDefinition_reportNamesUnique(conditionDefinition, diagnostics, context);
 		if (result || diagnostics != null) result &= validateConditionDefinition_holdNotNegative(conditionDefinition, diagnostics, context);
 		return result;
 	}
@@ -209,6 +218,35 @@ public class ConditionsValidator extends EObjectValidator {
 				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
 				 "expressionNamesUnique",
 				 CONDITION_DEFINITION__EXPRESSION_NAMES_UNIQUE__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * The cached validation expression for the reportNamesUnique constraint of '<em>Condition Definition</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String CONDITION_DEFINITION__REPORT_NAMES_UNIQUE__EEXPRESSION = "reports->isUnique(r | r.name)";
+
+	/**
+	 * Validates the reportNamesUnique constraint of '<em>Condition Definition</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateConditionDefinition_reportNamesUnique(ConditionDefinition conditionDefinition, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.CONDITION_DEFINITION,
+				 conditionDefinition,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "reportNamesUnique",
+				 CONDITION_DEFINITION__REPORT_NAMES_UNIQUE__EEXPRESSION,
 				 Diagnostic.ERROR,
 				 DIAGNOSTIC_SOURCE,
 				 0);
@@ -413,6 +451,210 @@ public class ConditionsValidator extends EObjectValidator {
 	 * <!-- end-user-doc -->
 	 * @generated
 	 */
+	public boolean validateExpectedReport(ExpectedReport expectedReport, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		if (!validate_NoCircularContainment(expectedReport, diagnostics, context)) return false;
+		boolean result = validate_EveryMultiplicityConforms(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryDataValueConforms(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryReferenceIsContained(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryBidirectionalReferenceIsPaired(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryProxyResolves(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_UniqueID(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryKeyUnique(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryMapEntryUnique(expectedReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validateExpectedReport_nameNotBlank(expectedReport, diagnostics, context);
+		return result;
+	}
+
+	/**
+	 * The cached validation expression for the nameNotBlank constraint of '<em>Expected Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String EXPECTED_REPORT__NAME_NOT_BLANK__EEXPRESSION = "name <> null and name.matches('^.*[^ ].*$')";
+
+	/**
+	 * Validates the nameNotBlank constraint of '<em>Expected Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateExpectedReport_nameNotBlank(ExpectedReport expectedReport, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.EXPECTED_REPORT,
+				 expectedReport,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "nameNotBlank",
+				 EXPECTED_REPORT__NAME_NOT_BLANK__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateReporter(Reporter reporter, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		if (!validate_NoCircularContainment(reporter, diagnostics, context)) return false;
+		boolean result = validate_EveryMultiplicityConforms(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryDataValueConforms(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryReferenceIsContained(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryBidirectionalReferenceIsPaired(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryProxyResolves(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_UniqueID(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryKeyUnique(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryMapEntryUnique(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validateReporter_subjectNotBlank(reporter, diagnostics, context);
+		if (result || diagnostics != null) result &= validateReporter_issuerNotBlank(reporter, diagnostics, context);
+		return result;
+	}
+
+	/**
+	 * The cached validation expression for the subjectNotBlank constraint of '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String REPORTER__SUBJECT_NOT_BLANK__EEXPRESSION = "subject <> null and subject.matches('^.*[^ ].*$')";
+
+	/**
+	 * Validates the subjectNotBlank constraint of '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateReporter_subjectNotBlank(Reporter reporter, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.REPORTER,
+				 reporter,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "subjectNotBlank",
+				 REPORTER__SUBJECT_NOT_BLANK__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * The cached validation expression for the issuerNotBlank constraint of '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String REPORTER__ISSUER_NOT_BLANK__EEXPRESSION = "issuer <> null and issuer.matches('^.*[^ ].*$')";
+
+	/**
+	 * Validates the issuerNotBlank constraint of '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateReporter_issuerNotBlank(Reporter reporter, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.REPORTER,
+				 reporter,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "issuerNotBlank",
+				 REPORTER__ISSUER_NOT_BLANK__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateConditionReport(ConditionReport conditionReport, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		if (!validate_NoCircularContainment(conditionReport, diagnostics, context)) return false;
+		boolean result = validate_EveryMultiplicityConforms(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryDataValueConforms(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryReferenceIsContained(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryBidirectionalReferenceIsPaired(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryProxyResolves(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_UniqueID(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryKeyUnique(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validate_EveryMapEntryUnique(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validateConditionReport_nameNotBlank(conditionReport, diagnostics, context);
+		if (result || diagnostics != null) result &= validateConditionReport_validSecondsInRange(conditionReport, diagnostics, context);
+		return result;
+	}
+
+	/**
+	 * The cached validation expression for the nameNotBlank constraint of '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String CONDITION_REPORT__NAME_NOT_BLANK__EEXPRESSION = "name <> null and name.matches('^.*[^ ].*$')";
+
+	/**
+	 * Validates the nameNotBlank constraint of '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateConditionReport_nameNotBlank(ConditionReport conditionReport, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.CONDITION_REPORT,
+				 conditionReport,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "nameNotBlank",
+				 CONDITION_REPORT__NAME_NOT_BLANK__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * The cached validation expression for the validSecondsInRange constraint of '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected static final String CONDITION_REPORT__VALID_SECONDS_IN_RANGE__EEXPRESSION = "validSeconds >= 1 and validSeconds <= 3600";
+
+	/**
+	 * Validates the validSecondsInRange constraint of '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateConditionReport_validSecondsInRange(ConditionReport conditionReport, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return
+			validate
+				(ConditionsPackage.Literals.CONDITION_REPORT,
+				 conditionReport,
+				 diagnostics,
+				 context,
+				 "http://www.eclipse.org/fennec/m2x/ocl/1.0",
+				 "validSecondsInRange",
+				 CONDITION_REPORT__VALID_SECONDS_IN_RANGE__EEXPRESSION,
+				 Diagnostic.ERROR,
+				 DIAGNOSTIC_SOURCE,
+				 0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
 	public boolean validateConditionState(ConditionState conditionState, DiagnosticChain diagnostics, Map<Object, Object> context) {
 		return validate_EveryDefaultConstraint(conditionState, diagnostics, context);
 	}
@@ -433,6 +675,15 @@ public class ConditionsValidator extends EObjectValidator {
 	 */
 	public boolean validateExpressionState(ExpressionState expressionState, DiagnosticChain diagnostics, Map<Object, Object> context) {
 		return validate_EveryDefaultConstraint(expressionState, diagnostics, context);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	public boolean validateReportState(ReportState reportState, DiagnosticChain diagnostics, Map<Object, Object> context) {
+		return validate_EveryDefaultConstraint(reportState, diagnostics, context);
 	}
 
 	/**

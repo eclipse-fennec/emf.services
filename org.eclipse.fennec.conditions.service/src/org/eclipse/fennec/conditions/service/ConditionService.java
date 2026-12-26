@@ -18,7 +18,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.Reporter;
 
 /**
  * Conditions over services: which must be there, and which must not,
@@ -42,6 +44,17 @@ public interface ConditionService {
 	 * while it is, once every kept condition was evaluated.
 	 */
 	void ready(boolean ready);
+
+	/**
+	 * Takes what somebody says about something conditions expect. It counts
+	 * until it lapses, and replaces what the same reporter said of it before.
+	 *
+	 * @param by who reports, as verified by whoever took the call; null
+	 *            where callers are not verified, which counts only for a
+	 *            condition that names no reporters
+	 * @throws InvalidReportException if it cannot be taken
+	 */
+	void report(Reporter by, ConditionReport report);
 
 	/**
 	 * Registers a condition, or replaces the one with the same id.

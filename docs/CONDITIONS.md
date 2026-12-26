@@ -35,6 +35,7 @@ always is.
 | `matchAll` | each must find at least `minimum` (1) implementations of the contract whose properties match the LDAP filter |
 | `matchNone` | none may |
 | `expressions` | named OCL expressions, each must be `true` |
+| `reports` | what no service shows and somebody has to say, each must be reported as fulfilled ([below](#reports)) |
 | `holdSeconds` | how long it stays satisfied after its entries stopped being fulfilled, so a short interruption tells nobody. Default 0. Becoming satisfied is never delayed |
 | `properties` | names and text values for whoever waits. Kept with the definition and not evaluated |
 
@@ -58,6 +59,53 @@ A misspelled feature, operation or variable is refused when the condition
 is registered. An expression has one second; one that takes longer, or
 fails, does not hold, and the state says why.
 
+### Reports
+
+"The login works" is no service in the registry. A condition names what it
+expects to be told, and by whom:
+
+```xml
+<reports name="identity-ready">
+  <reporters subject="login" issuer="https://id.example.org/realms/shop"/>
+  <reporters subject="login" issuer="CN=Shop CA,O=Example"/>
+</reports>
+<reports name="store-ready"/>
+```
+
+A reporter is the caller as the broker verified them, always as the pair:
+with a token its subject (the claim the broker takes the name from,
+`DDSR_JWT_SUBJECT_CLAIM`) and `iss`, with a client certificate its common
+name and the distinguished name of the authority that signed it. The same
+name from another issuer is somebody else, and what anybody else reports
+does not count here. Without `reporters` everybody with the role
+`condition-reporter` counts. On a broker without authentication nobody is
+verified, so there an entry with reporters is never fulfilled.
+
+- A report is for a name, not for a condition: several can expect the same.
+- It lapses after its `validSeconds` (60, at most 3600) unless repeated,
+  so a reporter that crashed does not leave "ready" behind. `holdSeconds`
+  applies to that as to everything else.
+- One "not fulfilled" from a reporter that counts outweighs every "yes".
+- Reports are not kept. For the first 60 seconds after a start
+  (`DDSR_REPORT_GRACE_SECONDS`) a condition that lacks nothing but reports
+  is *unknown*: `known="false"` in its state. Both clients take that as
+  they take a broker that is away, so what runs keeps running and nothing
+  new starts.
+
+Both clients repeat a report by themselves, every 20 seconds:
+
+```java
+Reporting login = remoteConditions.report("identity-ready");
+login.set(true, "signed in as a test user");      // as often as you look
+```
+
+```ts
+const login = conditions.report('identity-ready');
+login.set(false, 'the identity provider answers 503');
+```
+
+`close()` ends the repeating, and the last report lapses.
+
 ## The contract
 
 `Conditions`, over REST under `<broker>/conditions`, announced in the
@@ -70,6 +118,7 @@ catalog like the broker's own contracts.
 | `getState(id)` | `GET /state?id=` | `service-consumer` |
 | `getStates()` | `GET /states` | `service-consumer` |
 | `changes()` | `GET /changes`, server-sent events | `service-consumer` |
+| `report(report)` | `PUT /report` | `condition-reporter` |
 | `registerForSession(consumerId, definition)` | `PUT /session/condition?consumerId=` | `service-consumer` |
 | `unregisterForSession(consumerId, id)` | `DELETE /session/condition?consumerId=&id=` | `service-consumer` |
 
@@ -80,14 +129,15 @@ telling anybody; another definition under the same id replaces the old one.
 
 Refused with 400: a definition that breaks an invariant, an unreadable
 filter or expression, a condition of a session where the broker takes
-none. 404: no such condition. 409: no session of that
+none, a report without a name or with an impossible validity. 404: no such condition. 409: no session of that
 consumer. 503: the change could not be written, and was not made.
 
 ### A condition of the session
 
 A consumer may define conditions without being an administrator. They
 belong to its session ([Acquisition](ACQUISITION.md)): on a secured broker
-the session has to be the caller's own, and within seconds of its end they
+the session has to be the caller's own, which means that the consumer id
+is the name in its token ([Security](SECURITY.md)), and within seconds of its end they
 are removed. The broker names them `<consumerId>/<id>`, which is why no id
 contains a `/`, and everybody who may read sees them.
 
@@ -146,9 +196,12 @@ Not satisfied, and why: only one implementation of `InstallmentPlan`, and
 nothing in one region. An expression that could not be evaluated carries
 the engine's report in `problem`. `fingerprint` (`cd1:…`) says which
 definition this is about: it covers the entries, expressions, hold time
-and properties in any order, but neither the id nor the description.
+and properties, and the reports with their reporters, in any order, but neither the id nor the description.
 While `holdSeconds` runs, `satisfied` is still true and the entry already
-shows what is missing.
+shows what is missing. `reports` shows for each entry who reported what,
+since when and why, or in `problem` why nothing counts, for example that
+the report came from somebody the condition does not name.
+With `known="false"` the condition is neither satisfied nor not.
 
 ## Ready
 
@@ -269,7 +322,7 @@ back. A client whose sessions are switched off
 
 Definitions in `broker-conditions.xmi` beside the broker's state;
 `DDSR_CONDITIONS_FILE` names another file ([Deployment](DEPLOYMENT.md)).
-States are evaluated, not kept.
+States are evaluated, not kept, and neither are reports.
 
 The model and `org.eclipse.fennec.conditions.service` know no type of the
 registry: services come through the `ServiceSource` seam, expressions

@@ -20,6 +20,8 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
 import org.eclipse.fennec.conditions.ConditionProperty;
 import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.ExpectedReport;
+import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.ServiceMatch;
 import org.junit.jupiter.api.Test;
 
@@ -32,9 +34,11 @@ class ConditionFingerprintTest {
 			  all|Payment|filter=|minimum=1
 			  none|Maintenance|filter=|minimum=1
 			  p|label|value=Grüße\\nan alle
+			  r|identity-ready|by=login|of=CN=Our CA,O=Shop|by=login|of=https://issuer/realms/shop
+			  r|store-ready
 			  x|back\\\\slash|expression=true""";
 
-	private static final String FINGERPRINT = "cd1:47775cb8b03932acdfb83bbcf7ac1e5a004f1323ba0e2700bf57d8ee7eadd349";
+	private static final String FINGERPRINT = "cd1:d9a235df09dad1fed2104a27b67c36616efe654354333638165c429a4d10c846";
 
 	@Test
 	void theFormAndTheValueAreFixed() {
@@ -65,7 +69,9 @@ class ConditionFingerprintTest {
 		labelled.getProperties().get(0).setValue("other");
 		ConditionDefinition thought = shop();
 		thought.getExpressions().get(0).setExpression("false");
-		assertThat(new ConditionDefinition[] { held, fewer, turned, labelled, thought })
+		ConditionDefinition vouched = shop();
+		vouched.getReports().get(1).getReporters().get(0).setIssuer("https://elsewhere");
+		assertThat(new ConditionDefinition[] { held, fewer, turned, labelled, thought, vouched })
 				.extracting(ConditionFingerprint::fingerprint).doesNotHaveDuplicates().doesNotContain(FINGERPRINT);
 	}
 
@@ -84,7 +90,22 @@ class ConditionFingerprintTest {
 		expression.setName("back\\slash");
 		expression.setExpression("true");
 		shop.getExpressions().add(expression);
+		ExpectedReport store = ConditionsFactory.eINSTANCE.createExpectedReport();
+		store.setName("store-ready");
+		shop.getReports().add(store);
+		ExpectedReport identity = ConditionsFactory.eINSTANCE.createExpectedReport();
+		identity.setName("identity-ready");
+		identity.getReporters().add(reporter("login", "https://issuer/realms/shop"));
+		identity.getReporters().add(reporter("login", "CN=Our CA,O=Shop"));
+		shop.getReports().add(identity);
 		return shop;
+	}
+
+	private static Reporter reporter(String subject, String issuer) {
+		Reporter reporter = ConditionsFactory.eINSTANCE.createReporter();
+		reporter.setSubject(subject);
+		reporter.setIssuer(issuer);
+		return reporter;
 	}
 
 	private static ServiceMatch match(String contract, String filter, int minimum) {

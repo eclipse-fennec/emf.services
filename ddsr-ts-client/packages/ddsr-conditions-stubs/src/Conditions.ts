@@ -13,7 +13,7 @@
  * DO NOT EDIT - regenerate instead.
  */
 
-import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
+import type { ConditionDefinition, ConditionReport, ConditionState } from '@ddsr/conditions-model';
 import { serviceProxy } from '@ddsr/client';
 import type { DdsrConsumer } from '@ddsr/client';
 
@@ -21,9 +21,9 @@ import type { DdsrConsumer } from '@ddsr/client';
  * Conditions over services (#388): which services must be there, and
  * which must not, before something may start. Reading needs
  * service-consumer, and so do conditions that end with the caller's
- * session; changing the others needs condition-admin. A satisfied
- * condition is a signal to start, not a guarantee that a call
- * succeeds.
+ * session; changing the others needs condition-admin, and reporting
+ * what they expect condition-reporter. A satisfied condition is a
+ * signal to start, not a guarantee that a call succeeds.
  */
 export interface Conditions {
   /**
@@ -57,10 +57,10 @@ export interface Conditions {
 
   /**
    * The new state whenever a condition is registered or replaced,
-   * becomes satisfied, stops being satisfied or is removed. Nothing is
-   * sent on connect: listen first, then ask getState; of the two the
-   * larger revision is newer. A receiver that falls behind is ended and
-   * starts over the same way.
+   * becomes satisfied, stops being satisfied, becomes known or is
+   * removed. Nothing is sent on connect: listen first, then ask
+   * getState; of the two the larger revision is newer. A receiver that
+   * falls behind is ended and starts over the same way.
    */
   changes(): AsyncIterable<ConditionState>;
 
@@ -81,6 +81,15 @@ export interface Conditions {
    * @throws {DdsrServiceError} The caller has no session of this name at the broker, or not yet.
    */
   unregisterForSession(consumerId: string, id: string): Promise<void>;
+
+  /**
+   * Say whether something conditions expect is fulfilled. It lapses
+   * unless repeated in time, and each caller has one report per name.
+   * Which conditions it counts for is theirs to say: they can name who
+   * may report.
+   * @throws {DdsrServiceError} The report has no name, is valid for no time or for more than an hour, or the caller has too many.
+   */
+  report(report: ConditionReport): Promise<void>;
 }
 
 /** The ServiceInterface.name this contract is registered under. */
@@ -95,7 +104,7 @@ export const ConditionsVersion = '1.0.0';
  * hashes to exactly this - compatibility by identity, so a provider
  * that changed its operations is not called with these signatures.
  */
-export const ConditionsFingerprint = 'sd1:e051392e9d7262da809ec92d9a8ce54aff50bad6edc9a15ac060ad85e78702f8';
+export const ConditionsFingerprint = 'sd1:4cdc8167a3729a701b45ff8b1e06dc2c902ae588f8d47b08bea34298c4b70c34';
 
 /**
  * Resolve one, contract-addressed. Returns undefined when the broker

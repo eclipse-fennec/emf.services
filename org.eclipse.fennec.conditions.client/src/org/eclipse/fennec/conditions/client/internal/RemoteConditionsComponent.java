@@ -20,6 +20,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
+import org.eclipse.fennec.conditions.client.Reporting;
 import org.eclipse.fennec.conditions.client.api.Conditions;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.client.DdsrClient;
@@ -80,5 +81,10 @@ public final class RemoteConditionsComponent implements RemoteConditions {
 	@Override
 	public AutoCloseable declare(ConditionDefinition definition, ConditionListener listener) {
 		return conditions.declare(definition, listener);
+	}
+
+	@Override
+	public Reporting report(String name) {
+		return conditions.report(name);
 	}
 }

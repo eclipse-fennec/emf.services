@@ -53,12 +53,18 @@
           <exceptionBindings exception="/1/@exceptions.0" status="404"/>
           <exceptionBindings exception="/1/@exceptions.3" status="409"/>
         </operationFlavors>
+        <operationFlavors xsi:type="services:RestOperationFlavor" name="report"
+            method="PUT" path="/report" returnCodes="204" consumes="application/xml"
+            operation="/1/@operations.7">
+          <parameterBindings parameter="/1/@operations.7/@parameters.0" binding="BODY"/>
+          <exceptionBindings exception="/1/@exceptions.4" status="400"/>
+        </operationFlavors>
       </flavors>
     </implementations>
   </services:ServiceProvider>
 
   <services:ServiceInterface name="Conditions" version="1.0.0"
-      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
+      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin, and reporting what they expect condition-reporter. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
     <security authenticated="true"/>
     <operations name="register" exceptions="/1/@exceptions.1 /1/@exceptions.2"
         description="Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.">
@@ -91,7 +97,7 @@
       <security authenticated="true" scopes="service-consumer"/>
     </operations>
     <operations name="changes"
-        description="The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.">
+        description="The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied, becomes known or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.">
       <returnValue name="result" upperBound="-1" delivery="BROADCAST">
         <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
       </returnValue>
@@ -116,6 +122,14 @@
       <security authenticated="true" scopes="service-consumer"/>
     </operations>
 
+    <operations name="report" exceptions="/1/@exceptions.4"
+        description="Say whether something conditions expect is fulfilled. It lapses unless repeated in time, and each caller has one report per name. Which conditions it counts for is theirs to say: they can name who may report.">
+      <parameters name="report" index="0">
+        <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionReport"/>
+      </parameters>
+      <security authenticated="true" scopes="condition-reporter"/>
+    </operations>
+
     <exceptions name="UnknownCondition" type="UnknownConditionException"
         description="No condition with this id is registered.">
       <properties xsi:type="services:IntProperty" name="code" value="310"/>
@@ -131,6 +145,10 @@
     <exceptions name="NoConsumerSession" type="NoConsumerSessionException"
         description="The caller has no session of this name at the broker, or not yet.">
       <properties xsi:type="services:IntProperty" name="code" value="313"/>
+    </exceptions>
+    <exceptions name="InvalidReport" type="InvalidReportException"
+        description="The report has no name, is valid for no time or for more than an hour, or the caller has too many.">
+      <properties xsi:type="services:IntProperty" name="code" value="314"/>
     </exceptions>
   </services:ServiceInterface>
 </xmi:XMI>

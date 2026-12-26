@@ -93,6 +93,7 @@ interpolation plugin. The defaults are the ones
 | `DDSR_HTTPS_CLIENT_CERTIFICATE` | `none` | `needs` for mode `mtls`: no TLS connection without a certificate; `wants` asks without requiring. |
 | `DDSR_MTLS_TRUSTED_ISSUERS` | *(empty)* | Mode `mtls`: DNs of the accepted authorities, separated by `\|`; announced in the broker's `MutualTlsScheme`. Empty: the trust store decides. |
 | `DDSR_MTLS_ROLES` | *(empty)* | Mode `mtls`: the roles per certificate CN, `subject=role,role`, entries separated by `\|`, e.g. `node-a=service-provider,service-consumer\|ops=service-admin`. |
+| `DDSR_REPORT_GRACE_SECONDS` | `60` | How long after a start a condition that lacks nothing but [reports](CONDITIONS.md#reports) is unknown instead of not satisfied. Longer than reporters take to repeat theirs. |
 | `DDSR_SESSION_CONDITIONS` | `true` | `false`: consumers define no conditions of their own, only the role `condition-admin` does ([Conditions](CONDITIONS.md)). |
 | `DDSR_MTLS_GATEWAY_HEADER` | *(empty)* | Mode `mtls` behind a gateway that ends TLS: the header it puts the client certificate in (PEM, URL-encoded PEM or base64 DER). |
 | `DDSR_MTLS_GATEWAY_ADDRESSES` | *(empty)* | The remote addresses that header is believed from, comma-separated. |
@@ -206,6 +207,8 @@ since #406, no longer `service-admin`. Create it before the new broker
 comes and give it to whoever defines them; in Keycloak, make
 `service-admin` a composite role that includes it. Without that an
 administrator gets 403 for conditions, and for nothing else.
+Reporting what conditions expect takes the role `condition-reporter`
+(#408), which no other role includes.
 
 The payload models providers hand in ([Fingerprints](FINGERPRINTS.md),
 #256) are kept on the same volume too, one file per model under

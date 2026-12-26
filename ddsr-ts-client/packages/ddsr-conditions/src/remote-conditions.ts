@@ -13,6 +13,7 @@
 
 import { DdsrServiceError } from '@ddsr/client';
 import type { DdsrClient } from '@ddsr/client';
+import { ConditionsFactory } from '@ddsr/conditions-model';
 import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
 import { getConditions } from '@ddsr/conditions-stubs';
 import type { Conditions } from '@ddsr/conditions-stubs';
@@ -36,10 +37,26 @@ export interface ConditionListener {
    */
   changed(status: ConditionStatus): void;
   /**
-   * Nothing is known any more, because the broker cannot be asked. Not
+   * Nothing is known any more, because the broker cannot be asked, or has
+   * restarted and waits for the condition's reports to be repeated. Not
    * the same as not satisfied: what already runs should stay running.
    */
   unknown?(): void;
+}
+
+/** Something this client reports to the conditions that expect it (#408). */
+export interface Reporting {
+  /**
+   * What is said from now on; may be called as often as the caller looks.
+   *
+   * @param reason in words, for whoever looks at the state
+   */
+  set(fulfilled: boolean, reason?: string): void;
+  /**
+   * Ends repeating it, so what was said last lapses within a minute.
+   * Resolves once nothing is under way any more.
+   */
+  close(): Promise<void>;
 }
 
 /** Ends the following; a condition of the caller's own is removed. */
@@ -60,6 +77,8 @@ export const READY = 'fennec.services.ready';
 const SOON_MILLIS = 2_000;
 const REGULAR_MILLIS = 30_000;
 const LONGEST_RETRY_MILLIS = 30_000;
+const REPORT_VALID_SECONDS = 60;
+const REPORT_AGAIN_MILLIS = REPORT_VALID_SECONDS * 1_000 / 3;
 const NO_CONSUMER_SESSION = 'NoConsumerSession';
 const INVALID_CONDITION = 'InvalidCondition';
 
@@ -96,6 +115,7 @@ export class RemoteConditions {
   private retryMillis = 1_000;
   private away = false;
   private closed = false;
+  private readonly reporting = new Set<Reporting>();
   /** One thing at a time, in the order it was asked for. */
   private work: Promise<void> = Promise.resolve();
 
@@ -162,11 +182,66 @@ export class RemoteConditions {
     return this.add({ id, own: definition, listener, declared: false, refused: false, revision: -1, lost: false });
   }
 
+  /**
+   * Says something conditions at the broker expect, and keeps saying it: a
+   * report lapses there within a minute once it is no longer repeated.
+   * Nothing is said before the first `set`. Needs the role
+   * `condition-reporter`, and a condition may name who counts.
+   */
+  report(name: string): Reporting {
+    if (this.closed) throw new Error('these conditions are closed');
+    let saying: { fulfilled: boolean; reason?: string } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryMillis = 1_000;
+    let failing = false;
+    let ended = false;
+    const send = async (): Promise<void> => {
+      clearTimeout(timer);
+      if (ended || !saying) return;
+      let next = REPORT_AGAIN_MILLIS;
+      try {
+        this.remote ??= await this.service();
+        if (!this.remote) throw new Error('the broker serves no Conditions');
+        const report = ConditionsFactory.eINSTANCE.createConditionReport();
+        report.name = name;
+        report.fulfilled = saying.fulfilled;
+        if (saying.reason !== undefined) report.reason = saying.reason;
+        report.validSeconds = REPORT_VALID_SECONDS;
+        await this.remote.report(report);
+        if (failing) this.log(`'${name}' is reported again`);
+        failing = false;
+        retryMillis = 1_000;
+      } catch (error) {
+        if (!failing) this.log(`'${name}' could not be reported, trying again: ${String(error)}`);
+        failing = true;
+        next = retryMillis;
+        retryMillis = Math.min(REPORT_AGAIN_MILLIS, retryMillis * 2);
+      }
+      if (!ended) timer = setTimeout(() => void this.run(send), next);
+    };
+    const reporting: Reporting = {
+      set: (fulfilled, reason) => {
+        if (saying && saying.fulfilled === fulfilled && saying.reason === reason) return;
+        saying = { fulfilled, reason };
+        void this.run(send);
+      },
+      close: async () => {
+        ended = true;
+        clearTimeout(timer);
+        this.reporting.delete(reporting);
+        await this.work;
+      },
+    };
+    this.reporting.add(reporting);
+    return reporting;
+  }
+
   /** Nobody is told anything after this; the client's own conditions end with its session. */
   async close(): Promise<void> {
     this.closed = true;
     this.watches.clear();
     this.disconnect();
+    await Promise.all([...this.reporting].map(report => report.close()));
     await this.work;
     // What was under way may have opened the stream meanwhile.
     this.disconnect();
@@ -244,13 +319,13 @@ export class RemoteConditions {
       } catch (error) {
         const declared = error instanceof DdsrServiceError ? error.exception?.name : undefined;
         if (declared === NO_CONSUMER_SESSION) {
-          this.report(watch, `waits for this client's session at the broker: ${(error as Error).message}`);
+          this.say(watch, `waits for this client's session at the broker: ${(error as Error).message}`);
           this.unknown(watch);
           return false;
         }
         if (declared !== INVALID_CONDITION) throw error;
         watch.refused = true;
-        this.report(watch, `is refused by the broker: ${(error as Error).message}`);
+        this.say(watch, `is refused by the broker: ${(error as Error).message}`);
       }
       return true;
     }
@@ -318,12 +393,17 @@ export class RemoteConditions {
     const revision = Number(state.revision ?? 0);
     if (revision <= watch.revision) return;
     watch.revision = revision;
+    if (state.known === false) {
+      this.say(watch, 'is unknown until what it expects was reported again');
+      this.unknown(watch);
+      return;
+    }
     this.changed(watch, { id: watch.id, satisfied: state.satisfied === true, removed: state.removed === true, state });
   }
 
   /** The broker has no such condition. */
   private missing(watch: Watch): void {
-    if (!watch.told) this.report(watch, 'is not registered at the broker yet');
+    if (!watch.told) this.say(watch, 'is not registered at the broker yet');
     else if (!watch.told.removed) this.changed(watch, { id: watch.id, satisfied: false, removed: true });
   }
 
@@ -341,7 +421,7 @@ export class RemoteConditions {
   }
 
   /** Once, until something else is to be said. */
-  private report(watch: Watch, what: string): void {
+  private say(watch: Watch, what: string): void {
     if (watch.reported === what) return;
     watch.reported = what;
     this.log(`the condition '${watch.id}' ${what}`);

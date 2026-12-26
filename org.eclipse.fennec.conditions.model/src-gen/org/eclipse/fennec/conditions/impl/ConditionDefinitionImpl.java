@@ -22,6 +22,7 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
 import org.eclipse.fennec.conditions.ConditionProperty;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.ServiceMatch;
 
 /**
@@ -39,6 +40,7 @@ import org.eclipse.fennec.conditions.ServiceMatch;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getMatchNone <em>Match None</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getHoldSeconds <em>Hold Seconds</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getReports <em>Reports</em>}</li>
  * </ul>
  *
  * @generated
@@ -143,6 +145,16 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 	 * @ordered
 	 */
 	protected int holdSeconds = HOLD_SECONDS_EDEFAULT;
+
+	/**
+	 * The cached value of the '{@link #getReports() <em>Reports</em>}' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getReports()
+	 * @generated
+	 * @ordered
+	 */
+	protected EList<ExpectedReport> reports;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -290,6 +302,19 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 	 * @generated
 	 */
 	@Override
+	public EList<ExpectedReport> getReports() {
+		if (reports == null) {
+			reports = new EObjectContainmentEList<ExpectedReport>(ExpectedReport.class, this, ConditionsPackage.CONDITION_DEFINITION__REPORTS);
+		}
+		return reports;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_DEFINITION__PROPERTIES:
@@ -300,6 +325,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return ((InternalEList<?>)getMatchNone()).basicRemove(otherEnd, msgs);
 			case ConditionsPackage.CONDITION_DEFINITION__EXPRESSIONS:
 				return ((InternalEList<?>)getExpressions()).basicRemove(otherEnd, msgs);
+			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
+				return ((InternalEList<?>)getReports()).basicRemove(otherEnd, msgs);
 		}
 		return super.eInverseRemove(otherEnd, featureID, msgs);
 	}
@@ -326,6 +353,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return getExpressions();
 			case ConditionsPackage.CONDITION_DEFINITION__HOLD_SECONDS:
 				return getHoldSeconds();
+			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
+				return getReports();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -364,6 +393,10 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 			case ConditionsPackage.CONDITION_DEFINITION__HOLD_SECONDS:
 				setHoldSeconds((Integer)newValue);
 				return;
+			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
+				getReports().clear();
+				getReports().addAll((Collection<? extends ExpectedReport>)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -397,6 +430,9 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 			case ConditionsPackage.CONDITION_DEFINITION__HOLD_SECONDS:
 				setHoldSeconds(HOLD_SECONDS_EDEFAULT);
 				return;
+			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
+				getReports().clear();
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -423,6 +459,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return expressions != null && !expressions.isEmpty();
 			case ConditionsPackage.CONDITION_DEFINITION__HOLD_SECONDS:
 				return holdSeconds != HOLD_SECONDS_EDEFAULT;
+			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
+				return reports != null && !reports.isEmpty();
 		}
 		return super.eIsSet(featureID);
 	}

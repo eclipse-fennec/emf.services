@@ -17,16 +17,16 @@ import { BasicEClass, URI } from '@emfts/core';
 import type { EClassifier } from '@emfts/core';
 import { props } from '@ddsr/client';
 import { DDSRFactory } from '@ddsr/model';
-import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
+import type { ConditionDefinition, ConditionReport, ConditionState } from '@ddsr/conditions-model';
 import type { ServiceInterface } from '@ddsr/model';
 
 /**
  * Conditions over services (#388): which services must be there, and
  * which must not, before something may start. Reading needs
  * service-consumer, and so do conditions that end with the caller's
- * session; changing the others needs condition-admin. A satisfied
- * condition is a signal to start, not a guarantee that a call
- * succeeds.
+ * session; changing the others needs condition-admin, and reporting
+ * what they expect condition-reporter. A satisfied condition is a
+ * signal to start, not a guarantee that a call succeeds.
  * The implementation side of Conditions. Every operation
  * the catalog declares has to be here; a return value may be a
  * promise or not.
@@ -58,10 +58,10 @@ export interface ConditionsImplementation {
 
   /**
    * The new state whenever a condition is registered or replaced,
-   * becomes satisfied, stops being satisfied or is removed. Nothing is
-   * sent on connect: listen first, then ask getState; of the two the
-   * larger revision is newer. A receiver that falls behind is ended and
-   * starts over the same way.
+   * becomes satisfied, stops being satisfied, becomes known or is
+   * removed. Nothing is sent on connect: listen first, then ask
+   * getState; of the two the larger revision is newer. A receiver that
+   * falls behind is ended and starts over the same way.
    */
   changes(): AsyncIterable<ConditionState>;
 
@@ -78,10 +78,18 @@ export interface ConditionsImplementation {
    * definition.
    */
   unregisterForSession(consumerId: string, id: string): void | Promise<void>;
+
+  /**
+   * Say whether something conditions expect is fulfilled. It lapses
+   * unless repeated in time, and each caller has one report per name.
+   * Which conditions it counts for is theirs to say: they can name who
+   * may report.
+   */
+  report(report: ConditionReport): void | Promise<void>;
 }
 
 /** The operation names, for wiring a transport that dispatches by name. */
-export const ConditionsOperationNames = ['register', 'unregister', 'getState', 'getStates', 'changes', 'registerForSession', 'unregisterForSession'] as const;
+export const ConditionsOperationNames = ['register', 'unregister', 'getState', 'getStates', 'changes', 'registerForSession', 'unregisterForSession', 'report'] as const;
 
 /**
  * The contract as a model object, exactly as the catalog has it.
@@ -93,7 +101,7 @@ export function buildConditionsInterface(): ServiceInterface {
   const serviceInterface = factory.createServiceInterface();
   serviceInterface.name = 'Conditions';
   serviceInterface.version = '1.0.0';
-  serviceInterface.description = 'Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller\'s session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.';
+  serviceInterface.description = 'Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller\'s session; changing the others needs condition-admin, and reporting what they expect condition-reporter. A satisfied condition is a signal to start, not a guarantee that a call succeeds.';
   const serviceInterfaceSecurity = factory.createSecurityRequirement();
   serviceInterfaceSecurity.authenticated = true;
   serviceInterface.security = serviceInterfaceSecurity;
@@ -125,6 +133,13 @@ export function buildConditionsInterface(): ServiceInterface {
   exception3.description = 'The caller has no session of this name at the broker, or not yet.';
   exception3.properties.push(props.int('code', 313));
   serviceInterface.exceptions.push(exception3);
+
+  const exception4 = factory.createServiceException();
+  exception4.name = 'InvalidReport';
+  exception4.type = 'InvalidReportException';
+  exception4.description = 'The report has no name, is valid for no time or for more than an hour, or the caller has too many.';
+  exception4.properties.push(props.int('code', 314));
+  serviceInterface.exceptions.push(exception4);
 
   const operation0 = factory.createServiceOperation();
   operation0.name = 'register';
@@ -194,7 +209,7 @@ export function buildConditionsInterface(): ServiceInterface {
 
   const operation4 = factory.createServiceOperation();
   operation4.name = 'changes';
-  operation4.description = 'The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.';
+  operation4.description = 'The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied, becomes known or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.';
   const operation4Security = factory.createSecurityRequirement();
   operation4Security.authenticated = true;
   operation4Security.scopes.push('service-consumer');
@@ -250,6 +265,20 @@ export function buildConditionsInterface(): ServiceInterface {
   operation6Parameter1.index = 1;
   operation6.parameters.push(operation6Parameter1);
   serviceInterface.operations.push(operation6);
+
+  const operation7 = factory.createServiceOperation();
+  operation7.name = 'report';
+  operation7.description = 'Say whether something conditions expect is fulfilled. It lapses unless repeated in time, and each caller has one report per name. Which conditions it counts for is theirs to say: they can name who may report.';
+  const operation7Security = factory.createSecurityRequirement();
+  operation7Security.authenticated = true;
+  operation7Security.scopes.push('condition-reporter');
+  operation7.security = operation7Security;
+  operation7.exceptions.push(exception4);
+  const operation7Parameter0 = factory.createParameter();
+  operation7Parameter0.name = 'report';
+  operation7Parameter0.eType = eTypeProxy('http://eclipse.org/fennec/conditions/1.0#//ConditionReport');
+  operation7.parameters.push(operation7Parameter0);
+  serviceInterface.operations.push(operation7);
   return serviceInterface;
 }
 

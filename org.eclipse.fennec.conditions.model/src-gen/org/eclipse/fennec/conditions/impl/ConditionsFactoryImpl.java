@@ -60,9 +60,13 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 			case ConditionsPackage.CONDITION_PROPERTY: return createConditionProperty();
 			case ConditionsPackage.SERVICE_MATCH: return createServiceMatch();
 			case ConditionsPackage.CONDITION_EXPRESSION: return createConditionExpression();
+			case ConditionsPackage.EXPECTED_REPORT: return createExpectedReport();
+			case ConditionsPackage.REPORTER: return createReporter();
+			case ConditionsPackage.CONDITION_REPORT: return createConditionReport();
 			case ConditionsPackage.CONDITION_STATE: return createConditionState();
 			case ConditionsPackage.MATCH_STATE: return createMatchState();
 			case ConditionsPackage.EXPRESSION_STATE: return createExpressionState();
+			case ConditionsPackage.REPORT_STATE: return createReportState();
 			default:
 				throw new IllegalArgumentException("The class '" + eClass.getName() + "' is not a valid classifier");
 		}
@@ -118,6 +122,39 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 	 * @generated
 	 */
 	@Override
+	public ExpectedReport createExpectedReport() {
+		ExpectedReportImpl expectedReport = new ExpectedReportImpl();
+		return expectedReport;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public Reporter createReporter() {
+		ReporterImpl reporter = new ReporterImpl();
+		return reporter;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public ConditionReport createConditionReport() {
+		ConditionReportImpl conditionReport = new ConditionReportImpl();
+		return conditionReport;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public ConditionState createConditionState() {
 		ConditionStateImpl conditionState = new ConditionStateImpl();
 		return conditionState;
@@ -143,6 +180,17 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 	public ExpressionState createExpressionState() {
 		ExpressionStateImpl expressionState = new ExpressionStateImpl();
 		return expressionState;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public ReportState createReportState() {
+		ReportStateImpl reportState = new ReportStateImpl();
+		return reportState;
 	}
 
 	/**

@@ -837,6 +837,29 @@ if secured; then
   # One of its own needs a session, and the session has to be the caller's.
   co_status 409 PUT "$BROKER_URL/conditions/session/condition?consumerId=somebody-else" \
     -H "Authorization: Bearer $CONSUMER_TOKEN" -d "$(condition mine)"
+  # What is reported counts from whom the condition names: this client of this realm (#408).
+  REPORT='<c:ConditionReport xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:c="http://eclipse.org/fennec/conditions/1.0" name="login" fulfilled="true" reason="signed in"/>'
+  co_status 200 PUT "$BROKER_URL/conditions/condition" -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d "$(condition named "<reports name=\"login\"><reporters subject=\"java-client\" issuer=\"$KEYCLOAK_REALM_URL\"/></reports>")"
+  co_status 200 PUT "$BROKER_URL/conditions/condition" -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d "$(condition foreign '<reports name="login"><reporters subject="java-client" issuer="https://elsewhere"/></reports>')"
+  co_status 403 PUT "$BROKER_URL/conditions/report" -H "Authorization: Bearer $ADMIN_TOKEN" -d "$REPORT"
+  co_status 204 PUT "$BROKER_URL/conditions/report" -H "Authorization: Bearer $CONSUMER_TOKEN" -d "$REPORT"
+  for _ in $(seq 10); do
+    co_status 200 GET "$BROKER_URL/conditions/state?id=named" -H "Authorization: Bearer $CONSUMER_TOKEN"
+    grep -q 'satisfied="true"' "$WORK/co-answer.txt" && break
+    sleep 1
+  done
+  grep -q 'satisfied="true"' "$WORK/co-answer.txt" \
+    || { echo "SCENARIO CO FAILED: the report of the client the condition names does not count"; cat "$WORK/co-answer.txt"; exit 1; }
+  co_status 200 GET "$BROKER_URL/conditions/state?id=foreign" -H "Authorization: Bearer $CONSUMER_TOKEN"
+  if grep -q 'satisfied="true"' "$WORK/co-answer.txt" || ! grep -q 'does not name' "$WORK/co-answer.txt"; then
+    echo "SCENARIO CO FAILED: the same name from another issuer counted"; cat "$WORK/co-answer.txt"; exit 1
+  fi
+  for id in named foreign; do
+    co_status 204 DELETE "$BROKER_URL/conditions/condition?id=$id" -H "Authorization: Bearer $ADMIN_TOKEN"
+  done
+  echo "  ✓ conditions-reports: only condition-reporter reports (403), and only the named client of the named issuer counts"
   echo "  ✓ conditions-roles: a consumer reads (200), does not define for all (403) nor for another's session (409)"
 fi
 
@@ -867,6 +890,8 @@ co_status 400 PUT "$CO_URL/conditions/condition" -d "$(condition fennec.services
 co_status 404 DELETE "$CO_URL/conditions/condition?id=fennec.services.ready"
 echo "  ✓ conditions-ready: the broker says itself when it can be used, and nobody else can say it"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition probed '<reports name="probe-ready"/>')"
+co_status 400 PUT "$CO_URL/conditions/report" -d "nonsense"
 co_status 400 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "<nonsense"
 co_status 409 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "$(condition mine)"
 
@@ -892,6 +917,17 @@ grep -q 'conditionId="co-java/payment-there"' <<<"$CO_OWN" \
 if grep -q "what waits for .* started" "$WORK/client-co.log"; then
   echo "SCENARIO CO FAILED: a component started before there was a Payment"; exit 1
 fi
+
+wait_for_probed() { # when: the TypeScript client reports probe-ready
+  local states=""
+  for _ in $(seq 60); do
+    states=$(curl -sf "$CO_URL/conditions/states" || true)
+    grep -q 'conditionId="probed" satisfied="true"' <<<"$states" && return
+    sleep 1
+  done
+  echo "SCENARIO CO FAILED: what TypeScript reports does not count $1"; echo "$states"; exit 1
+}
+wait_for_probed "at first"
 
 start_co_provider() { # log
   (cd "$TS/examples/payment" \
@@ -925,7 +961,8 @@ done
 if grep -q "what waits for .* stopped" "$WORK/client-co.log"; then
   echo "SCENARIO CO FAILED: a restart of the broker stopped a component"; exit 1
 fi
-echo "  ✓ conditions-survive-a-restart: unknown meanwhile, told again, nothing stopped"
+wait_for_probed "after a restart"
+echo "  ✓ conditions-survive-a-restart: reported again by itself, unknown meanwhile, told again, nothing stopped"
 
 kill "$CO_PROVIDER_PID" 2>/dev/null || true
 wait "$CO_PROVIDER_PID" 2>/dev/null || true

@@ -25,6 +25,9 @@
   <typeMappings neutralType="NoConsumerSessionException"
       target="org.eclipse.fennec.conditions.client.api.NoConsumerSessionException"
       generated="true"/>
+  <typeMappings neutralType="InvalidReportException"
+      target="org.eclipse.fennec.conditions.client.api.InvalidReportException"
+      generated="true"/>
   <packageMappings nsURI="http://eclipse.org/fennec/conditions/1.0"
       target="org.eclipse.fennec.conditions"/>
 </services:JavaBinding>

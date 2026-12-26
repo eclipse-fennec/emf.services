@@ -23,7 +23,9 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.service.ConditionService;
 import org.eclipse.fennec.conditions.service.Expressions;
 import org.eclipse.fennec.conditions.service.ServiceSource;
@@ -69,6 +71,12 @@ public final class ConditionServiceComponent implements ConditionService {
 		@AttributeDefinition(name = "Store file",
 				description = "The XMI file the definitions are kept in; relative to the working directory.")
 		String store_file() default "conditions.xmi";
+
+		@AttributeDefinition(name = "Report grace (seconds)",
+				description = "How long after the start a condition is unknown instead of not satisfied while only "
+						+ "reports are missing. Reports do not survive a restart, so this has to be longer than "
+						+ "reporters take to repeat theirs.")
+		int report_grace_seconds() default 60;
 	}
 
 	private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -85,7 +93,7 @@ public final class ConditionServiceComponent implements ConditionService {
 		XmiConditionStore store = new XmiConditionStore(Path.of(config.store_file()));
 		try {
 			this.service = new ConditionServiceImpl(store, source, expressions, worker, Clock.systemUTC(),
-					System::nanoTime);
+					System::nanoTime, config.report_grace_seconds());
 		} catch (RuntimeException failure) {
 			worker.shutdownNow();
 			throw failure;
@@ -102,6 +110,11 @@ public final class ConditionServiceComponent implements ConditionService {
 	@Override
 	public void ready(boolean ready) {
 		service.ready(ready);
+	}
+
+	@Override
+	public void report(Reporter by, ConditionReport report) {
+		service.report(by, report);
 	}
 
 	@Override

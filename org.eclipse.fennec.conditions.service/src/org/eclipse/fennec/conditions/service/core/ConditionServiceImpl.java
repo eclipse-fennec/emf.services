@@ -39,10 +39,12 @@ import org.eclipse.emf.ecore.util.Diagnostician;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
+import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.ServiceMatch;
 import org.eclipse.fennec.conditions.fingerprint.ConditionFingerprint;
 import org.eclipse.fennec.conditions.service.ConditionService;
@@ -50,6 +52,7 @@ import org.eclipse.fennec.conditions.service.ConditionStore;
 import org.eclipse.fennec.conditions.service.ConditionStoreException;
 import org.eclipse.fennec.conditions.service.Expressions;
 import org.eclipse.fennec.conditions.service.InvalidConditionException;
+import org.eclipse.fennec.conditions.service.InvalidReportException;
 import org.eclipse.fennec.conditions.service.ServiceSource;
 import org.eclipse.fennec.conditions.service.ServiceSource.Offer;
 import org.eclipse.fennec.conditions.service.UnknownConditionException;
@@ -102,6 +105,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private boolean evaluated;
 	private boolean closed;
 
+	private final Reports reports;
+	/** When a report that is missing no longer may just not have been repeated yet. */
+	private final long graceEnds;
+	/** When reports are looked at for lapsed ones, or null. */
+	private Long nextDrop;
+
 	private final AtomicBoolean asked = new AtomicBoolean();
 	private final List<Consumer<ConditionState>> listeners = new CopyOnWriteArrayList<>();
 	private final AutoCloseable watching;
@@ -109,15 +118,19 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	/**
 	 * @param nanos measures hold times: a time source that never jumps, as
 	 *            a wall clock does on a device that sets it after starting
+	 * @param graceSeconds how long from now a missing report leaves a
+	 *            condition unknown
 	 */
 	public ConditionServiceImpl(ConditionStore store, ServiceSource source, Expressions expressions,
-			ScheduledExecutorService worker, Clock clock, LongSupplier nanos) {
+			ScheduledExecutorService worker, Clock clock, LongSupplier nanos, int graceSeconds) {
 		this.store = store;
 		this.source = source;
 		this.expressions = expressions;
 		this.worker = worker;
 		this.clock = clock;
 		this.nanos = nanos;
+		this.reports = new Reports(nanos, this::now);
+		this.graceEnds = nanos.getAsLong() + TimeUnit.SECONDS.toNanos(graceSeconds);
 		ConditionDefinition own = ConditionsFactory.eINSTANCE.createConditionDefinition();
 		own.setId(READY);
 		conditions.put(READY, new Tracked(own, null, now()));
@@ -145,6 +158,50 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			if (!closed) {
 				settle(conditions.get(READY));
 			}
+		}
+	}
+
+	@Override
+	public void report(Reporter by, ConditionReport report) {
+		if (report == null) {
+			throw new InvalidReportException("there is no report in the request");
+		}
+		Diagnostic result = Diagnostician.INSTANCE.validate(report);
+		if (result.getSeverity() >= Diagnostic.ERROR) {
+			throw new InvalidReportException("the report '" + report.getName() + "' is not valid: " + problems(result));
+		}
+		synchronized (lock) {
+			if (closed) {
+				return;
+			}
+			if (reports.take(by, report)) {
+				servicesChanged();
+			}
+			dropWhenLapsed();
+		}
+	}
+
+	/** One look ahead at a time, however often reports are repeated. */
+	private void dropWhenLapsed() {
+		long left = reports.nextLapse();
+		long due = nanos.getAsLong() + left;
+		if (left == Long.MAX_VALUE || nextDrop != null && nextDrop - due <= 0) {
+			return;
+		}
+		nextDrop = due;
+		worker.schedule(() -> dropLapsed(due), left, TimeUnit.NANOSECONDS);
+	}
+
+	private void dropLapsed(long due) {
+		synchronized (lock) {
+			if (closed || nextDrop == null || nextDrop != due) {
+				return;
+			}
+			nextDrop = null;
+			if (reports.dropLapsed()) {
+				servicesChanged();
+			}
+			dropWhenLapsed();
 		}
 	}
 
@@ -179,6 +236,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 					reworded.satisfied = before.satisfied;
 					reworded.fallingSince = before.fallingSince;
 					reworded.changedAt = before.changedAt;
+					reworded.known = before.known;
 					reworded.look(new Services());
 					Map<String, Tracked> next = new LinkedHashMap<>(conditions);
 					next.put(definition.getId(), reworded);
@@ -200,7 +258,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
 			next.put(definition.getId(), tracked);
 			replace(next, owner == null);
-			if (tracked.satisfied != tracked.fulfilled()) {
+			tracked.known = !waitsForReports(tracked);
+			if (tracked.satisfied != (tracked.known && tracked.fulfilled())) {
 				// Another definition, not an interruption: nothing is held.
 				tracked.turn();
 			}
@@ -250,6 +309,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		next.remove(tracked.definition.getId());
 		replace(next, tracked.owner == null);
 		tracked.satisfied = false;
+		tracked.known = true;
 		tracked.since = now();
 		tracked.removed = true;
 		tell(tracked);
@@ -330,6 +390,20 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 	/** Turns the condition if its entries say so and its hold time is over. */
 	private void settle(Tracked tracked) {
+		if (waitsForReports(tracked)) {
+			if (tracked.known) {
+				tracked.known = false;
+				tell(tracked);
+			}
+			return;
+		}
+		if (!tracked.known) {
+			tracked.known = true;
+			if (tracked.fulfilled() == tracked.satisfied) {
+				tell(tracked);
+				return;
+			}
+		}
 		if (tracked.fulfilled() == tracked.satisfied) {
 			tracked.fallingSince = null;
 			return;
@@ -347,6 +421,20 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 		tracked.turn();
 		tell(tracked);
+	}
+
+	/**
+	 * Whether it cannot be said yet: this service has just started, and all
+	 * that is missing are reports nobody said the opposite of. A condition
+	 * that held before stays what it is, the grace is for the start only.
+	 */
+	private boolean waitsForReports(Tracked tracked) {
+		long left = graceEnds - nanos.getAsLong();
+		if (left <= 0 || tracked.satisfied || !tracked.lacksOnlyReports()) {
+			return false;
+		}
+		later(left);
+		return true;
 	}
 
 	/** What there is, read once per evaluation; the model only if an expression needs it. */
@@ -405,6 +493,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		private final List<Entry> none;
 
 		boolean satisfied;
+		boolean known = true;
 		boolean removed;
 		Date since;
 		Long fallingSince;
@@ -413,6 +502,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		private List<MatchState> allFound = List.of();
 		private List<MatchState> noneFound = List.of();
 		private List<ExpressionState> expressionsFound = List.of();
+		private List<Reports.Found> reported = List.of();
 
 		Tracked(ConditionDefinition definition, String owner, Date since) {
 			this.definition = definition;
@@ -427,6 +517,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			allFound = all.stream().map(entry -> entry.look(services, true)).toList();
 			noneFound = none.stream().map(entry -> entry.look(services, false)).toList();
 			expressionsFound = definition.getExpressions().stream().map(entry -> evaluate(entry, services)).toList();
+			reported = definition.getReports().stream().map(reports::find).toList();
 		}
 
 		boolean isOwn() {
@@ -437,6 +528,16 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			if (isOwn()) {
 				return ready && evaluated;
 			}
+			return servicesFulfilled() && reported.stream().allMatch(found -> found.state().isFulfilled());
+		}
+
+		/** Of the reports some are missing, and none says no. */
+		boolean lacksOnlyReports() {
+			return servicesFulfilled() && reported.stream().anyMatch(Reports.Found::missing)
+					&& reported.stream().allMatch(found -> found.missing() || found.state().isFulfilled());
+		}
+
+		private boolean servicesFulfilled() {
 			return allFound.stream().allMatch(MatchState::isFulfilled)
 					&& noneFound.stream().allMatch(MatchState::isFulfilled)
 					&& expressionsFound.stream().allMatch(ExpressionState::isFulfilled);
@@ -456,9 +557,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			state.setRevision(changedAt);
 			state.setRemoved(removed);
 			state.setFingerprint(fingerprint);
+			state.setKnown(known);
 			state.getMatchAll().addAll(EcoreUtil.copyAll(allFound));
 			state.getMatchNone().addAll(EcoreUtil.copyAll(noneFound));
 			state.getExpressions().addAll(EcoreUtil.copyAll(expressionsFound));
+			// Asked again: a repeated or reworded report is no reason to evaluate.
+			definition.getReports().forEach(expected -> state.getReports().add(reports.find(expected).state()));
 			return state;
 		}
 	}
@@ -496,7 +600,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		Diagnostic result = Diagnostician.INSTANCE.validate(definition);
 		if (result.getSeverity() >= Diagnostic.ERROR) {
 			throw new InvalidConditionException("condition '" + definition.getId() + "' is not valid: "
-					+ String.join("; ", result.getChildren().stream().map(Diagnostic::getMessage).toList()));
+					+ problems(result));
 		}
 		entries(definition.getMatchAll());
 		entries(definition.getMatchNone());
@@ -508,6 +612,10 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 						"expression '" + entry.getName() + "': " + refused.getMessage(), refused);
 			}
 		}
+	}
+
+	private static String problems(Diagnostic result) {
+		return result.getChildren().stream().map(Diagnostic::getMessage).collect(Collectors.joining("; "));
 	}
 
 	private static List<Entry> entries(List<ServiceMatch> matches) {
@@ -554,6 +662,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 		ConditionState state = tracked.state();
 		LOG.fine(() -> "[Conditions] " + state.getConditionId() + (state.isRemoved() ? " is removed"
+				: !state.isKnown() ? " is unknown until its reports came"
 				: state.isSatisfied() ? " is satisfied" : " is not satisfied"));
 		worker.execute(() -> {
 			for (Consumer<ConditionState> listener : listeners) {

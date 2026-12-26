@@ -15,6 +15,7 @@
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/matchNone"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/expressions"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionDefinition/holdSeconds"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionDefinition/reports"/>
     </genClasses>
     <genClasses ecoreClass="conditions.ecore#//ConditionProperty">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionProperty/name"/>
@@ -29,6 +30,20 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionExpression/name"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionExpression/expression"/>
     </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ExpectedReport">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpectedReport/name"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ExpectedReport/reporters"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//Reporter">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//Reporter/subject"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//Reporter/issuer"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ConditionReport">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionReport/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionReport/fulfilled"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionReport/reason"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionReport/validSeconds"/>
+    </genClasses>
     <genClasses ecoreClass="conditions.ecore#//ConditionState">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/conditionId"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/satisfied"/>
@@ -39,6 +54,8 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/revision"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/removed"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/fingerprint"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/reports"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/known"/>
     </genClasses>
     <genClasses ecoreClass="conditions.ecore#//MatchState">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/contract"/>
@@ -51,6 +68,15 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/name"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/fulfilled"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ExpressionState/problem"/>
+    </genClasses>
+    <genClasses ecoreClass="conditions.ecore#//ReportState">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/fulfilled"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/since"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/reason"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/subject"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/issuer"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ReportState/problem"/>
     </genClasses>
   </genPackages>
 </genmodel:GenModel>

@@ -27,6 +27,7 @@ import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
+import org.eclipse.fennec.conditions.client.Reporting;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
@@ -59,6 +60,11 @@ class FollowedConditionsTest {
 		@Override
 		public AutoCloseable declare(ConditionDefinition definition, ConditionListener listener) {
 			throw new AssertionError("nothing here is the node's own");
+		}
+
+		@Override
+		public Reporting report(String name) {
+			throw new AssertionError("nothing is reported here");
 		}
 	};
 

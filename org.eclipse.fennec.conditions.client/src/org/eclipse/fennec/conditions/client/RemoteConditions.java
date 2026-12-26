@@ -43,4 +43,14 @@ public interface RemoteConditions {
 	 * @return closing it removes the condition
 	 */
 	AutoCloseable declare(ConditionDefinition definition, ConditionListener listener);
+
+	/**
+	 * Says something conditions at the broker expect, and keeps saying it:
+	 * a report lapses there within a minute once this node no longer
+	 * repeats it. Nothing is said before {@link Reporting#set}. Needs the
+	 * role {@code condition-reporter}, and a condition may name who counts.
+	 *
+	 * @param name as in {@code ExpectedReport.name}
+	 */
+	Reporting report(String name);
 }

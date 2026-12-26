@@ -41,6 +41,7 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_DEFINITION__MATCH_NONE: null as unknown as EAttribute | EReference,
     CONDITION_DEFINITION__EXPRESSIONS: null as unknown as EAttribute | EReference,
     CONDITION_DEFINITION__HOLD_SECONDS: null as unknown as EAttribute | EReference,
+    CONDITION_DEFINITION__REPORTS: null as unknown as EAttribute | EReference,
     CONDITION_PROPERTY: null as unknown as EClass,
     CONDITION_PROPERTY__NAME: null as unknown as EAttribute | EReference,
     CONDITION_PROPERTY__VALUE: null as unknown as EAttribute | EReference,
@@ -51,6 +52,17 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_EXPRESSION: null as unknown as EClass,
     CONDITION_EXPRESSION__NAME: null as unknown as EAttribute | EReference,
     CONDITION_EXPRESSION__EXPRESSION: null as unknown as EAttribute | EReference,
+    EXPECTED_REPORT: null as unknown as EClass,
+    EXPECTED_REPORT__NAME: null as unknown as EAttribute | EReference,
+    EXPECTED_REPORT__REPORTERS: null as unknown as EAttribute | EReference,
+    REPORTER: null as unknown as EClass,
+    REPORTER__SUBJECT: null as unknown as EAttribute | EReference,
+    REPORTER__ISSUER: null as unknown as EAttribute | EReference,
+    CONDITION_REPORT: null as unknown as EClass,
+    CONDITION_REPORT__NAME: null as unknown as EAttribute | EReference,
+    CONDITION_REPORT__FULFILLED: null as unknown as EAttribute | EReference,
+    CONDITION_REPORT__REASON: null as unknown as EAttribute | EReference,
+    CONDITION_REPORT__VALID_SECONDS: null as unknown as EAttribute | EReference,
     CONDITION_STATE: null as unknown as EClass,
     CONDITION_STATE__CONDITION_ID: null as unknown as EAttribute | EReference,
     CONDITION_STATE__SATISFIED: null as unknown as EAttribute | EReference,
@@ -61,6 +73,8 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_STATE__REVISION: null as unknown as EAttribute | EReference,
     CONDITION_STATE__REMOVED: null as unknown as EAttribute | EReference,
     CONDITION_STATE__FINGERPRINT: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__REPORTS: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__KNOWN: null as unknown as EAttribute | EReference,
     MATCH_STATE: null as unknown as EClass,
     MATCH_STATE__CONTRACT: null as unknown as EAttribute | EReference,
     MATCH_STATE__FILTER: null as unknown as EAttribute | EReference,
@@ -71,6 +85,14 @@ export class ConditionsPackage extends BasicEPackage {
     EXPRESSION_STATE__NAME: null as unknown as EAttribute | EReference,
     EXPRESSION_STATE__FULFILLED: null as unknown as EAttribute | EReference,
     EXPRESSION_STATE__PROBLEM: null as unknown as EAttribute | EReference,
+    REPORT_STATE: null as unknown as EClass,
+    REPORT_STATE__NAME: null as unknown as EAttribute | EReference,
+    REPORT_STATE__FULFILLED: null as unknown as EAttribute | EReference,
+    REPORT_STATE__SINCE: null as unknown as EAttribute | EReference,
+    REPORT_STATE__REASON: null as unknown as EAttribute | EReference,
+    REPORT_STATE__SUBJECT: null as unknown as EAttribute | EReference,
+    REPORT_STATE__ISSUER: null as unknown as EAttribute | EReference,
+    REPORT_STATE__PROBLEM: null as unknown as EAttribute | EReference,
   };
 
   private constructor() {
@@ -160,6 +182,15 @@ export class ConditionsPackage extends BasicEPackage {
     conditionDefinitionClass.getEStructuralFeatures().push(conditionDefinition_holdSeconds);
     ConditionsPackage.Literals.CONDITION_DEFINITION__HOLD_SECONDS = conditionDefinition_holdSeconds;
 
+    // Create reports feature
+    const conditionDefinition_reports = new BasicEReference();
+    conditionDefinition_reports.setContainment(true);
+    conditionDefinition_reports.setName('reports');
+    conditionDefinition_reports.setLowerBound(0);
+    conditionDefinition_reports.setUpperBound(-1);
+    conditionDefinitionClass.getEStructuralFeatures().push(conditionDefinition_reports);
+    ConditionsPackage.Literals.CONDITION_DEFINITION__REPORTS = conditionDefinition_reports;
+
     // Create ConditionProperty class
     const conditionPropertyClass = new BasicEClass();
     conditionPropertyClass.setName('ConditionProperty');
@@ -242,6 +273,98 @@ export class ConditionsPackage extends BasicEPackage {
     conditionExpression_expression.setUpperBound(1);
     conditionExpressionClass.getEStructuralFeatures().push(conditionExpression_expression);
     ConditionsPackage.Literals.CONDITION_EXPRESSION__EXPRESSION = conditionExpression_expression;
+
+    // Create ExpectedReport class
+    const expectedReportClass = new BasicEClass();
+    expectedReportClass.setName('ExpectedReport');
+    expectedReportClass.setAbstract(false);
+    expectedReportClass.setInterface(false);
+    this.getEClassifiers().push(expectedReportClass);
+    expectedReportClass.setEPackage(this);
+    ConditionsPackage.Literals.EXPECTED_REPORT = expectedReportClass;
+
+    // Create name feature
+    const expectedReport_name = new BasicEAttribute();
+    expectedReport_name.setName('name');
+    expectedReport_name.setLowerBound(1);
+    expectedReport_name.setUpperBound(1);
+    expectedReportClass.getEStructuralFeatures().push(expectedReport_name);
+    ConditionsPackage.Literals.EXPECTED_REPORT__NAME = expectedReport_name;
+
+    // Create reporters feature
+    const expectedReport_reporters = new BasicEReference();
+    expectedReport_reporters.setContainment(true);
+    expectedReport_reporters.setName('reporters');
+    expectedReport_reporters.setLowerBound(0);
+    expectedReport_reporters.setUpperBound(-1);
+    expectedReportClass.getEStructuralFeatures().push(expectedReport_reporters);
+    ConditionsPackage.Literals.EXPECTED_REPORT__REPORTERS = expectedReport_reporters;
+
+    // Create Reporter class
+    const reporterClass = new BasicEClass();
+    reporterClass.setName('Reporter');
+    reporterClass.setAbstract(false);
+    reporterClass.setInterface(false);
+    this.getEClassifiers().push(reporterClass);
+    reporterClass.setEPackage(this);
+    ConditionsPackage.Literals.REPORTER = reporterClass;
+
+    // Create subject feature
+    const reporter_subject = new BasicEAttribute();
+    reporter_subject.setName('subject');
+    reporter_subject.setLowerBound(1);
+    reporter_subject.setUpperBound(1);
+    reporterClass.getEStructuralFeatures().push(reporter_subject);
+    ConditionsPackage.Literals.REPORTER__SUBJECT = reporter_subject;
+
+    // Create issuer feature
+    const reporter_issuer = new BasicEAttribute();
+    reporter_issuer.setName('issuer');
+    reporter_issuer.setLowerBound(1);
+    reporter_issuer.setUpperBound(1);
+    reporterClass.getEStructuralFeatures().push(reporter_issuer);
+    ConditionsPackage.Literals.REPORTER__ISSUER = reporter_issuer;
+
+    // Create ConditionReport class
+    const conditionReportClass = new BasicEClass();
+    conditionReportClass.setName('ConditionReport');
+    conditionReportClass.setAbstract(false);
+    conditionReportClass.setInterface(false);
+    this.getEClassifiers().push(conditionReportClass);
+    conditionReportClass.setEPackage(this);
+    ConditionsPackage.Literals.CONDITION_REPORT = conditionReportClass;
+
+    // Create name feature
+    const conditionReport_name = new BasicEAttribute();
+    conditionReport_name.setName('name');
+    conditionReport_name.setLowerBound(1);
+    conditionReport_name.setUpperBound(1);
+    conditionReportClass.getEStructuralFeatures().push(conditionReport_name);
+    ConditionsPackage.Literals.CONDITION_REPORT__NAME = conditionReport_name;
+
+    // Create fulfilled feature
+    const conditionReport_fulfilled = new BasicEAttribute();
+    conditionReport_fulfilled.setName('fulfilled');
+    conditionReport_fulfilled.setLowerBound(0);
+    conditionReport_fulfilled.setUpperBound(1);
+    conditionReportClass.getEStructuralFeatures().push(conditionReport_fulfilled);
+    ConditionsPackage.Literals.CONDITION_REPORT__FULFILLED = conditionReport_fulfilled;
+
+    // Create reason feature
+    const conditionReport_reason = new BasicEAttribute();
+    conditionReport_reason.setName('reason');
+    conditionReport_reason.setLowerBound(0);
+    conditionReport_reason.setUpperBound(1);
+    conditionReportClass.getEStructuralFeatures().push(conditionReport_reason);
+    ConditionsPackage.Literals.CONDITION_REPORT__REASON = conditionReport_reason;
+
+    // Create validSeconds feature
+    const conditionReport_validSeconds = new BasicEAttribute();
+    conditionReport_validSeconds.setName('validSeconds');
+    conditionReport_validSeconds.setLowerBound(0);
+    conditionReport_validSeconds.setUpperBound(1);
+    conditionReportClass.getEStructuralFeatures().push(conditionReport_validSeconds);
+    ConditionsPackage.Literals.CONDITION_REPORT__VALID_SECONDS = conditionReport_validSeconds;
 
     // Create ConditionState class
     const conditionStateClass = new BasicEClass();
@@ -327,6 +450,23 @@ export class ConditionsPackage extends BasicEPackage {
     conditionStateClass.getEStructuralFeatures().push(conditionState_fingerprint);
     ConditionsPackage.Literals.CONDITION_STATE__FINGERPRINT = conditionState_fingerprint;
 
+    // Create reports feature
+    const conditionState_reports = new BasicEReference();
+    conditionState_reports.setContainment(true);
+    conditionState_reports.setName('reports');
+    conditionState_reports.setLowerBound(0);
+    conditionState_reports.setUpperBound(-1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_reports);
+    ConditionsPackage.Literals.CONDITION_STATE__REPORTS = conditionState_reports;
+
+    // Create known feature
+    const conditionState_known = new BasicEAttribute();
+    conditionState_known.setName('known');
+    conditionState_known.setLowerBound(0);
+    conditionState_known.setUpperBound(1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_known);
+    ConditionsPackage.Literals.CONDITION_STATE__KNOWN = conditionState_known;
+
     // Create MatchState class
     const matchStateClass = new BasicEClass();
     matchStateClass.setName('MatchState');
@@ -409,6 +549,71 @@ export class ConditionsPackage extends BasicEPackage {
     expressionStateClass.getEStructuralFeatures().push(expressionState_problem);
     ConditionsPackage.Literals.EXPRESSION_STATE__PROBLEM = expressionState_problem;
 
+    // Create ReportState class
+    const reportStateClass = new BasicEClass();
+    reportStateClass.setName('ReportState');
+    reportStateClass.setAbstract(false);
+    reportStateClass.setInterface(false);
+    this.getEClassifiers().push(reportStateClass);
+    reportStateClass.setEPackage(this);
+    ConditionsPackage.Literals.REPORT_STATE = reportStateClass;
+
+    // Create name feature
+    const reportState_name = new BasicEAttribute();
+    reportState_name.setName('name');
+    reportState_name.setLowerBound(1);
+    reportState_name.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_name);
+    ConditionsPackage.Literals.REPORT_STATE__NAME = reportState_name;
+
+    // Create fulfilled feature
+    const reportState_fulfilled = new BasicEAttribute();
+    reportState_fulfilled.setName('fulfilled');
+    reportState_fulfilled.setLowerBound(0);
+    reportState_fulfilled.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_fulfilled);
+    ConditionsPackage.Literals.REPORT_STATE__FULFILLED = reportState_fulfilled;
+
+    // Create since feature
+    const reportState_since = new BasicEAttribute();
+    reportState_since.setName('since');
+    reportState_since.setLowerBound(0);
+    reportState_since.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_since);
+    ConditionsPackage.Literals.REPORT_STATE__SINCE = reportState_since;
+
+    // Create reason feature
+    const reportState_reason = new BasicEAttribute();
+    reportState_reason.setName('reason');
+    reportState_reason.setLowerBound(0);
+    reportState_reason.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_reason);
+    ConditionsPackage.Literals.REPORT_STATE__REASON = reportState_reason;
+
+    // Create subject feature
+    const reportState_subject = new BasicEAttribute();
+    reportState_subject.setName('subject');
+    reportState_subject.setLowerBound(0);
+    reportState_subject.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_subject);
+    ConditionsPackage.Literals.REPORT_STATE__SUBJECT = reportState_subject;
+
+    // Create issuer feature
+    const reportState_issuer = new BasicEAttribute();
+    reportState_issuer.setName('issuer');
+    reportState_issuer.setLowerBound(0);
+    reportState_issuer.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_issuer);
+    ConditionsPackage.Literals.REPORT_STATE__ISSUER = reportState_issuer;
+
+    // Create problem feature
+    const reportState_problem = new BasicEAttribute();
+    reportState_problem.setName('problem');
+    reportState_problem.setLowerBound(0);
+    reportState_problem.setUpperBound(1);
+    reportStateClass.getEStructuralFeatures().push(reportState_problem);
+    ConditionsPackage.Literals.REPORT_STATE__PROBLEM = reportState_problem;
+
 
     // ============================================
     // Set ESuperTypes (must be done after all classes are created)
@@ -426,6 +631,7 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_DEFINITION__MATCH_NONE as BasicEReference).setEType(ConditionsPackage.Literals.SERVICE_MATCH);
     (ConditionsPackage.Literals.CONDITION_DEFINITION__EXPRESSIONS as BasicEReference).setEType(ConditionsPackage.Literals.CONDITION_EXPRESSION);
     (ConditionsPackage.Literals.CONDITION_DEFINITION__HOLD_SECONDS as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
+    (ConditionsPackage.Literals.CONDITION_DEFINITION__REPORTS as BasicEReference).setEType(ConditionsPackage.Literals.EXPECTED_REPORT);
     (ConditionsPackage.Literals.CONDITION_PROPERTY__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_PROPERTY__VALUE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.SERVICE_MATCH__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
@@ -433,6 +639,14 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.SERVICE_MATCH__MINIMUM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
     (ConditionsPackage.Literals.CONDITION_EXPRESSION__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_EXPRESSION__EXPRESSION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.EXPECTED_REPORT__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.EXPECTED_REPORT__REPORTERS as BasicEReference).setEType(ConditionsPackage.Literals.REPORTER);
+    (ConditionsPackage.Literals.REPORTER__SUBJECT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORTER__ISSUER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.CONDITION_REPORT__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.CONDITION_REPORT__FULFILLED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.CONDITION_REPORT__REASON as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.CONDITION_REPORT__VALID_SECONDS as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
     (ConditionsPackage.Literals.CONDITION_STATE__CONDITION_ID as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_STATE__SATISFIED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (ConditionsPackage.Literals.CONDITION_STATE__SINCE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EDate')!);
@@ -442,6 +656,8 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_STATE__REVISION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('ELong')!);
     (ConditionsPackage.Literals.CONDITION_STATE__REMOVED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (ConditionsPackage.Literals.CONDITION_STATE__FINGERPRINT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.CONDITION_STATE__REPORTS as BasicEReference).setEType(ConditionsPackage.Literals.REPORT_STATE);
+    (ConditionsPackage.Literals.CONDITION_STATE__KNOWN as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (ConditionsPackage.Literals.MATCH_STATE__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__FILTER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__MINIMUM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
@@ -450,6 +666,13 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.EXPRESSION_STATE__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.EXPRESSION_STATE__FULFILLED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (ConditionsPackage.Literals.EXPRESSION_STATE__PROBLEM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORT_STATE__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORT_STATE__FULFILLED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.REPORT_STATE__SINCE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EDate')!);
+    (ConditionsPackage.Literals.REPORT_STATE__REASON as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORT_STATE__SUBJECT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORT_STATE__ISSUER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.REPORT_STATE__PROBLEM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
 
     // ============================================
     // Register XML name mappings from ExtendedMetaData annotations

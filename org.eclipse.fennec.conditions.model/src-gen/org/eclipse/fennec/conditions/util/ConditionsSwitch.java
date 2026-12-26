@@ -90,6 +90,24 @@ public class ConditionsSwitch<T> extends Switch<T> {
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
+			case ConditionsPackage.EXPECTED_REPORT: {
+				ExpectedReport expectedReport = (ExpectedReport)theEObject;
+				T result = caseExpectedReport(expectedReport);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
+			case ConditionsPackage.REPORTER: {
+				Reporter reporter = (Reporter)theEObject;
+				T result = caseReporter(reporter);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
+			case ConditionsPackage.CONDITION_REPORT: {
+				ConditionReport conditionReport = (ConditionReport)theEObject;
+				T result = caseConditionReport(conditionReport);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
 			case ConditionsPackage.CONDITION_STATE: {
 				ConditionState conditionState = (ConditionState)theEObject;
 				T result = caseConditionState(conditionState);
@@ -105,6 +123,12 @@ public class ConditionsSwitch<T> extends Switch<T> {
 			case ConditionsPackage.EXPRESSION_STATE: {
 				ExpressionState expressionState = (ExpressionState)theEObject;
 				T result = caseExpressionState(expressionState);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
+			case ConditionsPackage.REPORT_STATE: {
+				ReportState reportState = (ReportState)theEObject;
+				T result = caseReportState(reportState);
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
@@ -173,6 +197,51 @@ public class ConditionsSwitch<T> extends Switch<T> {
 	}
 
 	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Expected Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Expected Report</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseExpectedReport(ExpectedReport object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Reporter</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseReporter(Reporter object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Condition Report</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseConditionReport(ConditionReport object) {
+		return null;
+	}
+
+	/**
 	 * Returns the result of interpreting the object as an instance of '<em>Condition State</em>'.
 	 * <!-- begin-user-doc -->
 	 * This implementation returns null;
@@ -214,6 +283,21 @@ public class ConditionsSwitch<T> extends Switch<T> {
 	 * @generated
 	 */
 	public T caseExpressionState(ExpressionState object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Report State</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Report State</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseReportState(ReportState object) {
 		return null;
 	}
 

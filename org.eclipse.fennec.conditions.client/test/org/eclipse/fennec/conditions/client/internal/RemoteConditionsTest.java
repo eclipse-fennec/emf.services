@@ -28,9 +28,11 @@ import java.util.concurrent.Delayed;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.client.ConditionListener;
+import org.eclipse.fennec.conditions.client.Reporting;
 import org.eclipse.fennec.conditions.client.api.Conditions;
 import org.eclipse.fennec.conditions.client.api.InvalidConditionException;
 import org.eclipse.fennec.conditions.client.api.NoConsumerSessionException;
@@ -105,6 +107,7 @@ class RemoteConditionsTest {
 
 		final Map<String, ConditionState> states = new LinkedHashMap<>();
 		final List<Flow.Subscriber<? super ConditionState>> receivers = new ArrayList<>();
+		final List<String> reports = new ArrayList<>();
 		boolean away;
 		boolean session = true;
 		boolean refuses;
@@ -186,6 +189,14 @@ class RemoteConditionsTest {
 		}
 
 		@Override
+		public void report(ConditionReport report) {
+			if (away) {
+				throw new IllegalStateException("connection refused");
+			}
+			reports.add(report.getName() + " " + report.isFulfilled() + " " + report.getReason());
+		}
+
+		@Override
 		public ConditionState register(ConditionDefinition definition) {
 			throw new AssertionError();
 		}
@@ -220,6 +231,42 @@ class RemoteConditionsTest {
 	private final FakeBroker broker = new FakeBroker();
 	private final RemoteConditionsImpl conditions = new RemoteConditionsImpl(() -> broker, () -> "me", worker, null);
 	private final Heard heard = new Heard();
+
+	@Test
+	void aReportIsRepeatedUntilItIsClosed() {
+		Reporting reporting = conditions.report("identity-ready");
+		worker.pass(60);
+		assertThat(broker.reports).as("nothing was said yet").isEmpty();
+		broker.away = true;
+		reporting.set(true, "up");
+		worker.pass(0);
+		broker.away = false;
+		worker.pass(1);
+		reporting.set(true, "up");
+		worker.pass(0);
+		assertThat(broker.reports).containsExactly("identity-ready true up");
+		worker.pass(20);
+		worker.pass(20);
+		reporting.set(false, "down");
+		worker.pass(0);
+		assertThat(broker.reports).containsExactly("identity-ready true up", "identity-ready true up",
+				"identity-ready true up", "identity-ready false down");
+		reporting.close();
+		worker.pass(60);
+		assertThat(broker.reports).hasSize(4);
+	}
+
+	@Test
+	void aStateThatIsNotKnownIsNotANo() {
+		broker.set("app", true);
+		conditions.watch("app", heard);
+		worker.pass(0);
+		broker.set("app", false).setKnown(false);
+		worker.pass(2);
+		broker.turn("app", true);
+		worker.pass(0);
+		assertThat(heard.told).containsExactly("app yes", "unknown", "app yes");
+	}
 
 	@Test
 	void tellsWhatIsAndWhatBecomesOfIt() {

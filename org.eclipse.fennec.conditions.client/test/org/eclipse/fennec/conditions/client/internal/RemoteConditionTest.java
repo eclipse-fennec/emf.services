@@ -28,6 +28,7 @@ import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ServiceMatch;
 import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
+import org.eclipse.fennec.conditions.client.Reporting;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
@@ -65,6 +66,11 @@ class RemoteConditionTest {
 		public AutoCloseable declare(ConditionDefinition definition, ConditionListener listener) {
 			declared = definition;
 			return () -> declared = null;
+		}
+
+		@Override
+		public Reporting report(String name) {
+			throw new AssertionError("nothing is reported here");
 		}
 	};
 

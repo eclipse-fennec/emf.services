@@ -41,6 +41,18 @@ function shop(): ConditionDefinition {
   expression.name = 'back\\slash';
   expression.expression = 'true';
   definition.expressions.push(expression);
+  const store = factory.createExpectedReport();
+  store.name = 'store-ready';
+  definition.reports.push(store);
+  const identity = factory.createExpectedReport();
+  identity.name = 'identity-ready';
+  for (const issuer of ['https://issuer/realms/shop', 'CN=Our CA,O=Shop']) {
+    const reporter = factory.createReporter();
+    reporter.subject = 'login';
+    reporter.issuer = issuer;
+    identity.reporters.push(reporter);
+  }
+  definition.reports.push(identity);
   return definition;
 }
 
@@ -51,9 +63,11 @@ const FORM = [
   '  all|Payment|filter=|minimum=1',
   '  none|Maintenance|filter=|minimum=1',
   '  p|label|value=Grüße\\nan alle',
+  '  r|identity-ready|by=login|of=CN=Our CA,O=Shop|by=login|of=https://issuer/realms/shop',
+  '  r|store-ready',
   '  x|back\\\\slash|expression=true',
 ].join('\n');
-const FINGERPRINT = 'cd1:47775cb8b03932acdfb83bbcf7ac1e5a004f1323ba0e2700bf57d8ee7eadd349';
+const FINGERPRINT = 'cd1:d9a235df09dad1fed2104a27b67c36616efe654354333638165c429a4d10c846';
 
 describe('the fingerprint of a condition', () => {
   it('is the one Java computes', () => {

@@ -32,10 +32,13 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EValidator;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.MatchState;
+import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.ServiceMatch;
 import org.eclipse.fennec.conditions.service.core.ConditionServiceImpl;
 import org.eclipse.fennec.conditions.service.store.XmiConditionStore;
@@ -190,7 +193,7 @@ class ConditionServiceTest {
 
 	private ConditionServiceImpl start() {
 		ConditionServiceImpl started = new ConditionServiceImpl(store, source, expressions, worker,
-				Clock.systemUTC(), () -> worker.now);
+				Clock.systemUTC(), () -> worker.now, 60);
 		started.onChange(heard::add);
 		return started;
 	}
@@ -569,6 +572,174 @@ class ConditionServiceTest {
 	private void change() {
 		source.changed.run();
 		worker.run();
+	}
+
+	@Test
+	void whatIsReportedCountsUntilItLapses() {
+		worker.pass(60);
+		ConditionDefinition shop = condition("shop");
+		shop.getReports().add(expected("identity-ready"));
+		assertThat(service.register(shop).isSatisfied()).isFalse();
+		assertThat(state("shop").isKnown()).as("the service runs long enough").isTrue();
+		assertThat(state("shop").getReports().get(0).getProblem()).contains("nobody");
+
+		service.report(reporter("login", "https://issuer"), report("identity-ready", true, 60));
+		worker.run();
+		assertThat(state("shop").isSatisfied()).isTrue();
+		heard.clear();
+		for (int i = 0; i < 6; i++) {
+			worker.pass(20);
+			service.report(reporter("login", "https://issuer"), report("identity-ready", true, 60));
+		}
+		worker.run();
+		assertThat(heard).as("repeating is no news").isEmpty();
+
+		worker.pass(59);
+		assertThat(state("shop").isSatisfied()).isTrue();
+		worker.pass(1);
+		assertThat(heard).singleElement().satisfies(state -> assertThat(state.isSatisfied()).isFalse());
+		assertThat(worker.tasks).as("nothing is left waiting").isEmpty();
+	}
+
+	@Test
+	void onlyWhomTheConditionNamesCounts() {
+		worker.pass(60);
+		ConditionDefinition shop = condition("shop");
+		shop.getReports().add(expected("identity-ready", reporter("login", "CN=Our CA, O=Shop")));
+		service.register(shop);
+
+		service.report(null, report("identity-ready", true, 60));
+		worker.run();
+		assertThat(state("shop").getReports().get(0).getProblem()).contains("nobody verified");
+		service.close();
+		service = start();
+		service.register(shop);
+		service.report(reporter("login", "CN=Another CA,O=Shop"), report("identity-ready", true, 60));
+		service.report(reporter("somebody", "CN=Our CA,O=Shop"), report("identity-ready", false, 60));
+		worker.run();
+		assertThat(state("shop").isSatisfied()).isFalse();
+		assertThat(state("shop").getReports().get(0).getProblem()).contains("does not name");
+
+		service.report(reporter("login", "cn=our ca,o=shop"), report("identity-ready", true, 60));
+		worker.run();
+		assertThat(state("shop").isSatisfied()).as("a name of an authority, however it is written").isTrue();
+		assertThat(state("shop").getReports().get(0)).satisfies(found -> {
+			assertThat(found.getSubject()).isEqualTo("login");
+			assertThat(found.getProblem()).isNull();
+			assertThat(found.getReason()).isEqualTo("because");
+		});
+	}
+
+	@Test
+	void oneThatSaysNoIsEnough() {
+		worker.pass(60);
+		ConditionDefinition shop = condition("shop");
+		shop.getReports().add(expected("ready"));
+		service.register(shop);
+		service.report(reporter("one", "i"), report("ready", true, 60));
+		service.report(reporter("two", "i"), report("ready", false, 60));
+		worker.run();
+		assertThat(state("shop").isSatisfied()).isFalse();
+		assertThat(state("shop").getReports().get(0).getSubject()).isEqualTo("two");
+		service.report(reporter("two", "i"), report("ready", true, 60));
+		worker.run();
+		assertThat(state("shop").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void afterARestartItIsUnknownUntilTheReportsHadTimeToCome() {
+		arrive("A");
+		ConditionDefinition both = condition("both", match("A"));
+		both.getReports().add(expected("ready"));
+		ConditionDefinition lacking = condition("lacking", match("B"));
+		lacking.getReports().add(expected("ready"));
+		store.kept = List.of(both, lacking);
+		service.close();
+		service = start();
+		worker.run();
+		assertThat(state("both").isKnown()).isFalse();
+		assertThat(state("lacking").isKnown()).as("a service is missing, whatever is reported").isTrue();
+
+		heard.clear();
+		worker.pass(20);
+		service.report(reporter("login", "i"), report("ready", true, 60));
+		worker.run();
+		assertThat(heard).singleElement().satisfies(state -> {
+			assertThat(state.isKnown()).isTrue();
+			assertThat(state.isSatisfied()).isTrue();
+		});
+
+		service.close();
+		service = start();
+		worker.run();
+		heard.clear();
+		worker.pass(59);
+		assertThat(heard).isEmpty();
+		worker.pass(1);
+		assertThat(heard).singleElement().satisfies(state -> {
+			assertThat(state.isKnown()).isTrue();
+			assertThat(state.isSatisfied()).isFalse();
+		});
+	}
+
+	@Test
+	void aReportThatSaysNoIsKnownAtOnce() {
+		ConditionDefinition shop = condition("shop");
+		shop.getReports().add(expected("ready"));
+		shop.getReports().add(expected("other"));
+		service.register(shop);
+		assertThat(state("shop").isKnown()).isFalse();
+		service.report(reporter("login", "i"), report("ready", false, 60));
+		worker.run();
+		assertThat(state("shop").isKnown()).isTrue();
+		assertThat(state("shop").isSatisfied()).isFalse();
+	}
+
+	@Test
+	void aReportThatCannotBeTakenIsRefused() {
+		assertThatThrownBy(() -> service.report(null, null)).isInstanceOf(InvalidReportException.class);
+		assertThatThrownBy(() -> service.report(null, report(" ", true, 60)))
+				.isInstanceOf(InvalidReportException.class).hasMessageContaining("nameNotBlank");
+		assertThatThrownBy(() -> service.report(null, report("a", true, 3601)))
+				.isInstanceOf(InvalidReportException.class).hasMessageContaining("validSecondsInRange");
+		for (int i = 0; i < 100; i++) {
+			service.report(reporter("one", "i"), report("r" + i, true, 60));
+		}
+		assertThatThrownBy(() -> service.report(reporter("one", "i"), report("more", true, 60)))
+				.isInstanceOf(InvalidReportException.class);
+		service.report(reporter("one", "i"), report("r1", false, 60));
+		service.report(reporter("one", "another"), report("more", true, 60));
+
+		ConditionDefinition unnamed = condition("app");
+		unnamed.getReports().add(expected("ready", reporter("login", null)));
+		assertThatThrownBy(() -> service.register(unnamed)).isInstanceOf(InvalidConditionException.class);
+	}
+
+	private ConditionState state(String id) {
+		return service.getState(id);
+	}
+
+	private static ExpectedReport expected(String name, Reporter... by) {
+		ExpectedReport expected = ConditionsFactory.eINSTANCE.createExpectedReport();
+		expected.setName(name);
+		expected.getReporters().addAll(List.of(by));
+		return expected;
+	}
+
+	private static Reporter reporter(String subject, String issuer) {
+		Reporter reporter = ConditionsFactory.eINSTANCE.createReporter();
+		reporter.setSubject(subject);
+		reporter.setIssuer(issuer);
+		return reporter;
+	}
+
+	private static ConditionReport report(String name, boolean fulfilled, int validSeconds) {
+		ConditionReport report = ConditionsFactory.eINSTANCE.createConditionReport();
+		report.setName(name);
+		report.setFulfilled(fulfilled);
+		report.setReason("because");
+		report.setValidSeconds(validSeconds);
+		return report;
 	}
 
 	/** Everything but the service's own condition, which is always there. */

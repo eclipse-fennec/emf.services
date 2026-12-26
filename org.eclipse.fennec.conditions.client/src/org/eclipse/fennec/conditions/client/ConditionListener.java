@@ -28,7 +28,8 @@ public interface ConditionListener {
 	void changed(ConditionState state);
 
 	/**
-	 * Nothing is known any more, because the broker cannot be asked. That is
+	 * Nothing is known any more, because the broker cannot be asked, or has
+	 * restarted and waits for what the condition expects to be reported. That is
 	 * not the same as not satisfied: what already runs should stay running.
 	 */
 	default void unknown() {

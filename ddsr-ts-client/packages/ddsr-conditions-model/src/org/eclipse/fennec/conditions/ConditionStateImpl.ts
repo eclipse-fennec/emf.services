@@ -10,6 +10,7 @@ import { createContainmentEList } from '@emfts/core';
 import type { EClass, EStructuralFeature, EList, EReference } from '@emfts/core';
 import type { MatchState } from './MatchState.js';
 import type { ExpressionState } from './ExpressionState.js';
+import type { ReportState } from './ReportState.js';
 import type { ConditionState } from './ConditionState.js';
 import { ConditionsPackage } from './ConditionsPackage.js';
 
@@ -28,6 +29,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   static readonly REVISION: number = 6;
   static readonly REMOVED: number = 7;
   static readonly FINGERPRINT: number = 8;
+  static readonly REPORTS: number = 9;
+  static readonly KNOWN: number = 10;
 
   // Private fields
   private _conditionId: string = "";
@@ -39,6 +42,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   private _revision: number = 0;
   private _removed?: boolean;
   private _fingerprint?: string;
+  private _reports!: EList<ReportState>;
+  private _known: boolean = true;
 
   /**
    * Returns the EClass of this object
@@ -213,6 +218,37 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
     }
   }
 
+  get reports(): EList<ReportState> {
+    if (!this._reports) {
+      this._reports = createContainmentEList<any>(this, this.eClass().getEStructuralFeature('reports') as EReference);
+    }
+    return this._reports;
+  }
+
+  get known(): boolean {
+    return this._known!;
+  }
+
+  set known(value: boolean) {
+    const oldValue = this._known;
+    this._known = value;
+    if (this.eDeliver()) {
+      this.eNotify({
+        getNotifier: () => this,
+        getEventType: () => 1, // SET
+        getFeature: () => this.eClass().getEStructuralFeature(ConditionStateImpl.KNOWN),
+        getOldValue: () => oldValue,
+        getNewValue: () => value,
+        getPosition: () => -1,
+        wasSet: () => true,
+        isTouch: () => false,
+        isReset: () => false,
+        getFeatureID: () => ConditionStateImpl.KNOWN,
+        merge: () => false
+      });
+    }
+  }
+
   // Reflective API
 
   /**
@@ -239,6 +275,10 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this.removed;
       case ConditionStateImpl.FINGERPRINT:
         return this.fingerprint;
+      case ConditionStateImpl.REPORTS:
+        return this.reports;
+      case ConditionStateImpl.KNOWN:
+        return this.known;
       default:
         return super.eGet(feature);
     }
@@ -289,6 +329,15 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         this.fingerprint = newValue as string;
         super.eSet(feature, newValue);
         break;
+      case ConditionStateImpl.REPORTS:
+        this.reports.clear();
+        this.reports.addAll(newValue as any[]);
+        super.eSet(feature, newValue);
+        break;
+      case ConditionStateImpl.KNOWN:
+        this.known = newValue as boolean;
+        super.eSet(feature, newValue);
+        break;
       default:
         super.eSet(feature, newValue);
     }
@@ -318,6 +367,10 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this._removed !== undefined;
       case ConditionStateImpl.FINGERPRINT:
         return this._fingerprint !== undefined;
+      case ConditionStateImpl.REPORTS:
+        return this._reports !== undefined && !this._reports.isEmpty();
+      case ConditionStateImpl.KNOWN:
+        return this._known !== true;
       default:
         return super.eIsSet(feature);
     }
@@ -355,6 +408,12 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return;
       case ConditionStateImpl.FINGERPRINT:
         this._fingerprint = undefined;
+        return;
+      case ConditionStateImpl.REPORTS:
+        if (this._reports) this._reports.clear();
+        return;
+      case ConditionStateImpl.KNOWN:
+        this._known = true;
         return;
       default:
         super.eUnset(feature);

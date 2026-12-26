@@ -14,7 +14,7 @@ import org.osgi.annotation.versioning.ProviderType;
  * <!-- end-user-doc -->
  *
  * <!-- begin-model-doc -->
- * One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does and every expression holds; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable.
+ * One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds and every report says so; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable.
  * <!-- end-model-doc -->
  *
  * <p>
@@ -28,11 +28,12 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getMatchNone <em>Match None</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getHoldSeconds <em>Hold Seconds</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getReports <em>Reports</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionDefinition()
- * @model annotation="http://www.eclipse.org/emf/2002/Ecore constraints='idNotBlank propertyNamesUnique expressionNamesUnique holdNotNegative'"
- *        annotation="http://www.eclipse.org/fennec/m2x/ocl/1.0 idNotBlank='id &lt;&gt; null and id.matches(\'^.*[^ ].*$\')' propertyNamesUnique='properties-&gt;isUnique(p | p.name)' expressionNamesUnique='expressions-&gt;isUnique(e | e.name)' holdNotNegative='holdSeconds &gt;= 0'"
+ * @model annotation="http://www.eclipse.org/emf/2002/Ecore constraints='idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique holdNotNegative'"
+ *        annotation="http://www.eclipse.org/fennec/m2x/ocl/1.0 idNotBlank='id &lt;&gt; null and id.matches(\'^.*[^ ].*$\')' propertyNamesUnique='properties-&gt;isUnique(p | p.name)' expressionNamesUnique='expressions-&gt;isUnique(e | e.name)' reportNamesUnique='reports-&gt;isUnique(r | r.name)' holdNotNegative='holdSeconds &gt;= 0'"
  * @generated
  */
 @ProviderType
@@ -172,5 +173,20 @@ public interface ConditionDefinition extends EObject {
 	 * @generated
 	 */
 	void setHoldSeconds(int value);
+
+	/**
+	 * Returns the value of the '<em><b>Reports</b></em>' containment reference list.
+	 * The list contents are of type {@link org.eclipse.fennec.conditions.ExpectedReport}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * What no service in the registry shows and somebody has to say, as 'the login works': each must be reported as fulfilled.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Reports</em>' containment reference list.
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionDefinition_Reports()
+	 * @model containment="true"
+	 * @generated
+	 */
+	EList<ExpectedReport> getReports();
 
 } // ConditionDefinition

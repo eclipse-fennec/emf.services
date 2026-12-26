@@ -34,7 +34,7 @@ import org.osgi.annotation.versioning.ProviderType;
  * @generated
  */
 @ProviderType
-@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:54e44ad059a80af038331047cfcd01d3c1f75c0a0c82acfce7e43620096f3f72", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
+@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:df73d0cfb9f19cc5f118067ff5b822663e657a3bdf5b0fc41bb4fa7132c7b9bb", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
 public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	/**
 	 * The package name.
@@ -142,13 +142,22 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	int CONDITION_DEFINITION__HOLD_SECONDS = 6;
 
 	/**
+	 * The feature id for the '<em><b>Reports</b></em>' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_DEFINITION__REPORTS = 7;
+
+	/**
 	 * The number of structural features of the '<em>Condition Definition</em>' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * @generated
 	 * @ordered
 	 */
-	int CONDITION_DEFINITION_FEATURE_COUNT = 7;
+	int CONDITION_DEFINITION_FEATURE_COUNT = 8;
 
 	/**
 	 * The number of operations of the '<em>Condition Definition</em>' class.
@@ -307,6 +316,162 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	int CONDITION_EXPRESSION_OPERATION_COUNT = 0;
 
 	/**
+	 * The meta object id for the '{@link org.eclipse.fennec.conditions.impl.ExpectedReportImpl <em>Expected Report</em>}' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see org.eclipse.fennec.conditions.impl.ExpectedReportImpl
+	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getExpectedReport()
+	 * @generated
+	 */
+	int EXPECTED_REPORT = 4;
+
+	/**
+	 * The feature id for the '<em><b>Name</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int EXPECTED_REPORT__NAME = 0;
+
+	/**
+	 * The feature id for the '<em><b>Reporters</b></em>' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int EXPECTED_REPORT__REPORTERS = 1;
+
+	/**
+	 * The number of structural features of the '<em>Expected Report</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int EXPECTED_REPORT_FEATURE_COUNT = 2;
+
+	/**
+	 * The number of operations of the '<em>Expected Report</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int EXPECTED_REPORT_OPERATION_COUNT = 0;
+
+	/**
+	 * The meta object id for the '{@link org.eclipse.fennec.conditions.impl.ReporterImpl <em>Reporter</em>}' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see org.eclipse.fennec.conditions.impl.ReporterImpl
+	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getReporter()
+	 * @generated
+	 */
+	int REPORTER = 5;
+
+	/**
+	 * The feature id for the '<em><b>Subject</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORTER__SUBJECT = 0;
+
+	/**
+	 * The feature id for the '<em><b>Issuer</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORTER__ISSUER = 1;
+
+	/**
+	 * The number of structural features of the '<em>Reporter</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORTER_FEATURE_COUNT = 2;
+
+	/**
+	 * The number of operations of the '<em>Reporter</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORTER_OPERATION_COUNT = 0;
+
+	/**
+	 * The meta object id for the '{@link org.eclipse.fennec.conditions.impl.ConditionReportImpl <em>Condition Report</em>}' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see org.eclipse.fennec.conditions.impl.ConditionReportImpl
+	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getConditionReport()
+	 * @generated
+	 */
+	int CONDITION_REPORT = 6;
+
+	/**
+	 * The feature id for the '<em><b>Name</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT__NAME = 0;
+
+	/**
+	 * The feature id for the '<em><b>Fulfilled</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT__FULFILLED = 1;
+
+	/**
+	 * The feature id for the '<em><b>Reason</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT__REASON = 2;
+
+	/**
+	 * The feature id for the '<em><b>Valid Seconds</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT__VALID_SECONDS = 3;
+
+	/**
+	 * The number of structural features of the '<em>Condition Report</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT_FEATURE_COUNT = 4;
+
+	/**
+	 * The number of operations of the '<em>Condition Report</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_REPORT_OPERATION_COUNT = 0;
+
+	/**
 	 * The meta object id for the '{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl <em>Condition State</em>}' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -314,7 +479,7 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getConditionState()
 	 * @generated
 	 */
-	int CONDITION_STATE = 4;
+	int CONDITION_STATE = 7;
 
 	/**
 	 * The feature id for the '<em><b>Condition Id</b></em>' attribute.
@@ -398,13 +563,31 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	int CONDITION_STATE__FINGERPRINT = 8;
 
 	/**
+	 * The feature id for the '<em><b>Reports</b></em>' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_STATE__REPORTS = 9;
+
+	/**
+	 * The feature id for the '<em><b>Known</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_STATE__KNOWN = 10;
+
+	/**
 	 * The number of structural features of the '<em>Condition State</em>' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * @generated
 	 * @ordered
 	 */
-	int CONDITION_STATE_FEATURE_COUNT = 9;
+	int CONDITION_STATE_FEATURE_COUNT = 11;
 
 	/**
 	 * The number of operations of the '<em>Condition State</em>' class.
@@ -423,7 +606,7 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getMatchState()
 	 * @generated
 	 */
-	int MATCH_STATE = 5;
+	int MATCH_STATE = 8;
 
 	/**
 	 * The feature id for the '<em><b>Contract</b></em>' attribute.
@@ -496,7 +679,7 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getExpressionState()
 	 * @generated
 	 */
-	int EXPRESSION_STATE = 6;
+	int EXPRESSION_STATE = 9;
 
 	/**
 	 * The feature id for the '<em><b>Name</b></em>' attribute.
@@ -542,6 +725,97 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @ordered
 	 */
 	int EXPRESSION_STATE_OPERATION_COUNT = 0;
+
+	/**
+	 * The meta object id for the '{@link org.eclipse.fennec.conditions.impl.ReportStateImpl <em>Report State</em>}' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see org.eclipse.fennec.conditions.impl.ReportStateImpl
+	 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getReportState()
+	 * @generated
+	 */
+	int REPORT_STATE = 10;
+
+	/**
+	 * The feature id for the '<em><b>Name</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__NAME = 0;
+
+	/**
+	 * The feature id for the '<em><b>Fulfilled</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__FULFILLED = 1;
+
+	/**
+	 * The feature id for the '<em><b>Since</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__SINCE = 2;
+
+	/**
+	 * The feature id for the '<em><b>Reason</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__REASON = 3;
+
+	/**
+	 * The feature id for the '<em><b>Subject</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__SUBJECT = 4;
+
+	/**
+	 * The feature id for the '<em><b>Issuer</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__ISSUER = 5;
+
+	/**
+	 * The feature id for the '<em><b>Problem</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE__PROBLEM = 6;
+
+	/**
+	 * The number of structural features of the '<em>Report State</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE_FEATURE_COUNT = 7;
+
+	/**
+	 * The number of operations of the '<em>Report State</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int REPORT_STATE_OPERATION_COUNT = 0;
 
 
 	/**
@@ -630,6 +904,17 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @generated
 	 */
 	EAttribute getConditionDefinition_HoldSeconds();
+
+	/**
+	 * Returns the meta object for the containment reference list '{@link org.eclipse.fennec.conditions.ConditionDefinition#getReports <em>Reports</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the containment reference list '<em>Reports</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionDefinition#getReports()
+	 * @see #getConditionDefinition()
+	 * @generated
+	 */
+	EReference getConditionDefinition_Reports();
 
 	/**
 	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.ConditionProperty <em>Condition Property</em>}'.
@@ -737,6 +1022,124 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	 * @generated
 	 */
 	EAttribute getConditionExpression_Expression();
+
+	/**
+	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.ExpectedReport <em>Expected Report</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for class '<em>Expected Report</em>'.
+	 * @see org.eclipse.fennec.conditions.ExpectedReport
+	 * @generated
+	 */
+	EClass getExpectedReport();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ExpectedReport#getName <em>Name</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Name</em>'.
+	 * @see org.eclipse.fennec.conditions.ExpectedReport#getName()
+	 * @see #getExpectedReport()
+	 * @generated
+	 */
+	EAttribute getExpectedReport_Name();
+
+	/**
+	 * Returns the meta object for the containment reference list '{@link org.eclipse.fennec.conditions.ExpectedReport#getReporters <em>Reporters</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the containment reference list '<em>Reporters</em>'.
+	 * @see org.eclipse.fennec.conditions.ExpectedReport#getReporters()
+	 * @see #getExpectedReport()
+	 * @generated
+	 */
+	EReference getExpectedReport_Reporters();
+
+	/**
+	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.Reporter <em>Reporter</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for class '<em>Reporter</em>'.
+	 * @see org.eclipse.fennec.conditions.Reporter
+	 * @generated
+	 */
+	EClass getReporter();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.Reporter#getSubject <em>Subject</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Subject</em>'.
+	 * @see org.eclipse.fennec.conditions.Reporter#getSubject()
+	 * @see #getReporter()
+	 * @generated
+	 */
+	EAttribute getReporter_Subject();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.Reporter#getIssuer <em>Issuer</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Issuer</em>'.
+	 * @see org.eclipse.fennec.conditions.Reporter#getIssuer()
+	 * @see #getReporter()
+	 * @generated
+	 */
+	EAttribute getReporter_Issuer();
+
+	/**
+	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.ConditionReport <em>Condition Report</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for class '<em>Condition Report</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionReport
+	 * @generated
+	 */
+	EClass getConditionReport();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionReport#getName <em>Name</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Name</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionReport#getName()
+	 * @see #getConditionReport()
+	 * @generated
+	 */
+	EAttribute getConditionReport_Name();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionReport#isFulfilled <em>Fulfilled</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Fulfilled</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionReport#isFulfilled()
+	 * @see #getConditionReport()
+	 * @generated
+	 */
+	EAttribute getConditionReport_Fulfilled();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionReport#getReason <em>Reason</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Reason</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionReport#getReason()
+	 * @see #getConditionReport()
+	 * @generated
+	 */
+	EAttribute getConditionReport_Reason();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionReport#getValidSeconds <em>Valid Seconds</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Valid Seconds</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionReport#getValidSeconds()
+	 * @see #getConditionReport()
+	 * @generated
+	 */
+	EAttribute getConditionReport_ValidSeconds();
 
 	/**
 	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.ConditionState <em>Condition State</em>}'.
@@ -848,6 +1251,28 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	EAttribute getConditionState_Fingerprint();
 
 	/**
+	 * Returns the meta object for the containment reference list '{@link org.eclipse.fennec.conditions.ConditionState#getReports <em>Reports</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the containment reference list '<em>Reports</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionState#getReports()
+	 * @see #getConditionState()
+	 * @generated
+	 */
+	EReference getConditionState_Reports();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionState#isKnown <em>Known</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Known</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionState#isKnown()
+	 * @see #getConditionState()
+	 * @generated
+	 */
+	EAttribute getConditionState_Known();
+
+	/**
 	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.MatchState <em>Match State</em>}'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -956,6 +1381,93 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	EAttribute getExpressionState_Problem();
 
 	/**
+	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.ReportState <em>Report State</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for class '<em>Report State</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState
+	 * @generated
+	 */
+	EClass getReportState();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getName <em>Name</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Name</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getName()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Name();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#isFulfilled <em>Fulfilled</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Fulfilled</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#isFulfilled()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Fulfilled();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getSince <em>Since</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Since</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getSince()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Since();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getReason <em>Reason</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Reason</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getReason()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Reason();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getSubject <em>Subject</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Subject</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getSubject()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Subject();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getIssuer <em>Issuer</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Issuer</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getIssuer()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Issuer();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ReportState#getProblem <em>Problem</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Problem</em>'.
+	 * @see org.eclipse.fennec.conditions.ReportState#getProblem()
+	 * @see #getReportState()
+	 * @generated
+	 */
+	EAttribute getReportState_Problem();
+
+	/**
 	 * Returns the factory that creates the instances of the model.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -1045,6 +1557,14 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		EAttribute CONDITION_DEFINITION__HOLD_SECONDS = eINSTANCE.getConditionDefinition_HoldSeconds();
 
 		/**
+		 * The meta object literal for the '<em><b>Reports</b></em>' containment reference list feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EReference CONDITION_DEFINITION__REPORTS = eINSTANCE.getConditionDefinition_Reports();
+
+		/**
 		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ConditionPropertyImpl <em>Condition Property</em>}' class.
 		 * <!-- begin-user-doc -->
 		 * <!-- end-user-doc -->
@@ -1131,6 +1651,100 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		EAttribute CONDITION_EXPRESSION__EXPRESSION = eINSTANCE.getConditionExpression_Expression();
 
 		/**
+		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ExpectedReportImpl <em>Expected Report</em>}' class.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @see org.eclipse.fennec.conditions.impl.ExpectedReportImpl
+		 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getExpectedReport()
+		 * @generated
+		 */
+		EClass EXPECTED_REPORT = eINSTANCE.getExpectedReport();
+
+		/**
+		 * The meta object literal for the '<em><b>Name</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute EXPECTED_REPORT__NAME = eINSTANCE.getExpectedReport_Name();
+
+		/**
+		 * The meta object literal for the '<em><b>Reporters</b></em>' containment reference list feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EReference EXPECTED_REPORT__REPORTERS = eINSTANCE.getExpectedReport_Reporters();
+
+		/**
+		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ReporterImpl <em>Reporter</em>}' class.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @see org.eclipse.fennec.conditions.impl.ReporterImpl
+		 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getReporter()
+		 * @generated
+		 */
+		EClass REPORTER = eINSTANCE.getReporter();
+
+		/**
+		 * The meta object literal for the '<em><b>Subject</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORTER__SUBJECT = eINSTANCE.getReporter_Subject();
+
+		/**
+		 * The meta object literal for the '<em><b>Issuer</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORTER__ISSUER = eINSTANCE.getReporter_Issuer();
+
+		/**
+		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ConditionReportImpl <em>Condition Report</em>}' class.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @see org.eclipse.fennec.conditions.impl.ConditionReportImpl
+		 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getConditionReport()
+		 * @generated
+		 */
+		EClass CONDITION_REPORT = eINSTANCE.getConditionReport();
+
+		/**
+		 * The meta object literal for the '<em><b>Name</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_REPORT__NAME = eINSTANCE.getConditionReport_Name();
+
+		/**
+		 * The meta object literal for the '<em><b>Fulfilled</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_REPORT__FULFILLED = eINSTANCE.getConditionReport_Fulfilled();
+
+		/**
+		 * The meta object literal for the '<em><b>Reason</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_REPORT__REASON = eINSTANCE.getConditionReport_Reason();
+
+		/**
+		 * The meta object literal for the '<em><b>Valid Seconds</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_REPORT__VALID_SECONDS = eINSTANCE.getConditionReport_ValidSeconds();
+
+		/**
 		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl <em>Condition State</em>}' class.
 		 * <!-- begin-user-doc -->
 		 * <!-- end-user-doc -->
@@ -1211,6 +1825,22 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		 * @generated
 		 */
 		EAttribute CONDITION_STATE__FINGERPRINT = eINSTANCE.getConditionState_Fingerprint();
+
+		/**
+		 * The meta object literal for the '<em><b>Reports</b></em>' containment reference list feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EReference CONDITION_STATE__REPORTS = eINSTANCE.getConditionState_Reports();
+
+		/**
+		 * The meta object literal for the '<em><b>Known</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_STATE__KNOWN = eINSTANCE.getConditionState_Known();
 
 		/**
 		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.MatchStateImpl <em>Match State</em>}' class.
@@ -1295,6 +1925,72 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		 * @generated
 		 */
 		EAttribute EXPRESSION_STATE__PROBLEM = eINSTANCE.getExpressionState_Problem();
+
+		/**
+		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.ReportStateImpl <em>Report State</em>}' class.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @see org.eclipse.fennec.conditions.impl.ReportStateImpl
+		 * @see org.eclipse.fennec.conditions.impl.ConditionsPackageImpl#getReportState()
+		 * @generated
+		 */
+		EClass REPORT_STATE = eINSTANCE.getReportState();
+
+		/**
+		 * The meta object literal for the '<em><b>Name</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__NAME = eINSTANCE.getReportState_Name();
+
+		/**
+		 * The meta object literal for the '<em><b>Fulfilled</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__FULFILLED = eINSTANCE.getReportState_Fulfilled();
+
+		/**
+		 * The meta object literal for the '<em><b>Since</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__SINCE = eINSTANCE.getReportState_Since();
+
+		/**
+		 * The meta object literal for the '<em><b>Reason</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__REASON = eINSTANCE.getReportState_Reason();
+
+		/**
+		 * The meta object literal for the '<em><b>Subject</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__SUBJECT = eINSTANCE.getReportState_Subject();
+
+		/**
+		 * The meta object literal for the '<em><b>Issuer</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__ISSUER = eINSTANCE.getReportState_Issuer();
+
+		/**
+		 * The meta object literal for the '<em><b>Problem</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute REPORT_STATE__PROBLEM = eINSTANCE.getReportState_Problem();
 
 	}
 

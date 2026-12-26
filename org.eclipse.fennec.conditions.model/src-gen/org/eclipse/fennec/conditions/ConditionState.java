@@ -32,6 +32,8 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getRevision <em>Revision</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isRemoved <em>Removed</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getFingerprint <em>Fingerprint</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getReports <em>Reports</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isKnown <em>Known</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState()
@@ -215,7 +217,7 @@ public interface ConditionState extends EObject {
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * <!-- begin-model-doc -->
-	 * Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone and expressions, in any order; neither the id nor the description.
+	 * Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions and reports with their reporters, in any order; neither the id nor the description.
 	 * <!-- end-model-doc -->
 	 * @return the value of the '<em>Fingerprint</em>' attribute.
 	 * @see #setFingerprint(String)
@@ -234,5 +236,46 @@ public interface ConditionState extends EObject {
 	 * @generated
 	 */
 	void setFingerprint(String value);
+
+	/**
+	 * Returns the value of the '<em><b>Reports</b></em>' containment reference list.
+	 * The list contents are of type {@link org.eclipse.fennec.conditions.ReportState}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * One per entry of ConditionDefinition.reports, in the same order.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Reports</em>' containment reference list.
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Reports()
+	 * @model containment="true"
+	 * @generated
+	 */
+	EList<ReportState> getReports();
+
+	/**
+	 * Returns the value of the '<em><b>Known</b></em>' attribute.
+	 * The default value is <code>"true"</code>.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * False while it cannot be said whether the condition holds: the service has just started, and only reports are missing that nobody had time to repeat. 'satisfied' is false then and means nothing: what runs should keep running, and nothing new should start.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Known</em>' attribute.
+	 * @see #setKnown(boolean)
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Known()
+	 * @model default="true"
+	 * @generated
+	 */
+	boolean isKnown();
+
+	/**
+	 * Sets the value of the '{@link org.eclipse.fennec.conditions.ConditionState#isKnown <em>Known</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @param value the new value of the '<em>Known</em>' attribute.
+	 * @see #isKnown()
+	 * @generated
+	 */
+	void setKnown(boolean value);
 
 } // ConditionState

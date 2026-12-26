@@ -29,10 +29,12 @@ import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
+import org.eclipse.fennec.conditions.client.Reporting;
 import org.eclipse.fennec.conditions.client.api.Conditions;
 import org.eclipse.fennec.conditions.client.api.InvalidConditionException;
 import org.eclipse.fennec.conditions.client.api.NoConsumerSessionException;
@@ -58,6 +60,10 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 	static final long REGULAR_SECONDS = 30;
 
 	private static final long LONGEST_RETRY_SECONDS = 30;
+
+	private static final int REPORT_VALID_SECONDS = 60;
+
+	private static final long REPORT_AGAIN_SECONDS = REPORT_VALID_SECONDS / 3;
 
 	private final Supplier<Conditions> service;
 
@@ -99,6 +105,11 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 	public AutoCloseable declare(ConditionDefinition definition, ConditionListener listener) {
 		return add(new Watch(Objects.requireNonNull(definition.getId(), "the condition's id"),
 				EcoreUtil.copy(definition), Objects.requireNonNull(listener, "listener")));
+	}
+
+	@Override
+	public Reporting report(String name) {
+		return new Repeated(Objects.requireNonNull(name, "name"));
 	}
 
 	/** Nobody is told anything after this; the node's own conditions end with its session. */
@@ -301,6 +312,76 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 		}
 	}
 
+	/** One report, repeated until it is closed. */
+	private final class Repeated implements Reporting {
+
+		private final String name;
+		private volatile boolean ended;
+
+		// Only touched by the worker.
+		private ConditionReport saying;
+		private ScheduledFuture<?> again;
+		private long retry = 1;
+		private boolean failing;
+
+		Repeated(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public void set(boolean fulfilled, String reason) {
+			ConditionReport report = ConditionsFactory.eINSTANCE.createConditionReport();
+			report.setName(name);
+			report.setFulfilled(fulfilled);
+			report.setReason(reason);
+			report.setValidSeconds(REPORT_VALID_SECONDS);
+			run(() -> {
+				if (saying == null || !EcoreUtil.equals(saying, report)) {
+					saying = report;
+					send();
+				}
+			});
+		}
+
+		@Override
+		public void close() {
+			ended = true;
+			run(() -> {
+				if (again != null) {
+					again.cancel(false);
+				}
+			});
+		}
+
+		private void send() {
+			if (again != null) {
+				again.cancel(false);
+			}
+			if (ended || closed) {
+				return;
+			}
+			long next = REPORT_AGAIN_SECONDS;
+			try {
+				if (remote == null) {
+					remote = service.get();
+				}
+				remote.report(EcoreUtil.copy(saying));
+				if (failing) {
+					LOG.info(() -> "[Conditions] '" + name + "' is reported again");
+				}
+				failing = false;
+				retry = 1;
+			} catch (Exception failure) {
+				LOG.log(failing ? Level.FINE : Level.WARNING,
+						() -> "[Conditions] '" + name + "' could not be reported, trying again: " + failure);
+				failing = true;
+				next = retry;
+				retry = Math.min(REPORT_AGAIN_SECONDS, retry * 2);
+			}
+			again = worker.schedule(this::send, next, TimeUnit.SECONDS);
+		}
+	}
+
 	private final class Watch {
 
 		final String id;
@@ -330,6 +411,11 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 				return;
 			}
 			revision = state.getRevision();
+			if (!state.isKnown()) {
+				report(Level.INFO, "is unknown until what it expects was reported again");
+				unknown();
+				return;
+			}
 			ConditionState copy = EcoreUtil.copy(state);
 			copy.setConditionId(id);
 			told = copy;

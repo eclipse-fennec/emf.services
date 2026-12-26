@@ -8,6 +8,7 @@
 import type { EObject, EList, BasicEObject, EClass, EStructuralFeature } from '@emfts/core';
 import type { MatchState } from './MatchState.js';
 import type { ExpressionState } from './ExpressionState.js';
+import type { ReportState } from './ReportState.js';
 
 /**
  * ConditionState
@@ -23,5 +24,7 @@ export interface ConditionState extends EObject {
   revision: number;
   removed?: boolean;
   fingerprint?: string;
+  reports: EList<ReportState>;
+  known?: boolean;
 
 }

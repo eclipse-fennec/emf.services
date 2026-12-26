@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DdsrServiceError } from '@ddsr/client';
 import type { Conditions } from '@ddsr/conditions-stubs';
 import { ConditionsFactory } from '@ddsr/conditions-model';
-import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
+import type { ConditionDefinition, ConditionReport, ConditionState } from '@ddsr/conditions-model';
 import { READY, RemoteConditions } from '../src/index';
 
 // #388: following conditions through what can happen to a connection.
@@ -23,6 +23,7 @@ import { READY, RemoteConditions } from '../src/index';
 class FakeBroker {
   readonly states = new Map<string, ConditionState>();
   readonly receivers = new Set<{ push(state: ConditionState): void; fail(): void }>();
+  readonly reports: string[] = [];
   away = false;
   session = true;
   refuses = false;
@@ -63,6 +64,10 @@ class FakeBroker {
       if (!this.session) throw declared('NoConsumerSession');
       const id = `${consumerId}/${definition.id}`;
       return this.states.get(id) ?? this.set(id, false);
+    },
+    report: async (report: ConditionReport) => {
+      if (this.away) throw new Error('connection refused');
+      this.reports.push(`${report.name} ${report.fulfilled} ${report.reason}`);
     },
     unregisterForSession: async (consumerId: string, id: string) => this.drop(`${consumerId}/${id}`),
   } as unknown as Conditions;
@@ -141,6 +146,36 @@ describe('remote conditions', () => {
     broker.turn('app', true);
     await pass(0);
     expect(told).toHaveLength(6);
+  });
+
+  it('repeats a report until it is closed', async () => {
+    const reporting = conditions.report('identity-ready');
+    broker.away = true;
+    reporting.set(true, 'up');
+    await pass(0);
+    broker.away = false;
+    await pass(1);
+    reporting.set(true, 'up');
+    await pass(20);
+    reporting.set(false, 'down');
+    await pass(0);
+    expect(broker.reports).toEqual(['identity-ready true up', 'identity-ready true up', 'identity-ready false down']);
+    await reporting.close();
+    await pass(60);
+    expect(broker.reports).toHaveLength(3);
+    conditions.report('store-ready').set(true); // ended with the conditions
+    await pass(0);
+  });
+
+  it('takes a state that is not known for no answer', async () => {
+    broker.set('app', true);
+    conditions.watch('app', listener);
+    await pass(0);
+    broker.set('app', false).known = false;
+    await pass(2);
+    broker.turn('app', true);
+    await pass(0);
+    expect(told).toEqual(['app yes', 'unknown', 'app yes']);
   });
 
   it('tells what is and what becomes of it', async () => {

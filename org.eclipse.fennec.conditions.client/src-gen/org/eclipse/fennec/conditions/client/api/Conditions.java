@@ -12,12 +12,13 @@ package org.eclipse.fennec.conditions.client.api;
 import java.util.concurrent.Flow.Publisher;
 import java.util.List;
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.services.derive.Broadcast;
 import org.osgi.annotation.versioning.ProviderType;
 
 /**
- * Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.
+ * Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin, and reporting what they expect condition-reporter. A satisfied condition is a signal to start, not a guarantee that a call succeeds.
  *
  * <p>Generated from the {@code Conditions} contract, version
  * 1.0.0. Do not edit — change the contract instead.
@@ -54,7 +55,7 @@ public interface Conditions {
 	List<ConditionState> getStates();
 
 	/**
-	 * The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.
+	 * The new state whenever a condition is registered or replaced, becomes satisfied, stops being satisfied, becomes known or is removed. Nothing is sent on connect: listen first, then ask getState; of the two the larger revision is newer. A receiver that falls behind is ended and starts over the same way.
 	 */
 	@Broadcast(overflow = "FAIL") Publisher<ConditionState> changes();
 
@@ -75,4 +76,11 @@ public interface Conditions {
 	 * @throws UnknownConditionException No condition with this id is registered.
 	 */
 	void unregisterForSession(String consumerId, String id) throws NoConsumerSessionException, UnknownConditionException;
+
+	/**
+	 * Say whether something conditions expect is fulfilled. It lapses unless repeated in time, and each caller has one report per name. Which conditions it counts for is theirs to say: they can name who may report.
+	 * @param report 
+	 * @throws InvalidReportException The report has no name, is valid for no time or for more than an hour, or the caller has too many.
+	 */
+	void report(ConditionReport report) throws InvalidReportException;
 }

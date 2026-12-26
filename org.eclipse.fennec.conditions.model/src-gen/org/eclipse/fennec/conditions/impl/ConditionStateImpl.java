@@ -23,6 +23,7 @@ import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsPackage;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
+import org.eclipse.fennec.conditions.ReportState;
 
 /**
  * <!-- begin-user-doc -->
@@ -41,6 +42,8 @@ import org.eclipse.fennec.conditions.MatchState;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getRevision <em>Revision</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isRemoved <em>Removed</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getFingerprint <em>Fingerprint</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getReports <em>Reports</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isKnown <em>Known</em>}</li>
  * </ul>
  *
  * @generated
@@ -195,6 +198,36 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @ordered
 	 */
 	protected String fingerprint = FINGERPRINT_EDEFAULT;
+
+	/**
+	 * The cached value of the '{@link #getReports() <em>Reports</em>}' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getReports()
+	 * @generated
+	 * @ordered
+	 */
+	protected EList<ReportState> reports;
+
+	/**
+	 * The default value of the '{@link #isKnown() <em>Known</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #isKnown()
+	 * @generated
+	 * @ordered
+	 */
+	protected static final boolean KNOWN_EDEFAULT = true;
+
+	/**
+	 * The cached value of the '{@link #isKnown() <em>Known</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #isKnown()
+	 * @generated
+	 * @ordered
+	 */
+	protected boolean known = KNOWN_EDEFAULT;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -398,6 +431,42 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @generated
 	 */
 	@Override
+	public EList<ReportState> getReports() {
+		if (reports == null) {
+			reports = new EObjectContainmentEList<ReportState>(ReportState.class, this, ConditionsPackage.CONDITION_STATE__REPORTS);
+		}
+		return reports;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public boolean isKnown() {
+		return known;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public void setKnown(boolean newKnown) {
+		boolean oldKnown = known;
+		known = newKnown;
+		if (eNotificationRequired())
+			eNotify(new ENotificationImpl(this, Notification.SET, ConditionsPackage.CONDITION_STATE__KNOWN, oldKnown, known));
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_STATE__MATCH_ALL:
@@ -406,6 +475,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return ((InternalEList<?>)getMatchNone()).basicRemove(otherEnd, msgs);
 			case ConditionsPackage.CONDITION_STATE__EXPRESSIONS:
 				return ((InternalEList<?>)getExpressions()).basicRemove(otherEnd, msgs);
+			case ConditionsPackage.CONDITION_STATE__REPORTS:
+				return ((InternalEList<?>)getReports()).basicRemove(otherEnd, msgs);
 		}
 		return super.eInverseRemove(otherEnd, featureID, msgs);
 	}
@@ -436,6 +507,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return isRemoved();
 			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
 				return getFingerprint();
+			case ConditionsPackage.CONDITION_STATE__REPORTS:
+				return getReports();
+			case ConditionsPackage.CONDITION_STATE__KNOWN:
+				return isKnown();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -479,6 +554,13 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
 				setFingerprint((String)newValue);
 				return;
+			case ConditionsPackage.CONDITION_STATE__REPORTS:
+				getReports().clear();
+				getReports().addAll((Collection<? extends ReportState>)newValue);
+				return;
+			case ConditionsPackage.CONDITION_STATE__KNOWN:
+				setKnown((Boolean)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -518,6 +600,12 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
 				setFingerprint(FINGERPRINT_EDEFAULT);
 				return;
+			case ConditionsPackage.CONDITION_STATE__REPORTS:
+				getReports().clear();
+				return;
+			case ConditionsPackage.CONDITION_STATE__KNOWN:
+				setKnown(KNOWN_EDEFAULT);
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -548,6 +636,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return removed != REMOVED_EDEFAULT;
 			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
 				return FINGERPRINT_EDEFAULT == null ? fingerprint != null : !FINGERPRINT_EDEFAULT.equals(fingerprint);
+			case ConditionsPackage.CONDITION_STATE__REPORTS:
+				return reports != null && !reports.isEmpty();
+			case ConditionsPackage.CONDITION_STATE__KNOWN:
+				return known != KNOWN_EDEFAULT;
 		}
 		return super.eIsSet(featureID);
 	}
@@ -574,6 +666,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 		result.append(removed);
 		result.append(", fingerprint: ");
 		result.append(fingerprint);
+		result.append(", known: ");
+		result.append(known);
 		result.append(')');
 		return result.toString();
 	}

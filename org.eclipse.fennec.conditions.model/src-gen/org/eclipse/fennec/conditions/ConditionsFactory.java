@@ -61,6 +61,33 @@ public interface ConditionsFactory extends EFactory {
 	ConditionExpression createConditionExpression();
 
 	/**
+	 * Returns a new object of class '<em>Expected Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Expected Report</em>'.
+	 * @generated
+	 */
+	ExpectedReport createExpectedReport();
+
+	/**
+	 * Returns a new object of class '<em>Reporter</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Reporter</em>'.
+	 * @generated
+	 */
+	Reporter createReporter();
+
+	/**
+	 * Returns a new object of class '<em>Condition Report</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Condition Report</em>'.
+	 * @generated
+	 */
+	ConditionReport createConditionReport();
+
+	/**
 	 * Returns a new object of class '<em>Condition State</em>'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -86,6 +113,15 @@ public interface ConditionsFactory extends EFactory {
 	 * @generated
 	 */
 	ExpressionState createExpressionState();
+
+	/**
+	 * Returns a new object of class '<em>Report State</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Report State</em>'.
+	 * @generated
+	 */
+	ReportState createReportState();
 
 	/**
 	 * Returns the package supported by this factory.

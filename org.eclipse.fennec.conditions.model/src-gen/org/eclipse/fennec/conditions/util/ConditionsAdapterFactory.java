@@ -84,6 +84,18 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 				return createConditionExpressionAdapter();
 			}
 			@Override
+			public Adapter caseExpectedReport(ExpectedReport object) {
+				return createExpectedReportAdapter();
+			}
+			@Override
+			public Adapter caseReporter(Reporter object) {
+				return createReporterAdapter();
+			}
+			@Override
+			public Adapter caseConditionReport(ConditionReport object) {
+				return createConditionReportAdapter();
+			}
+			@Override
 			public Adapter caseConditionState(ConditionState object) {
 				return createConditionStateAdapter();
 			}
@@ -94,6 +106,10 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 			@Override
 			public Adapter caseExpressionState(ExpressionState object) {
 				return createExpressionStateAdapter();
+			}
+			@Override
+			public Adapter caseReportState(ReportState object) {
+				return createReportStateAdapter();
 			}
 			@Override
 			public Adapter defaultCase(EObject object) {
@@ -172,6 +188,48 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 	}
 
 	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ExpectedReport <em>Expected Report</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.ExpectedReport
+	 * @generated
+	 */
+	public Adapter createExpectedReportAdapter() {
+		return null;
+	}
+
+	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.Reporter <em>Reporter</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.Reporter
+	 * @generated
+	 */
+	public Adapter createReporterAdapter() {
+		return null;
+	}
+
+	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ConditionReport <em>Condition Report</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.ConditionReport
+	 * @generated
+	 */
+	public Adapter createConditionReportAdapter() {
+		return null;
+	}
+
+	/**
 	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ConditionState <em>Condition State</em>}'.
 	 * <!-- begin-user-doc -->
 	 * This default implementation returns null so that we can easily ignore cases;
@@ -210,6 +268,20 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 	 * @generated
 	 */
 	public Adapter createExpressionStateAdapter() {
+		return null;
+	}
+
+	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ReportState <em>Report State</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.ReportState
+	 * @generated
+	 */
+	public Adapter createReportStateAdapter() {
 		return null;
 	}
 

@@ -170,6 +170,7 @@ axis:
 | `service-consumer` | look up, `BrokerSessions` (`/consumers`), read the tags (`Tags`: tree, `find`, `tagsOf`) | only its own session |
 | `service-admin` | curate the catalog (deprecate, remove), the registry snapshot (`/registry`), change the tags ([Tags](TAGS.md)) | everything |
 | `condition-admin` | define and remove the conditions everybody can wait for ([Conditions](CONDITIONS.md)) | everything there |
+| `condition-reporter` | report what conditions expect ([Conditions](CONDITIONS.md#reports)); not included in `condition-admin` | a condition can name whose word counts, by subject and issuer |
 | `tags-consumer` | read the registry through the tag facade (`/scoped/<tag>/…`) — and nothing of the raw API | which tags: a policy in front of it ([OPA and a gateway](TAGS_OPA.md)) |
 | *any authenticated caller* | read the catalog, the event stream | — |
 

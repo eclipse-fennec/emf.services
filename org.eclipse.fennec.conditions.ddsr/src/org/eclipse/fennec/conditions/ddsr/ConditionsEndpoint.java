@@ -17,8 +17,13 @@ import java.util.List;
 import java.util.concurrent.Flow;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
+import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.service.ConditionService;
+import org.eclipse.fennec.services.Principal;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.invocation.Broadcast;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -89,5 +94,17 @@ public final class ConditionsEndpoint {
 
 	public void unregisterForSession(String consumerId, String id) {
 		sessions.unregister(consumerId, id);
+	}
+
+	/** Who reports is whom the credential of this call names, never what the call says. */
+	public void report(ConditionReport report) {
+		Principal caller = CallPrincipal.current();
+		Reporter by = null;
+		if (caller != null) {
+			by = ConditionsFactory.eINSTANCE.createReporter();
+			by.setSubject(caller.getSubject());
+			by.setIssuer(caller.getIssuer());
+		}
+		conditions.report(by, report);
 	}
 }

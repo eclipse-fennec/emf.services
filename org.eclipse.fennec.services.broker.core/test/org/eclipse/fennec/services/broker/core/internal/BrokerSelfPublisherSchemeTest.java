@@ -66,6 +66,10 @@ class BrokerSelfPublisherSchemeTest {
 	}
 
 	private static BrokerSelfPublisher.Config config(String mode, String issuer) {
+		return config(mode, issuer, "http://localhost:8887/ddsr/rest");
+	}
+
+	static BrokerSelfPublisher.Config config(String mode, String issuer, String publicUrl) {
 		return new BrokerSelfPublisher.Config() {
 			@Override
 			public Class<? extends Annotation> annotationType() {
@@ -74,7 +78,7 @@ class BrokerSelfPublisherSchemeTest {
 
 			@Override
 			public String public_url() {
-				return "http://localhost:8887/ddsr/rest";
+				return publicUrl;
 			}
 
 			@Override

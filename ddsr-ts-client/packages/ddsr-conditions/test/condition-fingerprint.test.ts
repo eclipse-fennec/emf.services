@@ -53,6 +53,11 @@ function shop(): ConditionDefinition {
     identity.reporters.push(reporter);
   }
   definition.reports.push(identity);
+  for (const id of ['login-ready', 'fennec.services.ready']) {
+    const expected = factory.createExpectedCondition();
+    expected.id = id;
+    definition.conditions.push(expected);
+  }
   return definition;
 }
 
@@ -61,13 +66,15 @@ const FORM = [
   'C|holdSeconds=10',
   '  all|InstallmentPlan|filter=(\\|(payment.scheme=card)(region=eu))|minimum=2',
   '  all|Payment|filter=|minimum=1',
+  '  c|fennec.services.ready',
+  '  c|login-ready',
   '  none|Maintenance|filter=|minimum=1',
   '  p|label|value=Grüße\\nan alle',
   '  r|identity-ready|by=login|of=CN=Our CA,O=Shop|by=login|of=https://issuer/realms/shop',
   '  r|store-ready',
   '  x|back\\\\slash|expression=true',
 ].join('\n');
-const FINGERPRINT = 'cd1:d9a235df09dad1fed2104a27b67c36616efe654354333638165c429a4d10c846';
+const FINGERPRINT = 'cd1:97737389a3adb35ceb75a02fa3d33b0245c32c9b42df3baf1e89a60a22dbc86d';
 
 describe('the fingerprint of a condition', () => {
   it('is the one Java computes', () => {

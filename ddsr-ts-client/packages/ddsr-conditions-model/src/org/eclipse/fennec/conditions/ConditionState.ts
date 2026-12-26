@@ -9,6 +9,7 @@ import type { EObject, EList, BasicEObject, EClass, EStructuralFeature } from '@
 import type { MatchState } from './MatchState.js';
 import type { ExpressionState } from './ExpressionState.js';
 import type { ReportState } from './ReportState.js';
+import type { ExpectedConditionState } from './ExpectedConditionState.js';
 
 /**
  * ConditionState
@@ -26,5 +27,6 @@ export interface ConditionState extends EObject {
   fingerprint?: string;
   reports: EList<ReportState>;
   known?: boolean;
+  conditions: EList<ExpectedConditionState>;
 
 }

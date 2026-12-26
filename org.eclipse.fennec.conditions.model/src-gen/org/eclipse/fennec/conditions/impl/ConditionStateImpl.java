@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.util.InternalEList;
 
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedConditionState;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
 import org.eclipse.fennec.conditions.ReportState;
@@ -44,6 +45,7 @@ import org.eclipse.fennec.conditions.ReportState;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getFingerprint <em>Fingerprint</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getReports <em>Reports</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isKnown <em>Known</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getConditions <em>Conditions</em>}</li>
  * </ul>
  *
  * @generated
@@ -228,6 +230,16 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @ordered
 	 */
 	protected boolean known = KNOWN_EDEFAULT;
+
+	/**
+	 * The cached value of the '{@link #getConditions() <em>Conditions</em>}' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getConditions()
+	 * @generated
+	 * @ordered
+	 */
+	protected EList<ExpectedConditionState> conditions;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -467,6 +479,19 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @generated
 	 */
 	@Override
+	public EList<ExpectedConditionState> getConditions() {
+		if (conditions == null) {
+			conditions = new EObjectContainmentEList<ExpectedConditionState>(ExpectedConditionState.class, this, ConditionsPackage.CONDITION_STATE__CONDITIONS);
+		}
+		return conditions;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_STATE__MATCH_ALL:
@@ -477,6 +502,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return ((InternalEList<?>)getExpressions()).basicRemove(otherEnd, msgs);
 			case ConditionsPackage.CONDITION_STATE__REPORTS:
 				return ((InternalEList<?>)getReports()).basicRemove(otherEnd, msgs);
+			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
+				return ((InternalEList<?>)getConditions()).basicRemove(otherEnd, msgs);
 		}
 		return super.eInverseRemove(otherEnd, featureID, msgs);
 	}
@@ -511,6 +538,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return getReports();
 			case ConditionsPackage.CONDITION_STATE__KNOWN:
 				return isKnown();
+			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
+				return getConditions();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -561,6 +590,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__KNOWN:
 				setKnown((Boolean)newValue);
 				return;
+			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
+				getConditions().clear();
+				getConditions().addAll((Collection<? extends ExpectedConditionState>)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -606,6 +639,9 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__KNOWN:
 				setKnown(KNOWN_EDEFAULT);
 				return;
+			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
+				getConditions().clear();
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -640,6 +676,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return reports != null && !reports.isEmpty();
 			case ConditionsPackage.CONDITION_STATE__KNOWN:
 				return known != KNOWN_EDEFAULT;
+			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
+				return conditions != null && !conditions.isEmpty();
 		}
 		return super.eIsSet(featureID);
 	}

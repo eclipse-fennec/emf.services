@@ -10,6 +10,7 @@ import type { ConditionProperty } from './ConditionProperty.js';
 import type { ServiceMatch } from './ServiceMatch.js';
 import type { ConditionExpression } from './ConditionExpression.js';
 import type { ExpectedReport } from './ExpectedReport.js';
+import type { ExpectedCondition } from './ExpectedCondition.js';
 
 /**
  * ConditionDefinition
@@ -24,5 +25,6 @@ export interface ConditionDefinition extends EObject {
   expressions: EList<ConditionExpression>;
   holdSeconds?: number;
   reports: EList<ExpectedReport>;
+  conditions: EList<ExpectedCondition>;
 
 }

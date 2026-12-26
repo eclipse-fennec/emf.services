@@ -394,7 +394,7 @@ export class RemoteConditions {
     if (revision <= watch.revision) return;
     watch.revision = revision;
     if (state.known === false) {
-      this.say(watch, 'is unknown until what it expects was reported again');
+      this.say(watch, 'cannot be said yet, the broker has just started');
       this.unknown(watch);
       return;
     }

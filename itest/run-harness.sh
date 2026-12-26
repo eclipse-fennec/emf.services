@@ -891,6 +891,8 @@ co_status 404 DELETE "$CO_URL/conditions/condition?id=fennec.services.ready"
 echo "  ✓ conditions-ready: the broker says itself when it can be used, and nobody else can say it"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition probed '<reports name="probe-ready"/>')"
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition whole '<conditions id="fennec.services.ready"/><conditions id="probed"/>')"
+co_status 400 PUT "$CO_URL/conditions/condition" -d "$(condition probed '<reports name="probe-ready"/><conditions id="whole"/>')"
 co_status 400 PUT "$CO_URL/conditions/report" -d "nonsense"
 co_status 400 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "<nonsense"
 co_status 409 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "$(condition mine)"
@@ -918,11 +920,12 @@ if grep -q "what waits for .* started" "$WORK/client-co.log"; then
   echo "SCENARIO CO FAILED: a component started before there was a Payment"; exit 1
 fi
 
-wait_for_probed() { # when: the TypeScript client reports probe-ready
+wait_for_probed() { # when: the TypeScript client reports probe-ready, and what expects that condition holds too
   local states=""
   for _ in $(seq 60); do
     states=$(curl -sf "$CO_URL/conditions/states" || true)
-    grep -q 'conditionId="probed" satisfied="true"' <<<"$states" && return
+    grep -q 'conditionId="probed" satisfied="true"' <<<"$states" \
+      && grep -q 'conditionId="whole" satisfied="true"' <<<"$states" && return
     sleep 1
   done
   echo "SCENARIO CO FAILED: what TypeScript reports does not count $1"; echo "$states"; exit 1

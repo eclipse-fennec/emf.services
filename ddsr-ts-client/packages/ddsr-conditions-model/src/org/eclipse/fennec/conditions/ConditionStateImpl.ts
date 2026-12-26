@@ -11,6 +11,7 @@ import type { EClass, EStructuralFeature, EList, EReference } from '@emfts/core'
 import type { MatchState } from './MatchState.js';
 import type { ExpressionState } from './ExpressionState.js';
 import type { ReportState } from './ReportState.js';
+import type { ExpectedConditionState } from './ExpectedConditionState.js';
 import type { ConditionState } from './ConditionState.js';
 import { ConditionsPackage } from './ConditionsPackage.js';
 
@@ -31,6 +32,7 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   static readonly FINGERPRINT: number = 8;
   static readonly REPORTS: number = 9;
   static readonly KNOWN: number = 10;
+  static readonly CONDITIONS: number = 11;
 
   // Private fields
   private _conditionId: string = "";
@@ -44,6 +46,7 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   private _fingerprint?: string;
   private _reports!: EList<ReportState>;
   private _known: boolean = true;
+  private _conditions!: EList<ExpectedConditionState>;
 
   /**
    * Returns the EClass of this object
@@ -249,6 +252,13 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
     }
   }
 
+  get conditions(): EList<ExpectedConditionState> {
+    if (!this._conditions) {
+      this._conditions = createContainmentEList<any>(this, this.eClass().getEStructuralFeature('conditions') as EReference);
+    }
+    return this._conditions;
+  }
+
   // Reflective API
 
   /**
@@ -279,6 +289,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this.reports;
       case ConditionStateImpl.KNOWN:
         return this.known;
+      case ConditionStateImpl.CONDITIONS:
+        return this.conditions;
       default:
         return super.eGet(feature);
     }
@@ -338,6 +350,11 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         this.known = newValue as boolean;
         super.eSet(feature, newValue);
         break;
+      case ConditionStateImpl.CONDITIONS:
+        this.conditions.clear();
+        this.conditions.addAll(newValue as any[]);
+        super.eSet(feature, newValue);
+        break;
       default:
         super.eSet(feature, newValue);
     }
@@ -371,6 +388,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this._reports !== undefined && !this._reports.isEmpty();
       case ConditionStateImpl.KNOWN:
         return this._known !== true;
+      case ConditionStateImpl.CONDITIONS:
+        return this._conditions !== undefined && !this._conditions.isEmpty();
       default:
         return super.eIsSet(feature);
     }
@@ -414,6 +433,9 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return;
       case ConditionStateImpl.KNOWN:
         this._known = true;
+        return;
+      case ConditionStateImpl.CONDITIONS:
+        if (this._conditions) this._conditions.clear();
         return;
       default:
         super.eUnset(feature);

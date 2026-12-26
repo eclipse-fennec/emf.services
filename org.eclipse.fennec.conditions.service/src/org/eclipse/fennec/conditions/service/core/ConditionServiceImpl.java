@@ -18,7 +18,9 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +34,7 @@ import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EObject;
@@ -42,6 +45,8 @@ import org.eclipse.fennec.conditions.ConditionExpression;
 import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.ExpectedCondition;
+import org.eclipse.fennec.conditions.ExpectedConditionState;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
 import org.eclipse.fennec.conditions.Reporter;
@@ -133,7 +138,9 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		this.graceEnds = nanos.getAsLong() + TimeUnit.SECONDS.toNanos(graceSeconds);
 		ConditionDefinition own = ConditionsFactory.eINSTANCE.createConditionDefinition();
 		own.setId(READY);
-		conditions.put(READY, new Tracked(own, null, now()));
+		Tracked readiness = new Tracked(own, null, now());
+		readiness.known = false;
+		conditions.put(READY, readiness);
 		try {
 			for (ConditionDefinition definition : store.load()) {
 				if (definition.getId().startsWith(RESERVED)) {
@@ -157,6 +164,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			ready = isReady;
 			if (!closed) {
 				settle(conditions.get(READY));
+				settleExpecting();
 			}
 		}
 	}
@@ -249,6 +257,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 				throw new InvalidConditionException(
 						"'" + owner + "' has " + MOST_PER_OWNER + " conditions already, which is as many as one may");
 			}
+			refuseCircle(definition);
 			Tracked tracked = new Tracked(definition, owner, now());
 			if (before != null) {
 				tracked.satisfied = before.satisfied;
@@ -258,14 +267,37 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
 			next.put(definition.getId(), tracked);
 			replace(next, owner == null);
-			tracked.known = !waitsForReports(tracked);
+			tracked.known = !isTooEarly(tracked);
 			if (tracked.satisfied != (tracked.known && tracked.fulfilled())) {
 				// Another definition, not an interruption: nothing is held.
 				tracked.turn();
 			}
 			tell(tracked);
+			settleExpecting();
 			return tracked.state();
 		}
+	}
+
+	/** Nobody else's condition can lead back to one of an owner: an expected id names one that is kept. */
+	private void refuseCircle(ConditionDefinition definition) {
+		List<String> way = new ArrayList<>(List.of(definition.getId()));
+		if (leadsBack(definition, definition.getId(), way, new HashSet<>())) {
+			throw new InvalidConditionException(
+					"condition '" + definition.getId() + "' would expect itself: " + String.join(" -> ", way));
+		}
+	}
+
+	private boolean leadsBack(ConditionDefinition from, String id, List<String> way, Set<String> seen) {
+		for (ExpectedCondition expected : from.getConditions()) {
+			way.add(expected.getId());
+			Tracked next = conditions.get(expected.getId());
+			if (expected.getId().equals(id)
+					|| next != null && seen.add(expected.getId()) && leadsBack(next.definition, id, way, seen)) {
+				return true;
+			}
+			way.removeLast();
+		}
+		return false;
 	}
 
 	@Override
@@ -313,6 +345,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		tracked.since = now();
 		tracked.removed = true;
 		tell(tracked);
+		settleExpecting();
 	}
 
 	@Override
@@ -373,13 +406,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 					return;
 				}
 				Services services = new Services();
-				for (Tracked tracked : conditions.values()) {
-					tracked.look(services);
-					settle(tracked);
-				}
+				conditions.values().forEach(tracked -> tracked.look(services));
+				expectedFirst().forEach(this::settle);
 				if (!evaluated) {
 					evaluated = true;
 					settle(conditions.get(READY));
+					settleExpecting();
 				}
 			}
 		} catch (RuntimeException failure) {
@@ -388,9 +420,33 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 	}
 
+	/** After one condition changed: what others say about the services is as it was. */
+	private void settleExpecting() {
+		expectedFirst().filter(tracked -> !tracked.definition.getConditions().isEmpty()).forEach(this::settle);
+	}
+
+	/**
+	 * Every condition after those it expects, so that none turns on what
+	 * another one is about to stop saying.
+	 */
+	private Stream<Tracked> expectedFirst() {
+		Set<Tracked> ordered = new LinkedHashSet<>();
+		conditions.values().forEach(tracked -> order(tracked, ordered, new HashSet<>()));
+		return ordered.stream();
+	}
+
+	private void order(Tracked tracked, Set<Tracked> ordered, Set<Tracked> underWay) {
+		// Under way already only in a file somebody wrote a circle into.
+		if (tracked == null || ordered.contains(tracked) || !underWay.add(tracked)) {
+			return;
+		}
+		tracked.definition.getConditions().forEach(expected -> order(conditions.get(expected.getId()), ordered, underWay));
+		ordered.add(tracked);
+	}
+
 	/** Turns the condition if its entries say so and its hold time is over. */
 	private void settle(Tracked tracked) {
-		if (waitsForReports(tracked)) {
+		if (isTooEarly(tracked)) {
 			if (tracked.known) {
 				tracked.known = false;
 				tell(tracked);
@@ -425,12 +481,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 	/**
 	 * Whether it cannot be said yet: this service has just started, and all
-	 * that is missing are reports nobody said the opposite of. A condition
+	 * that is missing may just not have come yet. A condition
 	 * that held before stays what it is, the grace is for the start only.
 	 */
-	private boolean waitsForReports(Tracked tracked) {
+	private boolean isTooEarly(Tracked tracked) {
 		long left = graceEnds - nanos.getAsLong();
-		if (left <= 0 || tracked.satisfied || !tracked.lacksOnlyReports()) {
+		if (left <= 0 || tracked.satisfied || !tracked.lacksOnlyTime()) {
 			return false;
 		}
 		later(left);
@@ -528,13 +584,28 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			if (isOwn()) {
 				return ready && evaluated;
 			}
-			return servicesFulfilled() && reported.stream().allMatch(found -> found.state().isFulfilled());
+			return servicesFulfilled() && reported.stream().allMatch(found -> found.state().isFulfilled())
+					&& expected().allMatch(ExpectedConditionState::isFulfilled);
 		}
 
-		/** Of the reports some are missing, and none says no. */
-		boolean lacksOnlyReports() {
-			return servicesFulfilled() && reported.stream().anyMatch(Reports.Found::missing)
-					&& reported.stream().allMatch(found -> found.missing() || found.state().isFulfilled());
+		/** Something has not come yet, and nothing says no. */
+		boolean lacksOnlyTime() {
+			return !fulfilled() && servicesFulfilled()
+					&& reported.stream().allMatch(found -> found.missing() || found.state().isFulfilled())
+					&& expected().allMatch(state -> !state.isKnown() || state.isFulfilled());
+		}
+
+		/** How the expected conditions stand right now, not when the services were looked at. */
+		private Stream<ExpectedConditionState> expected() {
+			return definition.getConditions().stream().map(entry -> {
+				ExpectedConditionState state = ConditionsFactory.eINSTANCE.createExpectedConditionState();
+				state.setId(entry.getId());
+				Tracked other = conditions.get(entry.getId());
+				state.setRegistered(other != null);
+				state.setKnown(other == null || other.known);
+				state.setFulfilled(other != null && other.satisfied);
+				return state;
+			});
 		}
 
 		private boolean servicesFulfilled() {
@@ -563,6 +634,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			state.getExpressions().addAll(EcoreUtil.copyAll(expressionsFound));
 			// Asked again: a repeated or reworded report is no reason to evaluate.
 			definition.getReports().forEach(expected -> state.getReports().add(reports.find(expected).state()));
+			expected().forEach(state.getConditions()::add);
 			return state;
 		}
 	}
@@ -604,6 +676,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 		entries(definition.getMatchAll());
 		entries(definition.getMatchNone());
+		for (ExpectedCondition expected : definition.getConditions()) {
+			if (expected.getId().contains(SEPARATOR)) {
+				throw new InvalidConditionException("condition '" + definition.getId() + "' expects '" + expected.getId()
+						+ "', which belongs to an owner and would come and go with them");
+			}
+		}
 		for (ConditionExpression entry : definition.getExpressions()) {
 			try {
 				expressions.check(entry.getExpression());
@@ -662,7 +740,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 		ConditionState state = tracked.state();
 		LOG.fine(() -> "[Conditions] " + state.getConditionId() + (state.isRemoved() ? " is removed"
-				: !state.isKnown() ? " is unknown until its reports came"
+				: !state.isKnown() ? " is not known yet"
 				: state.isSatisfied() ? " is satisfied" : " is not satisfied"));
 		worker.execute(() -> {
 			for (Consumer<ConditionState> listener : listeners) {

@@ -22,6 +22,7 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
 import org.eclipse.fennec.conditions.ConditionProperty;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedCondition;
 import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.ServiceMatch;
 
@@ -41,6 +42,7 @@ import org.eclipse.fennec.conditions.ServiceMatch;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getHoldSeconds <em>Hold Seconds</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getReports <em>Reports</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionDefinitionImpl#getConditions <em>Conditions</em>}</li>
  * </ul>
  *
  * @generated
@@ -155,6 +157,16 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 	 * @ordered
 	 */
 	protected EList<ExpectedReport> reports;
+
+	/**
+	 * The cached value of the '{@link #getConditions() <em>Conditions</em>}' containment reference list.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getConditions()
+	 * @generated
+	 * @ordered
+	 */
+	protected EList<ExpectedCondition> conditions;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -315,6 +327,19 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 	 * @generated
 	 */
 	@Override
+	public EList<ExpectedCondition> getConditions() {
+		if (conditions == null) {
+			conditions = new EObjectContainmentEList<ExpectedCondition>(ExpectedCondition.class, this, ConditionsPackage.CONDITION_DEFINITION__CONDITIONS);
+		}
+		return conditions;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_DEFINITION__PROPERTIES:
@@ -327,6 +352,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return ((InternalEList<?>)getExpressions()).basicRemove(otherEnd, msgs);
 			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
 				return ((InternalEList<?>)getReports()).basicRemove(otherEnd, msgs);
+			case ConditionsPackage.CONDITION_DEFINITION__CONDITIONS:
+				return ((InternalEList<?>)getConditions()).basicRemove(otherEnd, msgs);
 		}
 		return super.eInverseRemove(otherEnd, featureID, msgs);
 	}
@@ -355,6 +382,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return getHoldSeconds();
 			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
 				return getReports();
+			case ConditionsPackage.CONDITION_DEFINITION__CONDITIONS:
+				return getConditions();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -397,6 +426,10 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				getReports().clear();
 				getReports().addAll((Collection<? extends ExpectedReport>)newValue);
 				return;
+			case ConditionsPackage.CONDITION_DEFINITION__CONDITIONS:
+				getConditions().clear();
+				getConditions().addAll((Collection<? extends ExpectedCondition>)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -433,6 +466,9 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
 				getReports().clear();
 				return;
+			case ConditionsPackage.CONDITION_DEFINITION__CONDITIONS:
+				getConditions().clear();
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -461,6 +497,8 @@ public class ConditionDefinitionImpl extends MinimalEObjectImpl.Container implem
 				return holdSeconds != HOLD_SECONDS_EDEFAULT;
 			case ConditionsPackage.CONDITION_DEFINITION__REPORTS:
 				return reports != null && !reports.isEmpty();
+			case ConditionsPackage.CONDITION_DEFINITION__CONDITIONS:
+				return conditions != null && !conditions.isEmpty();
 		}
 		return super.eIsSet(featureID);
 	}

@@ -61,12 +61,14 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 			case ConditionsPackage.SERVICE_MATCH: return createServiceMatch();
 			case ConditionsPackage.CONDITION_EXPRESSION: return createConditionExpression();
 			case ConditionsPackage.EXPECTED_REPORT: return createExpectedReport();
+			case ConditionsPackage.EXPECTED_CONDITION: return createExpectedCondition();
 			case ConditionsPackage.REPORTER: return createReporter();
 			case ConditionsPackage.CONDITION_REPORT: return createConditionReport();
 			case ConditionsPackage.CONDITION_STATE: return createConditionState();
 			case ConditionsPackage.MATCH_STATE: return createMatchState();
 			case ConditionsPackage.EXPRESSION_STATE: return createExpressionState();
 			case ConditionsPackage.REPORT_STATE: return createReportState();
+			case ConditionsPackage.EXPECTED_CONDITION_STATE: return createExpectedConditionState();
 			default:
 				throw new IllegalArgumentException("The class '" + eClass.getName() + "' is not a valid classifier");
 		}
@@ -133,6 +135,17 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 	 * @generated
 	 */
 	@Override
+	public ExpectedCondition createExpectedCondition() {
+		ExpectedConditionImpl expectedCondition = new ExpectedConditionImpl();
+		return expectedCondition;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public Reporter createReporter() {
 		ReporterImpl reporter = new ReporterImpl();
 		return reporter;
@@ -191,6 +204,17 @@ public class ConditionsFactoryImpl extends EFactoryImpl implements ConditionsFac
 	public ReportState createReportState() {
 		ReportStateImpl reportState = new ReportStateImpl();
 		return reportState;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public ExpectedConditionState createExpectedConditionState() {
+		ExpectedConditionStateImpl expectedConditionState = new ExpectedConditionStateImpl();
+		return expectedConditionState;
 	}
 
 	/**

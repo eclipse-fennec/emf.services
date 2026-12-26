@@ -34,18 +34,42 @@ final class OpenStreams {
 
 	private static final Set<Runnable> OPEN = ConcurrentHashMap.newKeySet();
 
-	private OpenStreams() {
-	}
+	/** The open streams of one served contract, which end when it is withdrawn. */
+	private final Set<Runnable> mine = ConcurrentHashMap.newKeySet();
+
+	private boolean closed;
 
 	/**
-	 * A stream is open until the returned handle is closed.
+	 * A stream is open until the returned handle is closed. One that comes
+	 * after {@link #close()} is ended at once.
 	 *
 	 * @param end ends the stream without an {@code end} frame, so that a
 	 *            receiver takes it as aborted and connects again
 	 */
-	static AutoCloseable open(Runnable end) {
+	AutoCloseable open(Runnable end) {
 		OPEN.add(end);
-		return () -> OPEN.remove(end);
+		boolean late;
+		synchronized (this) {
+			mine.add(end);
+			late = closed;
+		}
+		if (late) {
+			end.run();
+		}
+		return () -> {
+			OPEN.remove(end);
+			mine.remove(end);
+		};
+	}
+
+	/** Ends the streams of this contract: nobody serves it any more. */
+	void close() {
+		synchronized (this) {
+			closed = true;
+		}
+		for (Runnable end : Set.copyOf(mine)) {
+			end.run();
+		}
 	}
 
 	/** Ends every open stream. */

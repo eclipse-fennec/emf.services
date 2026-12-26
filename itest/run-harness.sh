@@ -611,9 +611,12 @@ log "Scenario N: the developer's broker, open"
 OPEN_URL="http://localhost:8897/ddsr/rest"
 require_port_free 8897
 require_port_free 9093
+# With its console, so that something can change on it further down.
+rm -f "$WORK/broker-open.in" && mkfifo "$WORK/broker-open.in"
+exec {OPEN_CONSOLE}<>"$WORK/broker-open.in"
 (cd "$WORK" && mkdir -p broker-open && cd broker-open \
   && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$OPEN_URL" \
-       java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-open.log" 2>&1 &
+       java -jar "$BROKER_JAR") <"$WORK/broker-open.in" >"$WORK/broker-open.log" 2>&1 &
 OPEN_PID=$!
 PIDS+=("$OPEN_PID")
 wait_for_url "$OPEN_URL/catalog" 60
@@ -629,9 +632,41 @@ LISTED=$(curl -sf "$OPEN_URL/references?interface=Payment") \
   || { echo "SCENARIO N FAILED: the open broker's lookup did not answer"; exit 1; }
 grep -q 'payments-ts' <<<"$LISTED" \
   || { echo "SCENARIO N FAILED: the open broker does not list the provider"; echo "$LISTED" | head -c 2000; exit 1; }
-kill "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
-wait "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
-echo "Scenario N OK: no token anywhere — published, and listed to a caller without one"
+
+# An open event stream must not hold up the whiteboard (#417). Something
+# else changes on it — the bundle of the tags goes and comes back — and it
+# then reloads every application, that of the stream too.
+curl -sN "$OPEN_URL/events" >"$WORK/open-stream.txt" 2>/dev/null &
+OPEN_STREAM_PID=$!
+PIDS+=("$OPEN_STREAM_PID")
+wait_for_line "$WORK/open-stream.txt" "connected" 20
+printf 'lb -s tags.ddsr\n' >&"$OPEN_CONSOLE"
+wait_for_line "$WORK/broker-open.log" 'Active *|.*fennec\.tags\.ddsr' 20
+TAGS_BUNDLE=$(grep -oE '^ *[0-9]+\|Active.*fennec\.tags\.ddsr' "$WORK/broker-open.log" | tail -1 | grep -oE '^ *[0-9]+' | tr -d ' ')
+answers() { # answers <path> <status>: within 20 s, and never hanging
+  local status
+  for _ in $(seq 20); do
+    status=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$OPEN_URL/$1") || true
+    [ "$status" = "$2" ] && return 0
+    sleep 1
+  done
+  echo "SCENARIO N FAILED: /$1 answered $status instead of $2 while an event stream was open"
+  return 1
+}
+printf 'stop %s\n' "$TAGS_BUNDLE" >&"$OPEN_CONSOLE"
+answers tags/tree 503 || exit 1
+printf 'start %s\n' "$TAGS_BUNDLE" >&"$OPEN_CONSOLE"
+answers tags/tree 200 || exit 1
+answers catalog 200 || exit 1
+curl -sN -m 3 "$OPEN_URL/events" >"$WORK/open-stream-2.txt" 2>/dev/null || true
+grep -q "connected" "$WORK/open-stream-2.txt" \
+  || { echo "SCENARIO N FAILED: a second event stream did not come up beside the first"; exit 1; }
+kill -0 "$OPEN_STREAM_PID" 2>/dev/null \
+  || { echo "SCENARIO N FAILED: the open event stream did not outlast the reload"; exit 1; }
+kill "$OPEN_STREAM_PID" "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
+wait "$OPEN_STREAM_PID" "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
+exec {OPEN_CONSOLE}>&-
+echo "Scenario N OK: no token anywhere — published, and listed to a caller without one; an open event stream held nothing up"
 
 # ============================================================ Scenario W
 log "Scenario W: tags beside the broker"

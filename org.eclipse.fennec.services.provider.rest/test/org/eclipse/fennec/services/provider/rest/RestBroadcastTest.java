@@ -139,7 +139,7 @@ class RestBroadcastTest {
 	@Test
 	void latestWinsTheFastReceiverGetsEverythingTheSlowOneWhatItsBufferHeld() throws Exception {
 		Source source = new Source(50);
-		RestBroadcast broadcast = new RestBroadcast(source::run, TEXT, OverflowPolicy.DISCARD_OLDEST, 4, "readings");
+		RestBroadcast broadcast = new RestBroadcast(source::run, TEXT, OverflowPolicy.DISCARD_OLDEST, 4, "readings", new OpenStreams());
 		ByteArrayOutputStream fast = new ByteArrayOutputStream();
 		Stuck slow = new Stuck();
 		Future<?> fastDone = receive(broadcast.receiver(), fast);
@@ -163,7 +163,7 @@ class RestBroadcastTest {
 	@Test
 	void mustNotLoseTheSlowReceiverFailsAndTheFastOneGoesOn() throws Exception {
 		Source source = new Source(50);
-		RestBroadcast broadcast = new RestBroadcast(source::run, TEXT, OverflowPolicy.FAIL, 4, "readings");
+		RestBroadcast broadcast = new RestBroadcast(source::run, TEXT, OverflowPolicy.FAIL, 4, "readings", new OpenStreams());
 		ByteArrayOutputStream fast = new ByteArrayOutputStream();
 		Stuck slow = new Stuck();
 		Future<?> fastDone = receive(broadcast.receiver(), fast);
@@ -189,7 +189,7 @@ class RestBroadcastTest {
 	@Test
 	void aQuietStreamEndsWhenTheOpenStreamsAreEnded() throws Exception {
 		Source quiet = new Source(1);
-		RestBroadcast broadcast = new RestBroadcast(quiet::run, TEXT, OverflowPolicy.FAIL, 4, "readings");
+		RestBroadcast broadcast = new RestBroadcast(quiet::run, TEXT, OverflowPolicy.FAIL, 4, "readings", new OpenStreams());
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		Future<?> done = receive(broadcast.receiver(), out);
 		Thread.sleep(200);

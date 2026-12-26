@@ -90,6 +90,8 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.container.AsyncResponse;
+import jakarta.ws.rs.container.Suspended;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import io.cloudevents.model.ce.CloudEvent;
@@ -152,6 +154,8 @@ public class RestDispatcher {
 	/** Seconds a caller turned away for a concurrent large body is told to wait. */
 	static final int RETRY_AFTER_SECONDS = 5;
 	private final Map<String, RestBroadcast> broadcasts = new ConcurrentHashMap<>();
+
+	private final OpenStreams streams = new OpenStreams();
 
 	/**
 	 * What an application serving a dispatcher tells Jersey: buffer
@@ -233,8 +237,9 @@ public class RestDispatcher {
 	 * one a distribution of the same document would give: the same
 	 * placement, the same documents, the same stream frames.
 	 *
-	 * <p>The caller routes a request here through the four annotated
-	 * methods, with the path taken relative to the flavor's base.
+	 * <p>The caller routes a request here with
+	 * {@link #get(String, UriInfo, HttpHeaders)}, the path taken relative to
+	 * the flavor's base, and sends the answer with {@link StreamAnswers}.
 	 *
 	 * @param mode the authentication mode the serving application states —
 	 *        {@code bearer}, {@code bearer-optional}, {@code mtls} or
@@ -265,29 +270,47 @@ public class RestDispatcher {
 
 	@GET
 	@Path("{path:.*}")
-	public Response get(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
-		return dispatch("GET", path, query(uriInfo), headers::getHeaderString, null);
+	public void get(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+			@Suspended AsyncResponse response) {
+		StreamAnswers.send(dispatch("GET", path, query(uriInfo), headers::getHeaderString, null), response);
 	}
 
 	@POST
 	@Path("{path:.*}")
-	public Response post(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
-			InputStream entity) {
-		return dispatch("POST", path, query(uriInfo), headers::getHeaderString, entity);
+	public void post(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+			@Suspended AsyncResponse response, InputStream entity) {
+		StreamAnswers.send(dispatch("POST", path, query(uriInfo), headers::getHeaderString, entity), response);
 	}
 
 	@PUT
 	@Path("{path:.*}")
-	public Response put(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
-			InputStream entity) {
-		return dispatch("PUT", path, query(uriInfo), headers::getHeaderString, entity);
+	public void put(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+			@Suspended AsyncResponse response, InputStream entity) {
+		StreamAnswers.send(dispatch("PUT", path, query(uriInfo), headers::getHeaderString, entity), response);
 	}
 
 	@DELETE
 	@Path("{path:.*}")
-	public Response delete(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
-			InputStream entity) {
-		return dispatch("DELETE", path, query(uriInfo), headers::getHeaderString, entity);
+	public void delete(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+			@Suspended AsyncResponse response, InputStream entity) {
+		StreamAnswers.send(dispatch("DELETE", path, query(uriInfo), headers::getHeaderString, entity), response);
+	}
+
+	/**
+	 * A reading request, answered to the caller: for a resource that serves
+	 * a contract under paths of its own ({@link #serving}). An answer that
+	 * may be a stream is sent with {@link StreamAnswers}.
+	 */
+	public Response get(String path, UriInfo uriInfo, HttpHeaders headers) {
+		return dispatch("GET", path, query(uriInfo), headers::getHeaderString, null);
+	}
+
+	/**
+	 * Ends the streams of this contract, once it is no longer served. An
+	 * application that is only reloaded keeps them.
+	 */
+	public void close() {
+		streams.close();
 	}
 
 	private static Function<String, List<String>> query(UriInfo uriInfo) {
@@ -548,7 +571,7 @@ public class RestDispatcher {
 			values = Flows.failed(failure);
 		}
 		SseStream body = new SseStream(values, encoderFor(operationFlavor, operation, CloudEvents.TYPE_INVOKE_REPLY),
-				() -> release(serviceObjects, service));
+				() -> release(serviceObjects, service), streams);
 		return Response.ok(body, RestStreams.MEDIA_TYPE).build();
 	}
 
@@ -562,7 +585,7 @@ public class RestDispatcher {
 				name -> new RestBroadcast(() -> broadcastSource(operation),
 						encoderFor(operationFlavor, operation, CloudEvents.TYPE_BROADCAST),
 						operation.getReturnValue().getOverflow(), RestBroadcast.BUFFER,
-						"the broadcast of " + contract + "/" + name));
+						"the broadcast of " + contract + "/" + name, streams));
 	}
 
 	/**

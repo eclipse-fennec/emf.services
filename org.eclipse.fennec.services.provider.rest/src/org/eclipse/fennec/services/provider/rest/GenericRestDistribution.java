@@ -543,6 +543,11 @@ public class GenericRestDistribution extends Application {
 			}
 			local = null;
 		}
+		if (dispatcher != null) {
+			// An open stream holds up neither the application nor its reload
+			// any more (#417), so it is ended here, with what it reads from.
+			dispatcher.close();
+		}
 		if (held != null) {
 			// After the application is gone: no call is on its way to the
 			// implementation any more.

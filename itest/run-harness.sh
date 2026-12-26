@@ -891,6 +891,7 @@ co_status 404 DELETE "$CO_URL/conditions/condition?id=fennec.services.ready"
 echo "  ✓ conditions-ready: the broker says itself when it can be used, and nobody else can say it"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition probed '<reports name="probe-ready"/>')"
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition portal '<matchAll contract="Payment"/>')"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$(condition whole '<conditions id="fennec.services.ready"/><conditions id="probed"/>')"
 co_status 400 PUT "$CO_URL/conditions/condition" -d "$(condition probed '<reports name="probe-ready"/><conditions id="whole"/>')"
 co_status 400 PUT "$CO_URL/conditions/report" -d "nonsense"
@@ -916,7 +917,7 @@ for _ in $(seq 60); do
 done
 grep -q 'conditionId="co-java/payment-there"' <<<"$CO_OWN" \
   || { echo "SCENARIO CO FAILED: the Java client's own condition is not at the broker"; echo "$CO_OWN"; exit 1; }
-if grep -q "what waits for .* started" "$WORK/client-co.log"; then
+if grep -qE "what waits for .* started|'portal' is satisfied" "$WORK/client-co.log"; then
   echo "SCENARIO CO FAILED: a component started before there was a Payment"; exit 1
 fi
 
@@ -946,6 +947,7 @@ start_co_provider provider-co
 for id in shop payment-there; do wait_for_line "$WORK/conditions-probe.log" "^$id: satisfied" 30; done
 wait_for_line "$WORK/client-co.log" "what waits for Payment started" 30
 wait_for_line "$WORK/client-co.log" "what waits for the shop started" 30
+wait_for_line "$WORK/client-co.log" "'portal' is satisfied" 30
 echo "  ✓ conditions-hold: the provider came, both Java components started, TypeScript was told"
 
 # A broker that restarts must not stop what runs: unknown is not "no".
@@ -971,6 +973,10 @@ kill "$CO_PROVIDER_PID" 2>/dev/null || true
 wait "$CO_PROVIDER_PID" 2>/dev/null || true
 wait_for_line "$WORK/client-co.log" "what waits for Payment stopped" 60
 wait_for_line "$WORK/client-co.log" "what waits for the shop stopped" 60
+co_status 200 GET "$CO_URL/conditions/state?id=portal"
+if grep -q 'satisfied="true"' "$WORK/co-answer.txt" || grep -q "'portal' is no longer satisfied" "$WORK/client-co.log"; then
+  echo "SCENARIO CO FAILED: what the client needs for its start only did not stay (#414)"; cat "$WORK/co-answer.txt"; exit 1
+fi
 for id in shop payment-there; do
   for _ in $(seq 30); do
     [ "$(lines_of "$WORK/conditions-probe.log" "^$id: not satisfied")" -ge 2 ] && break
@@ -979,7 +985,7 @@ for id in shop payment-there; do
   [ "$(lines_of "$WORK/conditions-probe.log" "^$id: not satisfied")" -ge 2 ] \
     || { echo "SCENARIO CO FAILED: TypeScript was not told that $id no longer holds"; cat "$WORK/conditions-probe.log"; exit 1; }
 done
-echo "  ✓ conditions-fall: the provider went, both components stopped, TypeScript was told"
+echo "  ✓ conditions-fall: the provider went, both components stopped, TypeScript was told, what was needed for the start only stayed"
 
 # Both clients say goodbye; their own conditions go with their sessions.
 kill "$CO_CLIENT_PID" "$CO_PROBE_PID" 2>/dev/null || true

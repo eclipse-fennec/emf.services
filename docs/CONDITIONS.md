@@ -334,7 +334,10 @@ whatever becomes of it at the broker. A node that starts while it does not
 hold waits. An id in both lists is an error, and then nothing is followed.
 
 A node that is configured by an RSA role says `conditions` and
-`start.conditions` there ([RSA](RSA.md)).
+`start.conditions` there ([RSA](RSA.md)). Without either, the role
+configures nothing here, and there is no `RemoteConditions`. A node that
+only reports or defines conditions says
+`"conditions": ["fennec.services.ready"]`.
 
 A condition of the node's own, or one that is to carry properties, is a
 configuration of the factory PID

@@ -122,6 +122,29 @@ class DdsrBrokerLivenessTest {
 	}
 
 	@Test
+	void modifyingItsRegistrationIsASignOfLifeOfTheProvider() throws InterruptedException {
+		publish("1.0.0");
+		broker.heartbeat(soleReferenceId(), 2);
+		restart();
+		Instant started = Instant.now();
+		String restored = soleReferenceId();
+		Thread.sleep(1500);
+
+		modify("1.0.0");
+
+		assertThat(broker.retireLostProviders(started.plusSeconds(5))).as("heard from 1.5 s after the start").isZero();
+		assertThat(soleReferenceId()).as("the registration stays the same").isEqualTo(restored);
+		assertThat(broker.retireLostProviders(Instant.now().plusSeconds(5))).as("silent after that").isEqualTo(1);
+	}
+
+	@Test
+	void modifyingARegistrationNobodyPromisedToHeartbeatDoesNotSuperviseIt() {
+		publish("1.0.0");
+		modify("1.0.0");
+		assertThat(broker.providerLeaseCount()).isZero();
+	}
+
+	@Test
 	void whatNobodyPromisedOrWasWithdrawnIsNotSupervisedAfterARestart() {
 		ServiceProvider provider = publish("1.0.0");
 		broker.heartbeat(soleReferenceId(), 1);
@@ -287,6 +310,12 @@ class DdsrBrokerLivenessTest {
 		Diagnostic d = broker.publishImplementation(provider, soleImpl(provider));
 		assertThat(d.getSeverity().getValue()).isLessThan(DiagnosticSeverity.ERROR_VALUE);
 		return provider;
+	}
+
+	private void modify(String implVersion) {
+		ServiceProvider provider = version(implVersion);
+		assertThat(broker.modifyImplementation(provider, soleImpl(provider)).getSeverity())
+				.isEqualTo(DiagnosticSeverity.OK);
 	}
 
 	private ServiceProvider publishSuccessor(String version, UpdatePolicy policy, String replaces) {

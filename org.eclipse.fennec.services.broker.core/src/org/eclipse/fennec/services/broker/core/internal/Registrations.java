@@ -404,6 +404,7 @@ final class Registrations implements Retirement, Republication {
 				lookup.serviceModified(liveImpl, reference);
 				return d;
 			}
+			liveness.heardFrom(registration);
 			// Same reference id, same leases: consumers refresh, they do
 			// not rebind (UPDATE_POLICY/#55 — MODIFIED is OSGi's MODIFIED).
 			announcements.emit(ServiceEventType.MODIFIED, reference);

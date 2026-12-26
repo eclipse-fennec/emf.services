@@ -148,6 +148,22 @@ final class Liveness {
 		}
 	}
 	/**
+	 * A provider that changes its registration is there, and that counts
+	 * like a heartbeat: a restored registration is modified as soon as its
+	 * provider is up again, which may be long before the next heartbeat.
+	 * Nothing is armed here; that takes a promised interval.
+	 */
+	void heardFrom(ServiceRegistration registration) {
+		state.writeLock().lock();
+		try {
+			providerLeases.computeIfPresent(registration,
+					(same, lease) -> new ProviderLease(Instant.now(), lease.intervalSeconds()));
+		} finally {
+			state.writeLock().unlock();
+		}
+	}
+
+	/**
 	 * Retires every registration whose provider promised heartbeats and
 	 * has been silent for {@link #MISSED_HEARTBEATS_TO_LOSE} intervals at
 	 * {@code now}, announcing {@code UNREGISTERING} followed by

@@ -950,6 +950,18 @@ grep -q 'conditionId="shop"' <<<"$CO_OWN" \
 kill "$CO_BROKER_PID" 2>/dev/null || true
 wait "$CO_BROKER_PID" 2>/dev/null || true
 echo "  ✓ conditions-of-a-session: gone with it, the administrator's stayed"
+
+# Where one application defines them all, consumers only read (#406).
+CO_FINGERPRINT=$(grep -oE 'fingerprint="cd1:[0-9a-f]{64}"' <<<"$CO_OWN") \
+  || { echo "SCENARIO CO FAILED: the state has no fingerprint"; echo "$CO_OWN"; exit 1; }
+DDSR_SESSION_CONDITIONS=false start_co_broker broker-co-closed
+co_status 400 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "$(condition mine)"
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
+grep -qF "$CO_FINGERPRINT" "$WORK/co-answer.txt" \
+  || { echo "SCENARIO CO FAILED: another fingerprint than $CO_FINGERPRINT after a restart"; cat "$WORK/co-answer.txt"; exit 1; }
+kill "$CO_BROKER_PID" 2>/dev/null || true
+wait "$CO_BROKER_PID" 2>/dev/null || true
+echo "  ✓ conditions-of-one-application: consumers define none, the fingerprint is the same after a restart"
 echo "Scenario CO OK"
 
 # ============================================================ Scenario X

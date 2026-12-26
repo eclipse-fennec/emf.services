@@ -21,7 +21,7 @@ import type { DdsrConsumer } from '@ddsr/client';
  * Conditions over services (#388): which services must be there, and
  * which must not, before something may start. Reading needs
  * service-consumer, and so do conditions that end with the caller's
- * session; changing the others needs service-admin. A satisfied
+ * session; changing the others needs condition-admin. A satisfied
  * condition is a signal to start, not a guarantee that a call
  * succeeds.
  */
@@ -30,7 +30,7 @@ export interface Conditions {
    * Register a condition, or replace the one with the same id.
    * Registering what is already there changes nothing. Answers the state
    * it has right now.
-   * @throws {DdsrServiceError} The definition breaks an invariant, or a filter or an expression in it cannot be read.
+   * @throws {DdsrServiceError} The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.
    * @throws {DdsrServiceError} The change could not be written and was not made.
    */
   register(definition: ConditionDefinition): Promise<ConditionState>;
@@ -69,7 +69,7 @@ export interface Conditions {
    * the same id. It is gone when the caller's session is, has no
    * expressions, and is known to everybody else as consumerId/id.
    * Answers the state it has right now.
-   * @throws {DdsrServiceError} The definition breaks an invariant, or a filter or an expression in it cannot be read.
+   * @throws {DdsrServiceError} The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.
    * @throws {DdsrServiceError} The caller has no session of this name at the broker, or not yet.
    */
   registerForSession(consumerId: string, definition: ConditionDefinition): Promise<ConditionState>;
@@ -95,7 +95,7 @@ export const ConditionsVersion = '1.0.0';
  * hashes to exactly this - compatibility by identity, so a provider
  * that changed its operations is not called with these signatures.
  */
-export const ConditionsFingerprint = 'sd1:3144774c970feb92cbce9b42f08ebb24710e5dcc5e72118278240bc88bcd9c20';
+export const ConditionsFingerprint = 'sd1:e051392e9d7262da809ec92d9a8ce54aff50bad6edc9a15ac060ad85e78702f8';
 
 /**
  * Resolve one, contract-addressed. Returns undefined when the broker

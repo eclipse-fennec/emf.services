@@ -38,6 +38,7 @@
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/expressions"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/revision"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/removed"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/fingerprint"/>
     </genClasses>
     <genClasses ecoreClass="conditions.ecore#//MatchState">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/contract"/>

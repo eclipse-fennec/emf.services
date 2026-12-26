@@ -12,7 +12,7 @@ package org.eclipse.fennec.conditions.client.api;
 import java.util.Map;
 
 /**
- * The definition breaks an invariant, or a filter or an expression in it cannot be read.
+ * The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.
  *
  * <p>Generated from the {@code InvalidCondition} exception of the
  * {@code Conditions} contract, version . Do not edit —

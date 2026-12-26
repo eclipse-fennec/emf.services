@@ -180,6 +180,11 @@
         <details key="documentation" value="Set on the last state that is sent for a condition: it is no longer registered, and nothing is known about it from here on."/>
       </eAnnotations>
     </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="fingerprint" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="Which definition this is the state of, as cd1:&lt;sha256&gt;: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone and expressions, in any order; neither the id nor the description."/>
+      </eAnnotations>
+    </eStructuralFeatures>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="MatchState">
     <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">

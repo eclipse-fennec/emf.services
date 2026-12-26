@@ -354,6 +354,31 @@ class ConditionServiceTest {
 	}
 
 	@Test
+	void anotherOrderOrDescriptionIsKeptAndNotTold() {
+		arrive("A");
+		ConditionState before = service.register(condition("app", match("A"), match("B")));
+		worker.run();
+		heard.clear();
+
+		ConditionDefinition reworded = condition("app", match("B"), match("A"));
+		reworded.setDescription("in other words");
+		ConditionState after = service.register(reworded);
+		worker.run();
+
+		assertThat(heard).isEmpty();
+		assertThat(after.getFingerprint()).startsWith("cd1:").isEqualTo(before.getFingerprint());
+		assertThat(after.getRevision()).isEqualTo(before.getRevision());
+		assertThat(after.getMatchAll()).extracting(MatchState::getContract).containsExactly("B", "A");
+		assertThat(store.kept.get(0).getDescription()).isEqualTo("in other words");
+
+		service.close();
+		service = start();
+		assertThat(service.getState("app").getFingerprint()).as("after a restart").isEqualTo(before.getFingerprint());
+		assertThat(service.register(condition("app", match("A"))).getFingerprint())
+				.isNotEqualTo(before.getFingerprint());
+	}
+
+	@Test
 	void aReplacementCountsAtOnce() {
 		ConditionDefinition first = condition("app", match("A"));
 		first.setHoldSeconds(60);

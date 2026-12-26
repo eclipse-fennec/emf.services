@@ -4,6 +4,10 @@
 	{
 		"store.file": "$[env:DDSR_CONDITIONS_FILE;default=broker-conditions.xmi]"
 	},
+	"org.eclipse.fennec.conditions.ddsr.session":
+	{
+		"allowed": "$[env:DDSR_SESSION_CONDITIONS;default=true]"
+	},
 	"org.eclipse.fennec.services.provider.rest~conditions":
 	{
 		"ddsr.contract": "Conditions",

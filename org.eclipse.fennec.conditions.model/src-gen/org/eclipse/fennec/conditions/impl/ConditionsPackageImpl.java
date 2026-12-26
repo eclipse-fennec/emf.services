@@ -424,6 +424,16 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	@Override
+	public EAttribute getConditionState_Fingerprint() {
+		return (EAttribute)conditionStateEClass.getEStructuralFeatures().get(8);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getMatchState() {
 		return matchStateEClass;
 	}
@@ -578,6 +588,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		createEReference(conditionStateEClass, CONDITION_STATE__EXPRESSIONS);
 		createEAttribute(conditionStateEClass, CONDITION_STATE__REVISION);
 		createEAttribute(conditionStateEClass, CONDITION_STATE__REMOVED);
+		createEAttribute(conditionStateEClass, CONDITION_STATE__FINGERPRINT);
 
 		matchStateEClass = createEClass(MATCH_STATE);
 		createEAttribute(matchStateEClass, MATCH_STATE__CONTRACT);
@@ -653,6 +664,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEReference(getConditionState_Expressions(), this.getExpressionState(), null, "expressions", null, 0, -1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getConditionState_Revision(), ecorePackage.getELong(), "revision", null, 1, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getConditionState_Removed(), ecorePackage.getEBoolean(), "removed", null, 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getConditionState_Fingerprint(), ecorePackage.getEString(), "fingerprint", null, 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(matchStateEClass, MatchState.class, "MatchState", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getMatchState_Contract(), ecorePackage.getEString(), "contract", null, 1, 1, MatchState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -875,6 +887,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "documentation", "Set on the last state that is sent for a condition: it is no longer registered, and nothing is known about it from here on."
+		   });
+		addAnnotation
+		  (getConditionState_Fingerprint(),
+		   source,
+		   new String[] {
+			   "documentation", "Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone and expressions, in any order; neither the id nor the description."
 		   });
 		addAnnotation
 		  (matchStateEClass,

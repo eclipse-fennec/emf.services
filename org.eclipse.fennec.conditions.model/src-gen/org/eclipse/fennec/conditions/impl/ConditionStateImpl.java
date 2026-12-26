@@ -40,6 +40,7 @@ import org.eclipse.fennec.conditions.MatchState;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getRevision <em>Revision</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isRemoved <em>Removed</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getFingerprint <em>Fingerprint</em>}</li>
  * </ul>
  *
  * @generated
@@ -174,6 +175,26 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @ordered
 	 */
 	protected boolean removed = REMOVED_EDEFAULT;
+
+	/**
+	 * The default value of the '{@link #getFingerprint() <em>Fingerprint</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getFingerprint()
+	 * @generated
+	 * @ordered
+	 */
+	protected static final String FINGERPRINT_EDEFAULT = null;
+
+	/**
+	 * The cached value of the '{@link #getFingerprint() <em>Fingerprint</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getFingerprint()
+	 * @generated
+	 * @ordered
+	 */
+	protected String fingerprint = FINGERPRINT_EDEFAULT;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -354,6 +375,29 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @generated
 	 */
 	@Override
+	public String getFingerprint() {
+		return fingerprint;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public void setFingerprint(String newFingerprint) {
+		String oldFingerprint = fingerprint;
+		fingerprint = newFingerprint;
+		if (eNotificationRequired())
+			eNotify(new ENotificationImpl(this, Notification.SET, ConditionsPackage.CONDITION_STATE__FINGERPRINT, oldFingerprint, fingerprint));
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_STATE__MATCH_ALL:
@@ -390,6 +434,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return getRevision();
 			case ConditionsPackage.CONDITION_STATE__REMOVED:
 				return isRemoved();
+			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
+				return getFingerprint();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -430,6 +476,9 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__REMOVED:
 				setRemoved((Boolean)newValue);
 				return;
+			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
+				setFingerprint((String)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -466,6 +515,9 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__REMOVED:
 				setRemoved(REMOVED_EDEFAULT);
 				return;
+			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
+				setFingerprint(FINGERPRINT_EDEFAULT);
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -494,6 +546,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return revision != REVISION_EDEFAULT;
 			case ConditionsPackage.CONDITION_STATE__REMOVED:
 				return removed != REMOVED_EDEFAULT;
+			case ConditionsPackage.CONDITION_STATE__FINGERPRINT:
+				return FINGERPRINT_EDEFAULT == null ? fingerprint != null : !FINGERPRINT_EDEFAULT.equals(fingerprint);
 		}
 		return super.eIsSet(featureID);
 	}
@@ -518,6 +572,8 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 		result.append(revision);
 		result.append(", removed: ");
 		result.append(removed);
+		result.append(", fingerprint: ");
+		result.append(fingerprint);
 		result.append(')');
 		return result.toString();
 	}

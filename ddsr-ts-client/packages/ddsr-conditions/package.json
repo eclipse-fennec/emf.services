@@ -22,6 +22,7 @@
     "@ddsr/conditions-stubs": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^24.13.3",
     "typescript": "~5.8.0",
     "vitest": "^4.1.12"
   }

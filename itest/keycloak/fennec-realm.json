@@ -15,7 +15,17 @@
       },
       {
         "name": "service-admin",
-        "description": "may curate the catalog and read the whole registry"
+        "description": "may curate the catalog and read the whole registry",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "condition-admin"
+          ]
+        }
+      },
+      {
+        "name": "condition-admin",
+        "description": "may define and remove the conditions everybody can wait for (CONDITIONS.md)"
       },
       {
         "name": "ledger-reader",

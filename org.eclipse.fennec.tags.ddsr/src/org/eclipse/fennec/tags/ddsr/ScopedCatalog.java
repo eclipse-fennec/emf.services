@@ -65,8 +65,8 @@ public final class ScopedCatalog {
 		copy.getProviders().forEach(provider -> all.addAll(provider.getImplementations()));
 		for (ServiceImplementation implementation : all) {
 			String provider = implementation.eContainer() instanceof ServiceProvider owner ? owner.getName() : null;
-			implementation.getServiceInterfaces().removeIf(
-					contract -> provider == null || !visible.implementation(provider, contract.getName()));
+			ScopedLookup.keep(implementation,
+					contract -> provider != null && visible.implementation(provider, contract));
 		}
 		copy.getImplementations().removeIf(implementation -> implementation.getServiceInterfaces().isEmpty());
 		copy.getProviders().forEach(provider -> provider.getImplementations()

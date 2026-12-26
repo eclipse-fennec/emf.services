@@ -72,6 +72,8 @@ final class RestBroadcast {
 
 	private final String describe;
 
+	private final OpenStreams streams;
+
 	private final Set<Receiver> receivers = ConcurrentHashMap.newKeySet();
 
 	private Flow.Subscription running;
@@ -81,9 +83,11 @@ final class RestBroadcast {
 
 	/**
 	 * @param source calls the service, once per run of the broadcast
+	 * @param streams the open streams of the contract this broadcast belongs to
 	 */
 	RestBroadcast(Supplier<Flow.Publisher<Object>> source, SseStream.Encoder encoder, OverflowPolicy policy, int size,
-			String describe) {
+			String describe, OpenStreams streams) {
+		this.streams = streams;
 		this.source = source;
 		this.encoder = encoder;
 		this.policy = policy == null ? OverflowPolicy.FAIL : policy;
@@ -107,7 +111,7 @@ final class RestBroadcast {
 			Receiver receiver = new Receiver();
 			join(receiver);
 			joined.run();
-			try (AutoCloseable open = OpenStreams.open(receiver::stop)) {
+			try (AutoCloseable open = streams.open(receiver::stop)) {
 				receiver.write(out);
 			} catch (IOException | RuntimeException failed) {
 				throw failed;

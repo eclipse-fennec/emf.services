@@ -35,6 +35,7 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.provider.rest.RestDispatcher;
+import org.eclipse.fennec.services.provider.rest.StreamAnswers;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.eclipse.fennec.tags.service.TagService;
 import org.osgi.framework.Bundle;
@@ -45,6 +46,7 @@ import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsApplicationSelect;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
@@ -60,6 +62,8 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.AsyncResponse;
+import jakarta.ws.rs.container.Suspended;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
@@ -156,11 +160,17 @@ public class TagFacade {
 		LOG.info("[Tags] the broker's consumer API under a tag: /" + SCOPED + "/<tag>/…, mode " + mode);
 	}
 
+	/** The facade goes: the event streams it still writes end with it. */
+	@Deactivate
+	void deactivate() {
+		dispatchers.values().forEach(RestDispatcher::close);
+	}
+
 	@GET
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
-	public Response get(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
-			@Context UriInfo uriInfo, @Context HttpHeaders headers) {
-		return dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers);
+	public void get(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
+			@Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
+		StreamAnswers.send(dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
 	}
 
 	@PUT

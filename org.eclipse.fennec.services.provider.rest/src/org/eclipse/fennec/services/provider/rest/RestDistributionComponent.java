@@ -177,6 +177,7 @@ public class RestDistributionComponent implements RestDistribution {
 			public void close() {
 				if (open.compareAndSet(true, false)) {
 					registration.unregister();
+					dispatcher.close();
 					LOG.info("[DDSR] stopped serving " + (name == null ? base : name));
 				}
 			}

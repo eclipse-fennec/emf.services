@@ -63,11 +63,15 @@ final class SseStream implements StreamingOutput {
 
 	private final Runnable done;
 
+	private final OpenStreams streams;
+
 	/**
 	 * @param done run once the stream is over, however it ended — the
 	 *        service is held for the stream's lifetime and returned here
+	 * @param streams the open streams of the contract this one belongs to
 	 */
-	SseStream(Flow.Publisher<Object> values, Encoder encoder, Runnable done) {
+	SseStream(Flow.Publisher<Object> values, Encoder encoder, Runnable done, OpenStreams streams) {
+		this.streams = streams;
 		this.values = values;
 		this.encoder = encoder;
 		this.done = done;
@@ -78,7 +82,7 @@ final class SseStream implements StreamingOutput {
 		LinkedBlockingQueue<Object> signals = new LinkedBlockingQueue<>();
 		AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
 		AtomicBoolean left = new AtomicBoolean();
-		AutoCloseable open = OpenStreams.open(() -> signals.add(STOP));
+		AutoCloseable open = streams.open(() -> signals.add(STOP));
 		Flow.Subscriber<Object> subscriber = new Flow.Subscriber<>() {
 
 			@Override

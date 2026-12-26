@@ -62,6 +62,9 @@ broker. Requirements and decisions:
   the development launch with no security variable, a TypeScript
   provider without credentials publishing to it, and a lookup without a
   token finding it.
+  With an event stream open on it, the bundle of the tags is stopped and
+  started: the whiteboard reloads its applications, and neither they nor
+  a second stream may hang (#417).
 - **L (host only, needs podman) — payload models from the Model Atlas:**
   the published atlas image (`ATLAS_IMAGE`, default
   `eclipsefennec/model.atlas:file-snapshot`) with scope `fennec`, seeded

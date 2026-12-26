@@ -101,6 +101,13 @@ the connection out, it lets a blocked reader wake up so a client-side
 close can finish, and it is how the broker notices subscribers that
 have gone away.
 
+A stream is written on a thread of its own, not on the one that took the
+request (#417). An open stream therefore holds up neither a change on
+the REST whiteboard nor other requests, and it stays open while the
+application that serves it is reloaded. It ends when its contract is no
+longer served. Before #417, a client that connected while the broker was
+still starting could block `/events` until the broker was restarted.
+
 **Nothing is sent on connect.** No snapshot, no replay, no sequence
 numbers, and the broker keeps no per-client history. The client pulls
 instead: when the stream is established, the SDK re-reads the

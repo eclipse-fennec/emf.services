@@ -13,12 +13,15 @@
 package org.eclipse.fennec.services.provider.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.Dictionary;
 import java.util.Hashtable;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -57,6 +60,26 @@ class GenericRestDistributionOrderTest {
 		order.verify(condition).unregister();
 		order.verify(announcement).delete();
 		order.verify(application).unregister();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void aWhiteboardThatTellsOfTheChangeOnAnotherThreadIsNotWaitedFor() throws Exception {
+		GenericRestDistribution distribution = new GenericRestDistribution();
+		ServiceRegistration<Application> application = mock(ServiceRegistration.class);
+		AtomicBoolean told = new AtomicBoolean();
+		// What SJRWS does: unregistering returns once its own thread has
+		// let go of the application, and that thread changes the runtime.
+		doAnswer(call -> {
+			Thread whiteboard = Thread.ofVirtual().start(() -> distribution.updatedRuntime(null));
+			told.set(whiteboard.join(Duration.ofSeconds(2)));
+			return null;
+		}).when(application).unregister();
+		set(distribution, "application", application);
+
+		distribution.deactivate();
+
+		assertThat(told).as("the whiteboard's thread was let through").isTrue();
 	}
 
 	@Test

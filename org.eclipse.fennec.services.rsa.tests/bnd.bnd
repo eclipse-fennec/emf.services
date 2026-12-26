@@ -19,6 +19,8 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 # What test.bndrun installs: without this the test may run on the bundles of
 # an earlier build, or before there are any.
 -dependson: \
+	org.eclipse.fennec.conditions.client,\
+	org.eclipse.fennec.conditions.model,\
 	org.eclipse.fennec.services.api,\
 	org.eclipse.fennec.services.client.java,\
 	org.eclipse.fennec.services.client.messaging,\

@@ -94,6 +94,7 @@ export class RemoteConditions {
   private changes: AsyncIterator<ConditionState> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retryMillis = 1_000;
+  private away = false;
   private closed = false;
   /** One thing at a time, in the order it was asked for. */
   private work: Promise<void> = Promise.resolve();
@@ -223,6 +224,10 @@ export class RemoteConditions {
         if (!await this.settle(this.remote, watch, states.get(this.remoteId(watch)))) soon = true;
       }
       this.retryMillis = 1_000;
+      if (this.away) {
+        this.away = false;
+        this.log('the conditions at the broker can be asked again');
+      }
       if (this.changes) this.synchronizeIn(soon ? SOON_MILLIS : REGULAR_MILLIS);
     } catch (error) {
       this.lost(error);
@@ -292,6 +297,7 @@ export class RemoteConditions {
     if (this.retryMillis === 1_000) {
       this.log(`the conditions at the broker cannot be asked, trying again: ${String(why)}`);
     }
+    this.away = true;
     for (const watch of [...this.watches]) this.unknown(watch);
     this.synchronizeIn(this.retryMillis);
     this.retryMillis = Math.min(LONGEST_RETRY_MILLIS, this.retryMillis * 2);

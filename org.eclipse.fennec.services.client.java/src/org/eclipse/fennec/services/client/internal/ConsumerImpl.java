@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -77,6 +78,9 @@ final class ConsumerImpl implements DdsrConsumer {
 	List<FlavorKind> supportedFlavors() {
 		return List.copyOf(supportedFlavors);
 	}
+
+	/** Flavors beside the supported ones, by the contract that is only served over them. */
+	private final Map<String, Set<FlavorKind>> servedOver = new ConcurrentHashMap<>();
 
 	private volatile Runnable afterConnect = () -> {
 	};
@@ -234,8 +238,16 @@ final class ConsumerImpl implements DdsrConsumer {
 	}
 
 	@Override
+	public Optional<ServiceLocator> findFirst(String interfaceName, String filter, FlavorKind flavor) {
+		if (supportedFlavors != null && !supportedFlavors.isEmpty() && !supportedFlavors.contains(flavor)) {
+			servedOver.computeIfAbsent(interfaceName, name -> ConcurrentHashMap.newKeySet()).add(flavor);
+		}
+		return findFirst(interfaceName, filter);
+	}
+
+	@Override
 	public List<ServiceLocator> find(String interfaceName, String filter) {
-		ConsumerCapability cap = buildCapability();
+		ConsumerCapability cap = buildCapability(interfaceName);
 		List<ServiceReference> refs = lookup.getServiceReferences(interfaceName, filter, cap);
 		if (refs.isEmpty()) {
 			return List.of();
@@ -267,7 +279,7 @@ final class ConsumerImpl implements DdsrConsumer {
 
 	/** Raw resolution for a rebinding locator — the same lookup as find(), no new locators. */
 	private List<ServiceLocatorImpl.Resolved> resolve(String interfaceName, String filter) {
-		List<ServiceReference> refs = lookup.getServiceReferences(interfaceName, filter, buildCapability());
+		List<ServiceReference> refs = lookup.getServiceReferences(interfaceName, filter, buildCapability(interfaceName));
 		List<ServiceLocatorImpl.Resolved> resolved = new ArrayList<>(refs.size());
 		for (ServiceReference ref : refs) {
 			ServiceImplementation impl = lookup.getImplementationForReference(ref);
@@ -323,7 +335,7 @@ final class ConsumerImpl implements DdsrConsumer {
 		return n;
 	}
 
-	private ConsumerCapability buildCapability() {
+	private ConsumerCapability buildCapability(String interfaceName) {
 		if ((supportedFlavors == null || supportedFlavors.isEmpty())
 				&& (consumerId == null || consumerId.isBlank())) {
 			return null;
@@ -331,6 +343,7 @@ final class ConsumerImpl implements DdsrConsumer {
 		ConsumerCapability cap = ServicesFactory.eINSTANCE.createConsumerCapability();
 		if (supportedFlavors != null) {
 			cap.getSupportedFlavors().addAll(supportedFlavors);
+			cap.getSupportedFlavors().addAll(servedOver.getOrDefault(interfaceName, Set.of()));
 		}
 		if (consumerId != null && !consumerId.isBlank()) {
 			cap.setConsumerId(consumerId);

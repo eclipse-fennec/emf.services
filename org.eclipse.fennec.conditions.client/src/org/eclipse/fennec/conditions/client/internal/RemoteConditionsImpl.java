@@ -65,6 +65,8 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 
 	private final ScheduledExecutorService worker;
 
+	private final String tag;
+
 	// Only touched by the worker.
 	private final List<Watch> watches = new ArrayList<>();
 	/** Once found it is kept: a proxy finds its service again by itself. */
@@ -72,16 +74,20 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 	private Changes changes;
 	private ScheduledFuture<?> next;
 	private long retrySeconds = 1;
+	private boolean away;
 	private boolean closed;
 
 	/**
 	 * @param service finds the contract at the broker; throws when it is not there
 	 * @param consumerId how this node names itself to the broker
+	 * @param node the node's name, or null where the framework is one node
 	 */
-	RemoteConditionsImpl(Supplier<Conditions> service, Supplier<String> consumerId, ScheduledExecutorService worker) {
+	RemoteConditionsImpl(Supplier<Conditions> service, Supplier<String> consumerId, ScheduledExecutorService worker,
+			String node) {
 		this.service = service;
 		this.consumerId = consumerId;
 		this.worker = worker;
+		this.tag = LocalCondition.tag(node);
 	}
 
 	@Override
@@ -122,7 +128,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 			try {
 				remote.unregisterForSession(consumerId.get(), watch.id);
 			} catch (Exception failure) {
-				LOG.log(Level.FINE, "[Conditions] " + watch.id + " was not removed, it ends with the session", failure);
+				LOG.log(Level.FINE, tag + watch.id + " was not removed, it ends with the session", failure);
 			}
 		}
 		if (watches.isEmpty()) {
@@ -134,7 +140,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 		try {
 			worker.execute(task);
 		} catch (RejectedExecutionException stopped) {
-			LOG.log(Level.FINE, "[Conditions] the client has stopped", stopped);
+			LOG.log(Level.FINE, tag + "the client has stopped", stopped);
 		}
 	}
 
@@ -172,6 +178,10 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 				soon |= !settle(watch, states.get(watch.remoteId()));
 			}
 			retrySeconds = 1;
+			if (away) {
+				away = false;
+				LOG.info(() -> tag + "the conditions at the broker can be asked again");
+			}
 			synchronizeIn(soon ? SOON_SECONDS : REGULAR_SECONDS);
 		} catch (Exception failure) {
 			lost(failure);
@@ -223,7 +233,8 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 			return;
 		}
 		LOG.log(retrySeconds == 1 ? Level.INFO : Level.FINE,
-				() -> "[Conditions] the conditions at the broker cannot be asked, trying again: " + why);
+				() -> tag + "the conditions at the broker cannot be asked, trying again: " + why);
+		away = true;
 		watches.forEach(Watch::unknown);
 		synchronizeIn(retrySeconds);
 		retrySeconds = Math.min(LONGEST_RETRY_SECONDS, retrySeconds * 2);
@@ -352,7 +363,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 		void report(Level level, String what) {
 			if (!what.equals(reported)) {
 				reported = what;
-				LOG.log(level, () -> "[Conditions] the condition '" + id + "' " + what);
+				LOG.log(level, () -> tag + "the condition '" + id + "' " + what);
 			}
 		}
 
@@ -360,7 +371,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 			try {
 				telling.run();
 			} catch (RuntimeException failure) {
-				LOG.log(Level.WARNING, "[Conditions] a listener of '" + id + "' failed", failure);
+				LOG.log(Level.WARNING, tag + "a listener of '" + id + "' failed", failure);
 			}
 		}
 	}

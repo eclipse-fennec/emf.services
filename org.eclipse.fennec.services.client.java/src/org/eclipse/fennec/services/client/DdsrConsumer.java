@@ -16,6 +16,8 @@ package org.eclipse.fennec.services.client;
 import java.util.List;
 import java.util.Optional;
 
+import org.eclipse.fennec.services.FlavorKind;
+
 /**
  * Consumer-side facade. The consumer enumerates available services
  * and (post-Increment-3) subscribes to lifecycle events.
@@ -90,6 +92,15 @@ public interface DdsrConsumer {
 	 * add/remove and callers sometimes have only the listener at hand.
 	 */
 	void removeServiceListener(DdsrServiceListener listener);
+
+	/**
+	 * Like {@link #findFirst(String, String)}, for a contract that is only
+	 * served over one flavor, as what the broker itself offers: finds it
+	 * although this consumer does not name that flavor. Holds for this
+	 * contract from here on, also when the locator binds anew. An invoker
+	 * for the flavor has to be there.
+	 */
+	Optional<ServiceLocator> findFirst(String interfaceName, String filter, FlavorKind servedOver);
 
 	default Optional<ServiceLocator> findFirst(String interfaceName, String filter) {
 		List<ServiceLocator> hits = find(interfaceName, filter);

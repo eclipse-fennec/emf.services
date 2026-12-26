@@ -49,6 +49,7 @@ class ConsumerImplSnapshotTest {
 		private final Map<String, List<ServiceReference>> byInterface = new LinkedHashMap<>();
 		private final Map<ServiceReference, ServiceImplementation> implByRef = new LinkedHashMap<>();
 		private int lookupCalls;
+		private final Map<String, List<FlavorKind>> askedWith = new LinkedHashMap<>();
 
 		void publish(String interfaceName, String refId) {
 			ServiceInterface si = ServicesFactory.eINSTANCE.createServiceInterface();
@@ -71,6 +72,7 @@ class ConsumerImplSnapshotTest {
 		public List<ServiceReference> getServiceReferences(String interfaceName, String filter,
 				ConsumerCapability capability) {
 			lookupCalls++;
+			askedWith.put(interfaceName, List.copyOf(capability.getSupportedFlavors()));
 			return List.copyOf(byInterface.getOrDefault(interfaceName, List.of()));
 		}
 
@@ -119,6 +121,23 @@ class ConsumerImplSnapshotTest {
 
 	private ConsumerImpl consumer() {
 		return new ConsumerImpl(broker, List.of(FlavorKind.REST), "test-consumer", source);
+	}
+
+	@Test
+	void aContractServedOverAnotherFlavorIsAskedForWithItEveryTime() {
+		ConsumerImpl consumer = new ConsumerImpl(broker, List.of(FlavorKind.MQTT), "test-consumer", source);
+		broker.publish("Conditions", "c1");
+		broker.publish("Payment", "p1");
+
+		assertThat(consumer.findFirst("Conditions", null, FlavorKind.REST)).isPresent();
+		consumer.find("Payment", null);
+		assertThat(broker.askedWith).containsEntry("Conditions", List.of(FlavorKind.MQTT, FlavorKind.REST))
+				.containsEntry("Payment", List.of(FlavorKind.MQTT));
+
+		broker.askedWith.clear();
+		source.handler.onStreamEstablished();
+		assertThat(broker.askedWith).as("or the snapshot would take it for gone")
+				.containsEntry("Conditions", List.of(FlavorKind.MQTT, FlavorKind.REST));
 	}
 
 	@Test

@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.conditions.client.internal;
 
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -20,8 +21,10 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
 import org.eclipse.fennec.conditions.client.api.Conditions;
+import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.ServiceProxyFactory;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -47,12 +50,15 @@ public final class RemoteConditionsComponent implements RemoteConditions {
 	private final RemoteConditionsImpl conditions;
 
 	@Activate
-	public RemoteConditionsComponent(@Reference DdsrClient client, @Reference ServiceProxyFactory proxies) {
+	public RemoteConditionsComponent(Map<String, Object> configured,
+			@Reference(name = "client") DdsrClient client, @Reference(name = "proxies") ServiceProxyFactory proxies) {
+		// The broker serves the contract over REST only, also to a node whose
+		// own calls travel another way.
 		this.conditions = new RemoteConditionsImpl(
-				() -> client.consumer().findFirst("Conditions", null)
+				() -> client.consumer().findFirst("Conditions", null, FlavorKind.REST)
 						.map(locator -> proxies.newProxy(Conditions.class, locator))
 						.orElseThrow(() -> new IllegalStateException("the broker serves no Conditions")),
-				client.consumer()::consumerId, worker);
+				client.consumer()::consumerId, worker, FennecNode.of(configured));
 	}
 
 	@Modified

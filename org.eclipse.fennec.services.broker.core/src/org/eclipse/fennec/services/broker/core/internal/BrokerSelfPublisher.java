@@ -17,7 +17,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Dictionary;
 import java.util.HashMap;
+import java.util.Hashtable;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -50,13 +52,17 @@ import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.condition.Condition;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -165,7 +171,19 @@ public final class BrokerSelfPublisher {
 	/** Who the broker's own contracts are added by. */
 	private static final String REQUESTOR = "broker-self-publisher";
 
+	/** The {@code osgi.condition.id} of {@link #announced}. */
+	static final String ANNOUNCED = "org.eclipse.fennec.services.broker.announced";
+
+	/** On that condition: the names of the contracts announced right now. */
+	static final String CONTRACTS = "fennec.contracts";
+
 	private volatile Config config;
+
+	@Activate
+	BundleContext context;
+
+	/** Says which contracts are announced, for whoever waits for some of them (#407). Guarded by this. */
+	private ServiceRegistration<Condition> announced;
 
 	/** What is served beside the broker — its own four and other bundles' — as offered (#287). */
 	private final Map<BrokerApiDocument, Announced> offered = new ConcurrentHashMap<>();
@@ -180,6 +198,33 @@ public final class BrokerSelfPublisher {
 		for (BrokerApiDocument document : List.copyOf(offered.keySet())) {
 			announceOffered(document);
 		}
+		tellAnnounced();
+	}
+
+	@Deactivate
+	synchronized void deactivate() {
+		config = null;
+		if (announced != null) {
+			announced.unregister();
+			announced = null;
+		}
+	}
+
+	/** Not for a contract that was refused or could not be read. */
+	private synchronized void tellAnnounced() {
+		if (config == null || context == null) {
+			return;
+		}
+		Dictionary<String, Object> properties = new Hashtable<>();
+		properties.put(Condition.CONDITION_ID, ANNOUNCED);
+		properties.put(CONTRACTS, offered.values().stream().filter(entry -> entry != NOT_YET)
+				.flatMap(entry -> entry.implementation().getServiceInterfaces().stream())
+				.map(ServiceInterface::getName).distinct().sorted().toArray(String[]::new));
+		if (announced == null) {
+			announced = context.registerService(Condition.class, Condition.INSTANCE, properties);
+		} else {
+			announced.setProperties(properties);
+		}
 	}
 
 	/**
@@ -192,6 +237,7 @@ public final class BrokerSelfPublisher {
 		offered.put(document, NOT_YET);
 		if (config != null) {
 			announceOffered(document);
+			tellAnnounced();
 		}
 	}
 
@@ -201,6 +247,7 @@ public final class BrokerSelfPublisher {
 			Diagnostic withdrawn = implementations.withdrawImplementation(announced.provider(), announced.implementation());
 			LOG.info("[DDSR] BrokerSelfPublisher: " + announced.implementation().getName() + " withdrawn ("
 					+ withdrawn.getSeverity() + ")");
+			tellAnnounced();
 		}
 	}
 

@@ -856,6 +856,16 @@ start_co_broker() { # log
 lines_of() { grep -c -- "$2" "$1" || true; }
 rm -rf "$WORK/broker-co"
 start_co_broker broker-co
+for _ in $(seq 60); do
+  CO_READY=$(curl -sf "$CO_URL/conditions/states" || true)
+  grep -q 'conditionId="fennec.services.ready" satisfied="true"' <<<"$CO_READY" && break
+  sleep 1
+done
+grep -q 'conditionId="fennec.services.ready" satisfied="true"' <<<"$CO_READY" \
+  || { echo "SCENARIO CO FAILED: the broker does not say that it is ready"; echo "$CO_READY"; exit 1; }
+co_status 400 PUT "$CO_URL/conditions/condition" -d "$(condition fennec.services.ready)"
+co_status 404 DELETE "$CO_URL/conditions/condition?id=fennec.services.ready"
+echo "  ✓ conditions-ready: the broker says itself when it can be used, and nobody else can say it"
 co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
 co_status 400 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "<nonsense"
 co_status 409 PUT "$CO_URL/conditions/session/condition?consumerId=anybody" -d "$(condition mine)"
@@ -891,6 +901,8 @@ start_co_provider() { # log
   PIDS+=("$CO_PROVIDER_PID")
   wait_for_line "$WORK/$1.log" "published as reference" 60
 }
+wait_for_line "$WORK/client-co.log" "'fennec.services.ready' is satisfied" 30
+wait_for_line "$WORK/conditions-probe.log" "^fennec.services.ready: satisfied" 30
 start_co_provider provider-co
 for id in shop payment-there; do wait_for_line "$WORK/conditions-probe.log" "^$id: satisfied" 30; done
 wait_for_line "$WORK/client-co.log" "what waits for Payment started" 30

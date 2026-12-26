@@ -191,6 +191,12 @@ public class RsaProvider extends NodeConfiguration {
 						+ "overflow policy decides; 0 or less (the default) leaves the invoker's own, 256.")
 		int broadcast_buffer() default 0;
 
+		@AttributeDefinition(name = "Conditions", required = false,
+				description = "The ids of conditions at the broker this node follows (#407): each is an OSGi "
+						+ "Condition here while it holds, after fennec.services.ready, which comes with them. "
+						+ "Needs the bundle org.eclipse.fennec.conditions.client in the launch. Empty: none.")
+		String[] conditions() default {};
+
 		@AttributeDefinition(name = "AMQP broker URL",
 				description = "The AMQP broker a node that serves over fennec.amqp listens on, e.g. "
 						+ "amqp://localhost:5672, with the virtual host as its path and without user or "
@@ -329,6 +335,7 @@ public class RsaProvider extends NodeConfiguration {
 				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
 						config.broadcast_buffer()))
-				.withImportFlavors(String.join(",", config.import_flavors()));
+				.withImportFlavors(String.join(",", config.import_flavors()))
+				.withConditions(List.of(config.conditions()));
 	}
 }

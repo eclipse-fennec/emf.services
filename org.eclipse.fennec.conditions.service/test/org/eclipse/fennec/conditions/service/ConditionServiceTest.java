@@ -379,6 +379,42 @@ class ConditionServiceTest {
 	}
 
 	@Test
+	void theServicesOwnConditionSaysWhenItIsReady() {
+		assertThat(service.getState(ConditionService.READY).isSatisfied()).isFalse();
+		service.ready(true);
+		worker.run();
+		assertThat(heard).singleElement().satisfies(state -> {
+			assertThat(state.getConditionId()).isEqualTo(ConditionService.READY);
+			assertThat(state.isSatisfied()).isTrue();
+		});
+
+		assertThatThrownBy(() -> service.register(condition(ConditionService.READY)))
+				.isInstanceOf(InvalidConditionException.class);
+		assertThatThrownBy(() -> service.unregister(ConditionService.READY))
+				.isInstanceOf(UnknownConditionException.class);
+		service.register(condition("app", match("A")));
+		assertThat(store.kept).as("not kept").extracting(ConditionDefinition::getId).containsExactly("app");
+
+		service.ready(false);
+		assertThat(service.getState(ConditionService.READY).isSatisfied()).isFalse();
+	}
+
+	@Test
+	void itIsNotReadyBeforeTheKeptConditionsWereEvaluated() {
+		service.register(condition("app", match("A")));
+		service.close();
+		source.failure = new IllegalStateException("not now");
+		service = start();
+		service.ready(true);
+		worker.run();
+		assertThat(service.getState(ConditionService.READY).isSatisfied()).isFalse();
+
+		source.failure = null;
+		worker.pass(1);
+		assertThat(service.getState(ConditionService.READY).isSatisfied()).isTrue();
+	}
+
+	@Test
 	void aReplacementCountsAtOnce() {
 		ConditionDefinition first = condition("app", match("A"));
 		first.setHoldSeconds(60);
@@ -388,7 +424,7 @@ class ConditionServiceTest {
 		second.setHoldSeconds(60);
 
 		assertThat(service.register(second).isSatisfied()).isFalse();
-		assertThat(service.getStates()).hasSize(1);
+		assertThat(registered()).hasSize(1);
 	}
 
 	@Test
@@ -421,7 +457,7 @@ class ConditionServiceTest {
 		assertThatThrownBy(() -> service.register(nonsense)).isInstanceOf(InvalidConditionException.class)
 				.hasMessageContaining("same region");
 		assertThatThrownBy(() -> service.register(null)).isInstanceOf(InvalidConditionException.class);
-		assertThat(service.getStates()).isEmpty();
+		assertThat(registered()).isEmpty();
 	}
 
 	@Test
@@ -432,7 +468,7 @@ class ConditionServiceTest {
 		assertThatThrownBy(() -> service.register(condition("lost"))).isInstanceOf(ConditionStoreException.class);
 		assertThatThrownBy(() -> service.unregister("kept")).isInstanceOf(ConditionStoreException.class);
 
-		assertThat(service.getStates()).extracting(ConditionState::getConditionId).containsExactly("kept");
+		assertThat(registered()).extracting(ConditionState::getConditionId).containsExactly("kept");
 	}
 
 	@Test
@@ -461,7 +497,7 @@ class ConditionServiceTest {
 		service.close();
 		service = start();
 
-		assertThat(service.getStates()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
+		assertThat(registered()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
 				.containsExactly(tuple("app", true),
 						tuple("other", true));
 	}
@@ -473,7 +509,7 @@ class ConditionServiceTest {
 		assertThat(service.registerFor("shop", condition("app", match("B"))).getConditionId()).isEqualTo("shop/app");
 		arrive("B");
 
-		assertThat(service.getStates()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
+		assertThat(registered()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
 				.containsExactly(tuple("app", false), tuple("shop/app", true));
 		assertThat(store.kept).extracting(ConditionDefinition::getId).containsExactly("app");
 		assertThat(service.owners()).containsExactly("shop");
@@ -492,7 +528,7 @@ class ConditionServiceTest {
 		service.release("shop");
 		worker.run();
 
-		assertThat(service.getStates()).extracting(ConditionState::getConditionId).containsExactly("app", "other/one");
+		assertThat(registered()).extracting(ConditionState::getConditionId).containsExactly("app", "other/one");
 		assertThat(heard).extracting(ConditionState::getConditionId, ConditionState::isRemoved)
 				.containsExactly(tuple("shop/one", true));
 		assertThatThrownBy(() -> service.unregisterFor("shop", "one")).isInstanceOf(UnknownConditionException.class);
@@ -533,6 +569,13 @@ class ConditionServiceTest {
 	private void change() {
 		source.changed.run();
 		worker.run();
+	}
+
+	/** Everything but the service's own condition, which is always there. */
+	private List<ConditionState> registered() {
+		List<ConditionState> states = service.getStates();
+		assertThat(states.get(0).getConditionId()).isEqualTo(ConditionService.READY);
+		return states.subList(1, states.size());
 	}
 
 	private static ConditionDefinition condition(String id, ServiceMatch... all) {

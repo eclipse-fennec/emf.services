@@ -68,6 +68,21 @@ class NodeScopeTest {
 	}
 
 	@Test
+	@DisplayName("the conditions a node follows are asked for by its own client, and nothing is written without any (#407)")
+	void conditions() {
+		String pid = "org.eclipse.fennec.conditions.client";
+		assertThat(Derivation.forConsumer(consumer())).extracting(DerivedConfiguration::pid).doesNotContain(pid);
+
+		RsaSettings following = consumer().withConditions(List.of(" shop", "", "shop"));
+		assertThat(of(Derivation.forConsumer(following), pid)).containsOnlyKeys("conditions")
+				.containsEntry("conditions", new String[] { "shop" });
+		assertThat(of(NodeScope.scope(Derivation.forConsumer(following), "matter"), pid + "~matter"))
+				.containsEntry("client.target", "(fennec.node=matter)")
+				.containsEntry("proxies.target", "(fennec.node=matter)")
+				.containsEntry("conditions.target", "(fennec.node=matter)");
+	}
+
+	@Test
 	@DisplayName("where the framework is one node, the plan is what was derived")
 	void oneNode() {
 		List<DerivedConfiguration> derived = Derivation.forConsumer(consumer());

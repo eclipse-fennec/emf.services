@@ -24,11 +24,18 @@ import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 
-/** {@link RemoteConditions} over this node's client. */
-@Component(service = RemoteConditions.class)
+/**
+ * {@link RemoteConditions} over this node's client. It requires the node's
+ * configuration, an empty one is enough: with several nodes in one
+ * framework it says whose client this is.
+ */
+@Component(service = RemoteConditions.class, configurationPid = FollowedConditions.PID,
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class RemoteConditionsComponent implements RemoteConditions {
 
 	private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -46,6 +53,11 @@ public final class RemoteConditionsComponent implements RemoteConditions {
 						.map(locator -> proxies.newProxy(Conditions.class, locator))
 						.orElseThrow(() -> new IllegalStateException("the broker serves no Conditions")),
 				client.consumer()::consumerId, worker);
+	}
+
+	@Modified
+	void modified() {
+		// The list of conditions is not this component's concern.
 	}
 
 	@Deactivate

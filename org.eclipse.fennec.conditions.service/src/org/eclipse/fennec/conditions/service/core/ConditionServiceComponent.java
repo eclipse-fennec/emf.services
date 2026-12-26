@@ -100,6 +100,11 @@ public final class ConditionServiceComponent implements ConditionService {
 	}
 
 	@Override
+	public void ready(boolean ready) {
+		service.ready(ready);
+	}
+
+	@Override
 	public ConditionState register(ConditionDefinition definition) {
 		return service.register(definition);
 	}

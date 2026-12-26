@@ -77,6 +77,9 @@ public final class Derivation {
 	/** Who this node is to the messaging brokers it serves on. */
 	static final String CONNECTION_MESSAGING_PID = "org.eclipse.fennec.services.provider.messaging.connection";
 
+	/** Which conditions at the broker the node follows (#407). */
+	static final String CONDITIONS_PID = "org.eclipse.fennec.conditions.client";
+
 	static final String ADMIN_FACTORY = "org.eclipse.fennec.services.rsa";
 
 	static final String TOPOLOGY_PID = "org.eclipse.fennec.services.rsa.topology";
@@ -190,6 +193,10 @@ public final class Derivation {
 			client.put("consumer.id", settings.effectiveConsumerId());
 		}
 		plan.add(DerivedConfiguration.of(CLIENT_PID, Map.copyOf(client)));
+		if (!settings.conditions().isEmpty()) {
+			plan.add(DerivedConfiguration.of(CONDITIONS_PID,
+					Map.of("conditions", settings.conditions().toArray(String[]::new))));
+		}
 	}
 
 	/**

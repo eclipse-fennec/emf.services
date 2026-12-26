@@ -1,0 +1,6 @@
+# The RSA example launch plus the load bundle, nothing resolved anew.
+-include: ../org.eclipse.fennec.services.examples.rsa.consumer/rsa-consumer.bndrun
+
+-runbundles.load: \
+	org.eclipse.fennec.services.examples.model;version=snapshot,\
+	org.eclipse.fennec.services.examples.rsa.load;version=snapshot

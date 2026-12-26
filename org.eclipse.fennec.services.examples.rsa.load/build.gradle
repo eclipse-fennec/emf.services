@@ -1,0 +1,36 @@
+/*
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * `./gradlew :org.eclipse.fennec.services.examples.rsa.load:loadTest`
+ * measures calls between two Java nodes, see README.md. Neither `build`
+ * nor `check` nor a workflow depends on it: its numbers belong to the
+ * machine they were taken on.
+ */
+def broker = project(':org.eclipse.fennec.services.broker.rest').tasks.named('export.broker')
+def launches = ['export.load-provider', 'export.load-driver'].collect { tasks.named(it) }
+
+tasks.register('loadTest', Exec) {
+	group = 'verification'
+	description = 'Measures calls between two Java nodes over RSA (needs podman; never part of the build).'
+	dependsOn broker, launches
+	workingDir rootDir
+	def results = layout.projectDirectory.file('generated/load/results.tsv').asFile
+	doFirst { results.parentFile.mkdirs() }
+	environment 'LOAD_RESULTS', results
+	commandLine 'itest/load/run-load.sh', 'load',
+			"${rootDir}/org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar",
+			layout.projectDirectory.dir('generated/distributions/executable').asFile
+}
+
+// An export does not notice that a bundle of the workspace changed.
+gradle.taskGraph.whenReady { graph ->
+	if (graph.hasTask(tasks.loadTest)) {
+		(launches + broker).each { it.get().outputs.upToDateWhen { false } }
+	}
+}

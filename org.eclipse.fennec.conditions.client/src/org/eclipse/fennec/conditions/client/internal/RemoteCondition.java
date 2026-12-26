@@ -13,25 +13,18 @@
 
 package org.eclipse.fennec.conditions.client.internal;
 
-import java.util.Dictionary;
-import java.util.Hashtable;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
-import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
-import org.eclipse.fennec.conditions.client.ConditionListener;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
 import org.osgi.framework.BundleContext;
-import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.condition.Condition;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -47,9 +40,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 @Component(service = {}, configurationPid = "org.eclipse.fennec.conditions.client.condition",
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = RemoteCondition.Config.class, factory = true)
-public final class RemoteCondition implements ConditionListener {
-
-	private static final Logger LOG = Logger.getLogger(RemoteCondition.class.getName());
+public final class RemoteCondition {
 
 	static final String PROPERTIES = "condition.properties.";
 
@@ -78,35 +69,24 @@ public final class RemoteCondition implements ConditionListener {
 		int hold_seconds() default 0;
 	}
 
-	private final BundleContext context;
-
-	private final Dictionary<String, Object> properties = new Hashtable<>();
-
-	private final String id;
-
-	private final AutoCloseable following;
-
-	/** Guarded by this, as is everything the listener does. */
-	private ServiceRegistration<Condition> registration;
-
-	private boolean stopped;
+	private final LocalCondition local;
 
 	@Activate
 	public RemoteCondition(BundleContext context, Config config, Map<String, Object> configured,
 			@Reference RemoteConditions conditions) {
-		this.context = context;
-		this.id = config.condition_id();
+		String id = config.condition_id();
 		if (id == null || id.isBlank()) {
 			throw new IllegalArgumentException("condition.id is missing");
 		}
+		Map<String, Object> properties = new HashMap<>();
 		configured.forEach((name, value) -> {
 			if (name.startsWith(PROPERTIES)) {
 				properties.put(name.substring(PROPERTIES.length()), value);
 			}
 		});
-		properties.put(Condition.CONDITION_ID, id);
+		this.local = new LocalCondition(context, id, properties);
 		boolean own = config.match_all().length > 0 || config.match_none().length > 0;
-		this.following = own ? conditions.declare(definition(config), this) : conditions.watch(id, this);
+		local.follows(own ? conditions.declare(definition(config), local) : conditions.watch(id, local));
 	}
 
 	private static ConditionDefinition definition(Config config) {
@@ -124,35 +104,6 @@ public final class RemoteCondition implements ConditionListener {
 
 	@Deactivate
 	void deactivate() {
-		try {
-			following.close();
-		} catch (Exception failure) {
-			LOG.log(Level.FINE, "[Conditions] '" + id + "' was not let go", failure);
-		}
-		synchronized (this) {
-			stopped = true;
-			set(false);
-		}
-	}
-
-	@Override
-	public synchronized void changed(ConditionState state) {
-		set(!stopped && state.isSatisfied());
-	}
-
-	@Override
-	public void unknown() {
-		LOG.fine(() -> "[Conditions] nothing is known about '" + id + "' right now, it stays as it was");
-	}
-
-	private void set(boolean satisfied) {
-		if (satisfied && registration == null) {
-			LOG.info(() -> "[Conditions] '" + id + "' is satisfied");
-			registration = context.registerService(Condition.class, Condition.INSTANCE, properties);
-		} else if (!satisfied && registration != null) {
-			LOG.info(() -> "[Conditions] '" + id + "' is no longer satisfied");
-			registration.unregister();
-			registration = null;
-		}
+		local.close();
 	}
 }

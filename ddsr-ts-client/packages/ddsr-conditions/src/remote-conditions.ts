@@ -50,6 +50,12 @@ export interface RemoteConditionsOptions {
   log?: (message: string) => void;
 }
 
+/**
+ * The broker's own condition: it holds once everything a client needs is
+ * announced and every condition was evaluated.
+ */
+export const READY = 'fennec.services.ready';
+
 /** The stream is certainly open by then. */
 const SOON_MILLIS = 2_000;
 const REGULAR_MILLIS = 30_000;
@@ -113,6 +119,34 @@ export class RemoteConditions {
   /** Follows a condition that is, or will be, registered at the broker. */
   watch(id: string, listener: ConditionListener): Unfollow {
     return this.add({ id, listener, declared: false, refused: false, revision: -1, lost: false });
+  }
+
+  /**
+   * Follows READY and, once it held, these conditions at the broker. That
+   * it no longer holds later does not end following the others.
+   *
+   * @param listenerOf asked once for READY and for each id
+   */
+  follow(ids: readonly string[], listenerOf: (id: string) => ConditionListener): Unfollow {
+    const following: Unfollow[] = [];
+    let begun = false;
+    let ended = false;
+    const own = listenerOf(READY);
+    following.push(this.watch(READY, {
+      changed: status => {
+        own.changed(status);
+        if (!status.satisfied || begun || ended) return;
+        begun = true;
+        for (const id of new Set(ids)) {
+          if (id !== READY) following.push(this.watch(id, listenerOf(id)));
+        }
+      },
+      unknown: () => own.unknown?.(),
+    }));
+    return async () => {
+      ended = true;
+      await Promise.all(following.splice(0).map(end => end()));
+    };
   }
 
   /**
@@ -181,7 +215,7 @@ export class RemoteConditions {
       if (!this.remote) throw new Error('the broker serves no Conditions');
       if (opened) {
         for (const watch of this.watches) watch.revision = -1;
-        this.follow(this.remote.changes()[Symbol.asyncIterator]());
+        this.read(this.remote.changes()[Symbol.asyncIterator]());
       }
       const states = new Map([...(await this.remote.getStates() ?? [])].map(state => [state.conditionId, state]));
       let soon = opened;
@@ -221,7 +255,7 @@ export class RemoteConditions {
   }
 
   /** Reads one connection's stream; what an earlier one still says is ignored. */
-  private follow(changes: AsyncIterator<ConditionState>): void {
+  private read(changes: AsyncIterator<ConditionState>): void {
     this.changes = changes;
     const current = (task: () => void) => void this.run(async () => {
       if (this.changes === changes) task();

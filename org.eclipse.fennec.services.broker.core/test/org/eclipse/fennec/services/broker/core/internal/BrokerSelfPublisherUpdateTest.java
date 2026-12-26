@@ -15,10 +15,13 @@ package org.eclipse.fennec.services.broker.core.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Dictionary;
 import java.util.List;
+import java.util.function.Function;
 
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -34,7 +37,9 @@ import org.eclipse.fennec.services.broker.core.BrokerApiDocument;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentServiceObjects;
 
 /**
@@ -129,6 +134,23 @@ class BrokerSelfPublisherUpdateTest {
 		assertThat(broker.getRegistry().getImplementations()).hasSize(1);
 	}
 
+	@Test
+	void whatIsAnnouncedIsSaidAsACondition() throws IOException {
+		start();
+		BrokerSelfPublisher publisher = announce(current, "http://broker:8887/ddsr/rest");
+		assertThat(said).containsExactly("BrokerCatalog");
+
+		URL missing = tmp.resolve("nothing.xmi").toUri().toURL();
+		BrokerApiDocument unreadable = () -> missing;
+		publisher.addDocument(unreadable);
+		assertThat(said).as("not what could not be announced").containsExactly("BrokerCatalog");
+
+		publisher.removeDocument(offered);
+		assertThat(said).isEmpty();
+		publisher.deactivate();
+		assertThat(said).isNull();
+	}
+
 	private void assertOnlyTheCurrentContract() {
 		RemoteServiceRegistry registry = broker.getRegistry();
 		List<ServiceInterface> catalog = registry.getCatalog();
@@ -154,11 +176,29 @@ class BrokerSelfPublisherUpdateTest {
 
 	private BrokerApiDocument offered;
 
+	/** The contracts the publisher says are announced, or null without its condition. */
+	private String[] said;
+
+	private final BundleContext context = fake(BundleContext.class, args -> {
+		said = (String[]) ((Dictionary<?, ?>) args[2]).get(BrokerSelfPublisher.CONTRACTS);
+		return fake(ServiceRegistration.class, changed -> {
+			said = changed == null ? null
+					: (String[]) ((Dictionary<?, ?>) changed[0]).get(BrokerSelfPublisher.CONTRACTS);
+			return null;
+		});
+	});
+
+	private static <T> T fake(Class<T> type, Function<Object[], Object> answer) {
+		return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
+				(proxy, method, args) -> answer.apply(args)));
+	}
+
 	private BrokerSelfPublisher announce(URL document, String publicUrl) {
 		BrokerSelfPublisher publisher = new BrokerSelfPublisher();
 		publisher.catalog = broker;
 		publisher.implementations = broker;
 		publisher.rsObjects = RESOURCE_SETS;
+		publisher.context = context;
 		publisher.activate(BrokerSelfPublisherSchemeTest.config("bearer", "http://issuer/realms/fennec", publicUrl));
 		offered = () -> document;
 		publisher.addDocument(offered);

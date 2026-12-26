@@ -1,0 +1,94 @@
+/********************************************************************
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *   Data In Motion Consulting - initial implementation
+ ********************************************************************/
+
+package org.eclipse.fennec.conditions.client.internal;
+
+import java.util.Dictionary;
+import java.util.Hashtable;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.eclipse.fennec.conditions.ConditionState;
+import org.eclipse.fennec.conditions.client.ConditionListener;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
+import org.osgi.service.condition.Condition;
+
+/**
+ * The OSGi {@code Condition} that stands for one at the broker, registered
+ * while that holds. While the broker cannot be asked it stays as it was.
+ */
+final class LocalCondition implements ConditionListener, AutoCloseable {
+
+	private static final Logger LOG = Logger.getLogger(LocalCondition.class.getName());
+
+	private final BundleContext context;
+
+	private final String id;
+
+	private final Dictionary<String, Object> properties;
+
+	/** Guarded by this, as is everything below. */
+	private AutoCloseable following;
+
+	private ServiceRegistration<Condition> registration;
+
+	private boolean stopped;
+
+	LocalCondition(BundleContext context, String id, Map<String, ?> properties) {
+		this.context = context;
+		this.id = id;
+		this.properties = new Hashtable<>(properties);
+		this.properties.put(Condition.CONDITION_ID, id);
+	}
+
+	/** What tells this condition, to be ended with it. */
+	synchronized void follows(AutoCloseable source) {
+		following = source;
+	}
+
+	@Override
+	public synchronized void changed(ConditionState state) {
+		set(!stopped && state.isSatisfied());
+	}
+
+	@Override
+	public void unknown() {
+		LOG.fine(() -> "[Conditions] nothing is known about '" + id + "' right now, it stays as it was");
+	}
+
+	@Override
+	public synchronized void close() {
+		stopped = true;
+		try {
+			if (following != null) {
+				following.close();
+			}
+		} catch (Exception failure) {
+			LOG.log(Level.FINE, "[Conditions] '" + id + "' was not let go", failure);
+		}
+		set(false);
+	}
+
+	private void set(boolean satisfied) {
+		if (satisfied && registration == null) {
+			LOG.info(() -> "[Conditions] '" + id + "' is satisfied");
+			registration = context.registerService(Condition.class, Condition.INSTANCE, properties);
+		} else if (!satisfied && registration != null) {
+			LOG.info(() -> "[Conditions] '" + id + "' is no longer satisfied");
+			registration.unregister();
+			registration = null;
+		}
+	}
+}

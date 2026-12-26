@@ -524,6 +524,15 @@ invoker that calls over a messaging broker, and mean what they mean there
 ([Transports](TRANSPORTS.md)). Left out or zero, the invoker's own
 defaults apply (#394).
 
+**Which conditions a node waits for.** `"conditions": ["shop"]` on either
+role follows these [conditions](CONDITIONS.md) at the broker: each is an
+OSGi `Condition` in the framework while it holds, after
+`fennec.services.ready`, which comes with them. The launch needs
+`org.eclipse.fennec.conditions.client`. In a named node they carry
+`fennec.node`. Without the attribute nothing is configured (#407). A
+`Condition` service itself is not something to export: an imported one
+would go with every interruption of the broker.
+
 Three things the role configuration keeps in step, each of which is a
 silent failure when done by hand:
 

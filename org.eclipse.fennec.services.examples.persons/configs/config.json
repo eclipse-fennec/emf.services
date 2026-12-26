@@ -15,8 +15,8 @@
     "condition.id": "payment-there",
     "match.all": ["Payment"]
   },
-  "org.eclipse.fennec.conditions.client.condition~shop": {
-    "condition.id": "shop"
+  "org.eclipse.fennec.conditions.client": {
+    "conditions": ["shop"]
   },
   "org.eclipse.fennec.services.client": {
     "supported.flavors": "REST",

@@ -47,7 +47,7 @@ const payment = ConditionsFactory.eINSTANCE.createServiceMatch();
 payment.contract = 'Payment';
 own.matchAll.push(payment);
 
-conditions.watch('shop', printed('shop'));
+conditions.follow(['shop'], printed);
 conditions.declare(own, printed('payment-there'));
 
 process.once('SIGTERM', () => {

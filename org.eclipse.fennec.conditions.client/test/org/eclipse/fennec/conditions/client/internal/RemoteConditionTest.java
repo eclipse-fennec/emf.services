@@ -49,6 +49,7 @@ class RemoteConditionTest {
 	});
 
 	private String watched;
+	private ConditionListener listener;
 	private ConditionDefinition declared;
 
 	private final RemoteConditions conditions = new RemoteConditions() {
@@ -56,6 +57,7 @@ class RemoteConditionTest {
 		@Override
 		public AutoCloseable watch(String id, ConditionListener listener) {
 			watched = id;
+			RemoteConditionTest.this.listener = listener;
 			return () -> watched = null;
 		}
 
@@ -72,20 +74,20 @@ class RemoteConditionTest {
 		assertThat(watched).isEqualTo("shop");
 		assertThat(registered).isEmpty();
 
-		condition.changed(state(true));
-		condition.changed(state(true));
-		condition.unknown();
+		listener.changed(state(true));
+		listener.changed(state(true));
+		listener.unknown();
 		assertThat(registered).singleElement().satisfies(properties -> {
 			assertThat(properties.get("osgi.condition.id")).isEqualTo("shop");
 			assertThat(properties.get("region")).isEqualTo("eu");
 		});
 
-		condition.changed(state(false));
+		listener.changed(state(false));
 		assertThat(registered).isEmpty();
 
-		condition.changed(state(true));
+		listener.changed(state(true));
 		condition.deactivate();
-		condition.changed(state(true));
+		listener.changed(state(true));
 		assertThat(registered).as("what arrives after the end counts for nothing").isEmpty();
 		assertThat(watched).isNull();
 	}

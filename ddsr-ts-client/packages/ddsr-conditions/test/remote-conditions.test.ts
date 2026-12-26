@@ -16,7 +16,7 @@ import { DdsrServiceError } from '@ddsr/client';
 import type { Conditions } from '@ddsr/conditions-stubs';
 import { ConditionsFactory } from '@ddsr/conditions-model';
 import type { ConditionDefinition, ConditionState } from '@ddsr/conditions-model';
-import { RemoteConditions } from '../src/index';
+import { READY, RemoteConditions } from '../src/index';
 
 // #388: following conditions through what can happen to a connection.
 
@@ -121,6 +121,26 @@ describe('remote conditions', () => {
     expect(broker.receivers.size).toBe(0);
     expect(vi.getTimerCount(), 'nothing keeps the process alive').toBe(0);
     vi.useRealTimers();
+  });
+
+  it('follows a list once the broker was ready', async () => {
+    broker.set('app', true);
+    broker.set(READY, false);
+    const stop = conditions.follow(['app', READY, 'app'], () => listener);
+    await pass(3);
+    expect(told).toEqual([`${READY} no`]);
+    broker.turn(READY, true);
+    await pass(0);
+    expect(told).toEqual([`${READY} no`, `${READY} yes`, 'app yes']);
+    broker.turn(READY, false);
+    broker.turn(READY, true);
+    broker.turn('app', false);
+    await pass(0);
+    expect(told.slice(3)).toEqual([`${READY} no`, `${READY} yes`, 'app no']);
+    await stop();
+    broker.turn('app', true);
+    await pass(0);
+    expect(told).toHaveLength(6);
   });
 
   it('tells what is and what becomes of it', async () => {

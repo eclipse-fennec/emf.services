@@ -146,8 +146,20 @@ Not satisfied, and why: only one implementation of `InstallmentPlan`, and
 nothing in one region. An expression that could not be evaluated carries
 the engine's report in `problem`. `fingerprint` (`cd1:…`) says which
 definition this is about: it covers the entries, expressions, hold time
-and properties in any order, but neither the id nor the description. While `holdSeconds` runs, `satisfied` is
-still true and the entry already shows what is missing.
+and properties in any order, but neither the id nor the description.
+While `holdSeconds` runs, `satisfied` is still true and the entry already
+shows what is missing.
+
+## Ready
+
+`fennec.services.ready` is the broker's own condition and always among the
+states. It holds once everything a client needs is announced, `Conditions`
+included, and every kept condition was evaluated. Nobody registers or
+removes it, and ids starting with `fennec.` are refused.
+
+It says that the broker can be used, not that every provider it restored
+answers: one that is gone is found out by its missed heartbeats. Who waits
+for an application as a whole defines a condition for that.
 
 ## Listening
 
@@ -165,8 +177,34 @@ when the service restarts.
 ## In Java
 
 `org.eclipse.fennec.conditions.client` beside the client bundles does all
-of the above. A condition is a configuration of the factory PID
-`org.eclipse.fennec.conditions.client.condition`:
+of the above. It needs the configuration `org.eclipse.fennec.conditions.client`,
+which lists the conditions at the broker this node follows, and may be
+empty:
+
+```json
+"org.eclipse.fennec.conditions.client": {
+  "conditions": ["shop", "portal"]
+}
+```
+
+While a condition holds, an `org.osgi.service.condition.Condition` is
+registered, and a component waits for it as for any other:
+
+```java
+@Reference(target = "(osgi.condition.id=shop)")
+Condition shop;
+```
+
+`fennec.services.ready` is always followed, and the others only once it
+held. That it no longer holds later does not take them away. Changing the
+list at runtime leaves alone what stays on it.
+
+A node that is configured by an RSA role says `conditions` there
+([RSA](RSA.md)).
+
+A condition of the node's own, or one that is to carry properties, is a
+configuration of the factory PID
+`org.eclipse.fennec.conditions.client.condition` beside it:
 
 ```json
 "org.eclipse.fennec.conditions.client.condition~payment-there": {
@@ -175,20 +213,14 @@ of the above. A condition is a configuration of the factory PID
   "hold.seconds": 10
 },
 "org.eclipse.fennec.conditions.client.condition~shop": {
-  "condition.id": "shop"
+  "condition.id": "shop",
+  "condition.properties.region": "eu"
 }
 ```
 
 The first has `match.all` or `match.none` and is the node's own; the
 second names one at the broker. Properties starting with
 `condition.properties.` go to the registered service without that prefix.
-While the condition holds, an `org.osgi.service.condition.Condition` is
-registered, and a component waits for it as for any other:
-
-```java
-@Reference(target = "(osgi.condition.id=payment-there)")
-Condition paymentIsThere;
-```
 
 In code the same is the service `RemoteConditions`: `watch(id, listener)`
 and `declare(definition, listener)`.
@@ -206,6 +238,8 @@ const stop = conditions.watch('shop', {
 await conditions.close(); // before client.close()
 ```
 
+`follow(['shop', 'portal'], id => listener)` is the list: it follows
+`fennec.services.ready` and, once that held, the others.
 `declare(definition, listener)` takes a `ConditionDefinition` of
 `@ddsr/conditions-model`.
 

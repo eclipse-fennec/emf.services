@@ -31,6 +31,19 @@ import org.eclipse.fennec.conditions.ConditionState;
 public interface ConditionService {
 
 	/**
+	 * The condition the service has by itself: conditions can be asked, and
+	 * what they are asked about is there. It is not registered, removed or
+	 * kept, and always among the states.
+	 */
+	String READY = "fennec.services.ready";
+
+	/**
+	 * Whether what the service depends on is there. {@link #READY} holds
+	 * while it is, once every kept condition was evaluated.
+	 */
+	void ready(boolean ready);
+
+	/**
 	 * Registers a condition, or replaces the one with the same id.
 	 * Registering what is already there changes nothing.
 	 *

@@ -15,24 +15,34 @@ package org.eclipse.fennec.services.rsa.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Dictionary;
 import java.util.Hashtable;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.EventSource;
+import org.eclipse.fennec.services.common.TokenSupplier;
+import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
+import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.dto.ServiceReferenceDTO;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -46,6 +56,9 @@ import org.osgi.test.common.annotation.InjectService;
 import org.osgi.test.junit5.context.BundleContextExtension;
 import org.osgi.test.junit5.service.ServiceExtension;
 
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpServer;
+
 /**
  * Several nodes in one framework (#397). No broker is there: what is
  * tested is which part binds which, and that a node comes and goes
@@ -58,6 +71,14 @@ class SeveralNodesTest {
 	private static final String CONSUMER = "org.eclipse.fennec.services.rsa.consumer";
 
 	private static final String PROVIDER = "org.eclipse.fennec.services.rsa.provider";
+
+	private static final String CLIENT_REST = "org.eclipse.fennec.services.client.rest";
+
+	/** What a broker answers that knows no implementation. */
+	private static final byte[] NOTHING_FOUND = """
+			<services:LocalServiceRegistry xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" \
+			xmlns:services="http://eclipse.org/fennec/services/1.0"/>
+			""".getBytes(StandardCharsets.UTF_8);
 
 	private static final String NODE = "fennec.node";
 
@@ -136,6 +157,52 @@ class SeveralNodesTest {
 		assertThat(services(EventSource.class, "(ddsr.event.transport=mqtt)")).hasSize(2);
 		Configuration[] links = configurations.listConfigurations("(osgi.messaging.name=fennec.services.client.events.*)");
 		assertThat(links == null ? List.of() : Arrays.asList(links)).as("one messaging instance each").hasSize(2);
+	}
+
+	@Test
+	@DisplayName("every node calls its broker as itself, with its own token")
+	void nobodyCallsAsAnother() throws Exception {
+		List<ServiceRegistration<?>> suppliers = new ArrayList<>();
+		Map<String, HttpServer> brokers = new LinkedHashMap<>();
+		Map<String, Headers> heard = new ConcurrentHashMap<>();
+		try {
+			for (String node : List.of("portal", "matter")) {
+				HttpServer broker = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+				brokers.put(node, broker);
+				broker.createContext("/", call -> {
+					heard.put(node, call.getRequestHeaders());
+					call.getResponseHeaders().set("Content-Type", "application/xml");
+					call.sendResponseHeaders(200, NOTHING_FOUND.length);
+					call.getResponseBody().write(NOTHING_FOUND);
+					call.close();
+				});
+				broker.start();
+				TokenSupplier supplier = () -> "token-of-" + node;
+				suppliers.add(context.registerService(TokenSupplier.class, supplier,
+						FrameworkUtil.asDictionary(Map.of("test.node", node))));
+				String own = "(test.node=" + node + ")";
+				Configuration transport = configurations.getFactoryConfiguration(CLIENT_REST, node, "?");
+				roles.add(transport);
+				transport.update(FrameworkUtil.asDictionary(Map.of("test.node", node,
+						"broker.url", "http://localhost:" + broker.getAddress().getPort(),
+						"origin.label", node, "broker.tokens.target", own, "transport.target", own,
+						"payloadModels.target", own)));
+			}
+			for (String node : brokers.keySet()) {
+				String own = "(test.node=" + node + ")";
+				await("the lookup of " + node, () -> services(BrokerLookup.class, own).size() == 1);
+				BrokerLookup lookup = (BrokerLookup) context.getService(services(BrokerLookup.class, own).get(0));
+				lookup.getServiceReferences("Payment", null, null);
+			}
+
+			for (String node : brokers.keySet()) {
+				assertThat(heard.get(node).getFirst("Authorization")).isEqualTo("Bearer token-of-" + node);
+				assertThat(heard.get(node).getFirst("X-DDSR-Origin")).startsWith(node);
+			}
+		} finally {
+			suppliers.forEach(ServiceRegistration::unregister);
+			brokers.values().forEach(broker -> broker.stop(0));
+		}
 	}
 
 	private Configuration role(String node, String calls, String hears) throws Exception {

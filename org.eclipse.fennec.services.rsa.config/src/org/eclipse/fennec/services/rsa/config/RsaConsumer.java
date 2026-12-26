@@ -145,6 +145,11 @@ public class RsaConsumer extends NodeConfiguration {
 						+ "Needs the bundle org.eclipse.fennec.conditions.client in the launch. Empty: none.")
 		String[] conditions() default {};
 
+		@AttributeDefinition(name = "Start conditions", required = false,
+				description = "The same for conditions this node needs for its start only (#414): once such a "
+						+ "condition held, it stays here until the node ends. No id is in both lists. Empty: none.")
+		String[] start_conditions() default {};
+
 		@AttributeDefinition(name = "AMQP broker URL",
 				description = "The AMQP broker the broker's events arrive from, for a node that hears "
 						+ "over fennec.amqp, e.g. amqp://localhost:5672. Where a call goes is said by the "
@@ -253,6 +258,6 @@ public class RsaConsumer extends NodeConfiguration {
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
 						config.broadcast_buffer()))
 				.withImportFlavors(String.join(",", config.import_flavors()))
-				.withConditions(List.of(config.conditions()));
+				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()));
 	}
 }

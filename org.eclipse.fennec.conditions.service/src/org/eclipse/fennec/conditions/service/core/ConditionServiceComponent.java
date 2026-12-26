@@ -72,6 +72,16 @@ public final class ConditionServiceComponent implements ConditionService {
 				description = "The XMI file the definitions are kept in; relative to the working directory.")
 		String store_file() default "conditions.xmi";
 
+		@AttributeDefinition(name = "Given file", required = false,
+				description = "An XMI file with conditions that belong to this configuration: nobody replaces or removes "
+						+ "them while the service runs, and they count over kept ones with the same id. If one of them "
+						+ "cannot be taken, the service does not become ready. Empty: none.")
+		String given_file() default "";
+
+		@AttributeDefinition(name = "Given content", required = false,
+				description = "The same as the content of such a file. Both may be used at once. Empty: none.")
+		String given_content() default "";
+
 		@AttributeDefinition(name = "Report grace (seconds)",
 				description = "How long after the start a condition is unknown instead of not satisfied while only "
 						+ "reports are missing. Reports do not survive a restart, so this has to be longer than "
@@ -90,9 +100,10 @@ public final class ConditionServiceComponent implements ConditionService {
 	@Activate
 	public ConditionServiceComponent(Config config, @Reference ServiceSource source,
 			@Reference Expressions expressions) {
+		GivenConditions given = GivenConditions.read(config.given_file(), config.given_content());
 		XmiConditionStore store = new XmiConditionStore(Path.of(config.store_file()));
 		try {
-			this.service = new ConditionServiceImpl(store, source, expressions, worker, Clock.systemUTC(),
+			this.service = new ConditionServiceImpl(store, given, source, expressions, worker, Clock.systemUTC(),
 					System::nanoTime, config.report_grace_seconds());
 		} catch (RuntimeException failure) {
 			worker.shutdownNow();

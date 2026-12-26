@@ -1014,6 +1014,39 @@ grep -qF "$CO_FINGERPRINT" "$WORK/co-answer.txt" \
 kill "$CO_BROKER_PID" 2>/dev/null || true
 wait "$CO_BROKER_PID" 2>/dev/null || true
 echo "  ✓ conditions-of-one-application: consumers define none, the fingerprint is the same after a restart"
+
+# Given with the configuration (#413): there before the broker is ready, and nobody's to change.
+co_ready() { # satisfied
+  local state
+  for _ in $(seq 60); do
+    state=$(curl -sf "$CO_URL/conditions/state?id=fennec.services.ready" || true)
+    if [ "$1" = true ]; then
+      grep -q 'satisfied="true"' <<<"$state" && return
+    else
+      grep -q 'problem=' <<<"$state" && ! grep -q 'satisfied="true"' <<<"$state" && return
+    fi
+    sleep 1
+  done
+  echo "SCENARIO CO FAILED: the broker does not say that it is ready ($1)"; echo "$state"; exit 1
+}
+condition given-by-file >"$WORK/given.xmi"
+DDSR_GIVEN_CONDITIONS="$SHOP" DDSR_GIVEN_CONDITIONS_FILE="$WORK/given.xmi" start_co_broker broker-co-given
+co_ready true
+for id in shop given-by-file; do
+  co_status 200 GET "$CO_URL/conditions/state?id=$id"
+  grep -q 'given="true"' "$WORK/co-answer.txt" \
+    || { echo "SCENARIO CO FAILED: '$id' is not given"; cat "$WORK/co-answer.txt" "$WORK/broker-co-given.log"; exit 1; }
+done
+co_status 200 PUT "$CO_URL/conditions/condition" -d "$SHOP"
+co_status 400 PUT "$CO_URL/conditions/condition" -d "$(condition shop)"
+co_status 404 DELETE "$CO_URL/conditions/condition?id=shop"
+kill "$CO_BROKER_PID" 2>/dev/null || true
+wait "$CO_BROKER_PID" 2>/dev/null || true
+DDSR_GIVEN_CONDITIONS="<broken" start_co_broker broker-co-given-wrong
+co_ready false
+kill "$CO_BROKER_PID" 2>/dev/null || true
+wait "$CO_BROKER_PID" 2>/dev/null || true
+echo "  ✓ conditions-given: there from the start and not to be changed; a broken document keeps the broker from being ready"
 echo "Scenario CO OK"
 
 # ============================================================ Scenario X

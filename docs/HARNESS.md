@@ -244,7 +244,8 @@ its own service — otherwise the self-lease would stall scenario G's drain.
 
 `.github/workflows/harness.yml` runs on every push and pull request:
 two gate jobs (full Java build, npm build + TS unit tests) must pass
-first, then the harness job executes the podman variant. A red gate
+first, then the host and the podman harness run at the same time, each
+as a job on its own runner. A red gate
 never wastes harness minutes; a green harness is the merge signal that
 cross-language behavior still holds.
 
@@ -259,5 +260,5 @@ log line and for the wait on the broker's URL alike.
 
 Whatever the reason, a podman run that fails keeps the log of **every**
 container it started as `itest/work-podman/<container>.failed.log`
-before it removes them. In CI both kinds are in the `harness-logs`
+before it removes them. In CI both kinds are in the `harness-logs-podman`
 artifact of the run.

@@ -142,7 +142,7 @@ itest/opa/check-access.sh itest/opa/access-matrix.tsv \
 Tokens come from `token_for <client>` (the harness's Keycloak helper), or
 from `TOKEN_<CLIENT>` variables for a deployment of your own — so the same
 checklist can watch a real setup, not only the harness. The harness runs
-it in scenario Y; CI keeps the report as the artifact `harness-reports`.
+it in scenario Y; CI keeps the report as the artifact `harness-reports-host`.
 
 What the checklist covers:
 

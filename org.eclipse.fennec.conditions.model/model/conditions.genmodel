@@ -61,6 +61,8 @@
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/reports"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/known"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference conditions.ecore#//ConditionState/conditions"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/given"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//ConditionState/problem"/>
     </genClasses>
     <genClasses ecoreClass="conditions.ecore#//MatchState">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute conditions.ecore#//MatchState/contract"/>

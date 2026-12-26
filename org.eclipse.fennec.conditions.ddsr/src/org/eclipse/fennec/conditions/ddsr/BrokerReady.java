@@ -45,7 +45,7 @@ public final class BrokerReady {
 			@Reference(target = ANNOUNCED) Condition announced) {
 		this.conditions = conditions;
 		conditions.ready(true);
-		LOG.info("[Conditions] the broker and its conditions are ready");
+		LOG.info("[Conditions] everything a client needs is announced");
 	}
 
 	@Deactivate

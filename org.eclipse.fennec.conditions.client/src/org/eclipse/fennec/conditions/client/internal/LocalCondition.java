@@ -48,6 +48,12 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 
 	private boolean stopped;
 
+	/** Whether it stays once it held. */
+	private boolean startOnly;
+
+	/** What was heard last, whether or not it counts here. */
+	private boolean holds;
+
 	LocalCondition(BundleContext context, String id, String node, Map<String, ?> properties) {
 		this.context = context;
 		this.id = id;
@@ -66,9 +72,20 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 		following = source;
 	}
 
+	/** Whether this node needs it for its start only: then it stays once it held. */
+	synchronized void startOnly(boolean only) {
+		startOnly = only;
+		settle();
+	}
+
 	@Override
 	public synchronized void changed(ConditionState state) {
-		set(!stopped && state.isSatisfied());
+		holds = state.isSatisfied();
+		settle();
+	}
+
+	private void settle() {
+		set(!stopped && (holds || startOnly && registration != null));
 	}
 
 	@Override

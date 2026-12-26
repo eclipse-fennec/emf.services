@@ -28,5 +28,7 @@ export interface ConditionState extends EObject {
   reports: EList<ReportState>;
   known?: boolean;
   conditions: EList<ExpectedConditionState>;
+  given?: boolean;
+  problem?: string;
 
 }

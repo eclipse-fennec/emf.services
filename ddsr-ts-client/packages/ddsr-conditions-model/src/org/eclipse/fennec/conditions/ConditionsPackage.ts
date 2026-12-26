@@ -79,6 +79,8 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_STATE__REPORTS: null as unknown as EAttribute | EReference,
     CONDITION_STATE__KNOWN: null as unknown as EAttribute | EReference,
     CONDITION_STATE__CONDITIONS: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__GIVEN: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__PROBLEM: null as unknown as EAttribute | EReference,
     MATCH_STATE: null as unknown as EClass,
     MATCH_STATE__CONTRACT: null as unknown as EAttribute | EReference,
     MATCH_STATE__FILTER: null as unknown as EAttribute | EReference,
@@ -511,6 +513,22 @@ export class ConditionsPackage extends BasicEPackage {
     conditionStateClass.getEStructuralFeatures().push(conditionState_conditions);
     ConditionsPackage.Literals.CONDITION_STATE__CONDITIONS = conditionState_conditions;
 
+    // Create given feature
+    const conditionState_given = new BasicEAttribute();
+    conditionState_given.setName('given');
+    conditionState_given.setLowerBound(0);
+    conditionState_given.setUpperBound(1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_given);
+    ConditionsPackage.Literals.CONDITION_STATE__GIVEN = conditionState_given;
+
+    // Create problem feature
+    const conditionState_problem = new BasicEAttribute();
+    conditionState_problem.setName('problem');
+    conditionState_problem.setLowerBound(0);
+    conditionState_problem.setUpperBound(1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_problem);
+    ConditionsPackage.Literals.CONDITION_STATE__PROBLEM = conditionState_problem;
+
     // Create MatchState class
     const matchStateClass = new BasicEClass();
     matchStateClass.setName('MatchState');
@@ -746,6 +764,8 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_STATE__REPORTS as BasicEReference).setEType(ConditionsPackage.Literals.REPORT_STATE);
     (ConditionsPackage.Literals.CONDITION_STATE__KNOWN as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (ConditionsPackage.Literals.CONDITION_STATE__CONDITIONS as BasicEReference).setEType(ConditionsPackage.Literals.EXPECTED_CONDITION_STATE);
+    (ConditionsPackage.Literals.CONDITION_STATE__GIVEN as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.CONDITION_STATE__PROBLEM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__FILTER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__MINIMUM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);

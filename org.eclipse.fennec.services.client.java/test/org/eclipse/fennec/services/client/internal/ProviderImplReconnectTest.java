@@ -57,6 +57,8 @@ class ProviderImplReconnectTest {
 	private static final class FakeImplementations implements BrokerImplementations {
 
 		int publishCalls;
+		final List<String> heartbeats = new ArrayList<>();
+		RuntimeException heartbeatFailure;
 
 		@Override
 		public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
@@ -94,7 +96,13 @@ class ProviderImplReconnectTest {
 
 		@Override
 		public Diagnostic heartbeat(String referenceId, long intervalSeconds) {
-			throw new UnsupportedOperationException("not exercised");
+			heartbeats.add(referenceId + " " + intervalSeconds);
+			if (heartbeatFailure != null) {
+				throw heartbeatFailure;
+			}
+			Diagnostic d = ServicesFactory.eINSTANCE.createDiagnostic();
+			d.setSeverity(DiagnosticSeverity.OK);
+			return d;
 		}
 	}
 
@@ -223,6 +231,51 @@ class ProviderImplReconnectTest {
 		assertThat(registration.reference().getId()).isEqualTo("held-pay-provider");
 		assertThat(registration.diagnostic().getMessage()).contains("im1 match");
 		assertThat(registration.diagnostic().getSeverity()).isEqualTo(DiagnosticSeverity.OK);
+	}
+
+	@Test
+	void aReusedRegistrationIsReportedToTheBrokerAtOnce() {
+		ServiceProvider before = provider("pay-provider");
+		FakeLookup lookup = new FakeLookup();
+		lookup.references.add(brokerReference(before, implementation(before, "http://localhost:9090")));
+		FakeImplementations implementations = new FakeImplementations();
+		ServiceProvider self = provider("pay-provider");
+
+		new ProviderImpl(implementations, lookup, 30).publish(self, implementation(self, "http://localhost:9090"));
+
+		assertThat(implementations.publishCalls).isZero();
+		assertThat(implementations.heartbeats)
+				.as("a restarted broker waits for a sign of life, and a lookup is none")
+				.containsExactly("held-pay-provider 30");
+	}
+
+	@Test
+	void aFailedReportLeavesTheRegistrationToTheNextHeartbeat() {
+		ServiceProvider before = provider("pay-provider");
+		FakeLookup lookup = new FakeLookup();
+		lookup.references.add(brokerReference(before, implementation(before, "http://localhost:9090")));
+		FakeImplementations implementations = new FakeImplementations();
+		implementations.heartbeatFailure = new IllegalStateException("broker away");
+		ServiceProvider self = provider("pay-provider");
+		ProviderImpl subject = new ProviderImpl(implementations, lookup, 30);
+
+		subject.publish(self, implementation(self, "http://localhost:9090"));
+
+		implementations.heartbeatFailure = null;
+		assertThat(subject.heartbeatAll(30)).isEqualTo(1);
+	}
+
+	@Test
+	void withoutHeartbeatsNothingIsPromised() {
+		ServiceProvider before = provider("pay-provider");
+		FakeLookup lookup = new FakeLookup();
+		lookup.references.add(brokerReference(before, implementation(before, "http://localhost:9090")));
+		FakeImplementations implementations = new FakeImplementations();
+		ServiceProvider self = provider("pay-provider");
+
+		new ProviderImpl(implementations, lookup, 0).publish(self, implementation(self, "http://localhost:9090"));
+
+		assertThat(implementations.heartbeats).isEmpty();
 	}
 
 	@Test

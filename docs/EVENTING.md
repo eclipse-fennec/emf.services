@@ -255,8 +255,13 @@ PUT /references/{referenceId}/heartbeat?intervalSeconds=30
 - A heartbeat for a registration the broker no longer has answers 404.
   That is the cue to publish again, and the SDKs do.
 
-Leases are runtime state. A broker restart forgets them, and the next
-heartbeat rebuilds them through that same 404.
+Leases are runtime state, but the promised interval outlives a restart:
+the broker supervises the registrations it restored again, and each
+provider has two intervals from the start of the broker to be heard
+from. A provider that restarts as well finds its registration still
+there and reuses it; the SDKs then send a heartbeat at once, because a
+lookup alone is no sign of life. A provider that comes later is retired
+first and publishes again.
 
 ## Consumer presence
 

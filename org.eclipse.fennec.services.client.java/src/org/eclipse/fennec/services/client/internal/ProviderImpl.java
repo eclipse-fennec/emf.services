@@ -46,6 +46,8 @@ final class ProviderImpl implements DdsrProvider {
 
 	private final BrokerImplementations implementations;
 	private final BrokerLookup lookup;
+	/** Seconds between two heartbeats, as promised to the broker; 0 for a provider that sends none. */
+	private final long heartbeatSeconds;
 	/** Every handle this provider issued and has not seen withdrawn — the heartbeat's work list (#52). */
 	private final List<RegistrationImpl> registrations = new CopyOnWriteArrayList<>();
 
@@ -55,8 +57,13 @@ final class ProviderImpl implements DdsrProvider {
 	}
 
 	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup) {
+		this(implementations, lookup, 0);
+	}
+
+	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup, long heartbeatSeconds) {
 		this.implementations = implementations;
 		this.lookup = lookup;
+		this.heartbeatSeconds = heartbeatSeconds;
 	}
 
 	@Override
@@ -70,12 +77,35 @@ final class ProviderImpl implements DdsrProvider {
 		Published published = publishInternal(self, implementation);
 		RegistrationImpl registration = new RegistrationImpl(this, self, implementation,
 				published.reference(), published.diagnostic());
+		if (published.reused() && heartbeatSeconds > 0) {
+			// Before the timer knows the handle, so only one of them beats.
+			reportBack(registration);
+		}
 		registrations.add(registration);
 		return registration;
 	}
 
-	/** Outcome of the publish protocol: the broker's reference (may be null when discovery failed) and its diagnostic. */
-	private record Published(ServiceReference reference, Diagnostic diagnostic) {
+	/**
+	 * Tells the broker that the provider of a registration it kept is
+	 * there again. Reusing one is only a lookup, and after a restart the
+	 * broker waits two intervals and no longer: the next regular heartbeat
+	 * may come too late.
+	 */
+	private void reportBack(RegistrationImpl registration) {
+		try {
+			heartbeat(registration, heartbeatSeconds);
+		} catch (RuntimeException heartbeatFailure) {
+			LOG.warning("[DDSR-Client] heartbeat for '" + registration.implementation().getImplementationId()
+					+ "' failed, retrying next interval: " + heartbeatFailure);
+		}
+	}
+
+	/**
+	 * Outcome of the publish protocol: the broker's reference (may be null
+	 * when discovery failed), its diagnostic, and whether the broker held
+	 * the registration already and was sent nothing.
+	 */
+	private record Published(ServiceReference reference, Diagnostic diagnostic, boolean reused) {
 	}
 
 	private Published publishInternal(ServiceProvider self, ServiceImplementation implementation) {
@@ -89,7 +119,7 @@ final class ProviderImpl implements DdsrProvider {
 			LOG.info(() -> "publish skipped for '" + implementation.getImplementationId()
 					+ "': broker already holds an identical registration (im1 match), reusing "
 					+ held.reference().getId());
-			return new Published(held.reference(), synthAlreadyPublished());
+			return new Published(held.reference(), synthAlreadyPublished(), true);
 		}
 		if (held != null && held.sameContract()) {
 			// Row 2 of the reconnect check (FINGERPRINTS.md): same contract,
@@ -100,7 +130,7 @@ final class ProviderImpl implements DdsrProvider {
 			if (modified.getSeverity() != DiagnosticSeverity.ERROR
 					&& modified.getSeverity() != DiagnosticSeverity.CANCEL) {
 				ServiceReference refreshed = discoverReferenceAfterPublish(self, implementation);
-				return new Published(refreshed != null ? refreshed : held.reference(), modified);
+				return new Published(refreshed != null ? refreshed : held.reference(), modified, false);
 			}
 			LOG.info(() -> "modify of '" + implementation.getImplementationId() + "' refused ("
 					+ modified.getMessage() + ") — publishing instead");
@@ -117,7 +147,7 @@ final class ProviderImpl implements DdsrProvider {
 		// on the first service interface name and matching the provider
 		// name back to us.
 		ServiceReference ref = discoverReferenceAfterPublish(self, implementation);
-		return new Published(ref, publishDiagnostic);
+		return new Published(ref, publishDiagnostic, false);
 	}
 
 	/**

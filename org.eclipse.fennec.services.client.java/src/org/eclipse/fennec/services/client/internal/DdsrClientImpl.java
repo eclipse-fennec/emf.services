@@ -46,7 +46,7 @@ public final class DdsrClientImpl implements DdsrClient {
 
 	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind) {
-		this(implementations, lookup, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null);
+		this(implementations, lookup, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null, 0);
 	}
 
 	/**
@@ -54,11 +54,13 @@ public final class DdsrClientImpl implements DdsrClient {
 	 *        rather than held: the source is a dynamic reference, and a
 	 *        value read once at construction would name whichever one
 	 *        happened to be bound then (#126)
+	 * @param heartbeatSeconds the interval in which
+	 *        {@link #heartbeatRegistrations(long)} is called, 0 for never
 	 */
 	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind,
-			Supplier<String> eventTransport) {
-		this.provider = new ProviderImpl(implementations, lookup);
+			Supplier<String> eventTransport, long heartbeatSeconds) {
+		this.provider = new ProviderImpl(implementations, lookup, heartbeatSeconds);
 		this.consumer = new ConsumerImpl(lookup, supportedFlavors, consumerId, eventSource, greedyRebind);
 		this.runtime = new ClientRuntimeImpl(provider, consumer, consumer::streamConnected, eventTransport);
 	}

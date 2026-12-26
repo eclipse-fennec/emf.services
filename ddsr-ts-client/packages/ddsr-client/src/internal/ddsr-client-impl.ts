@@ -201,7 +201,8 @@ export class DdsrClientImpl implements DdsrClient {
       broker, plugins, supportedFlavors, listeners, consumerId, options.greedyRebind ?? false, local);
     consumerRef = consumer;
 
-    const provider = new DdsrProviderImpl(broker, local?.endpoints ?? sharedLocalEndpoints());
+    const heartbeat = options.providerHeartbeatSeconds ?? 30;
+    const provider = new DdsrProviderImpl(broker, local?.endpoints ?? sharedLocalEndpoints(), heartbeat);
     const catalog = new DdsrCatalogImpl(broker);
     const client = new DdsrClientImpl(options.brokerUrl, provider, consumer, catalog);
     client.broker = broker;
@@ -218,7 +219,6 @@ export class DdsrClientImpl implements DdsrClient {
         if (client.sessionTimer) void client.renewSession();
       };
     }
-    const heartbeat = options.providerHeartbeatSeconds ?? 30;
     if (heartbeat > 0) {
       client.heartbeatTimer = repeat(heartbeat, () => void client.heartbeatRegistrations(heartbeat));
     }

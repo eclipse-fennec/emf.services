@@ -512,7 +512,7 @@ in either direction.
 | a value | provider | `replyto` | `invoke.reply`, `correlationid` = the session id, a `ServiceInvocationResult` holding that one value |
 | a failure | provider | `replyto` | the same, holding the `Diagnostic`, its `code` as for a single answer, and `replysessionreason` = `declared:<code>` or `failed`; the caller delivers it, ends the session with that reason and sends `close` |
 | ping | either | the other's channel | `replysession` = `ping`, when it has sent nothing for a third of the lease |
-| close | either | the other's channel | `replysession` = `close`; from the provider after the last value, from the caller when it leaves |
+| close | either | the other's channel | `replysession` = `close`; from the provider after the last value, with `replysessioncount` = the values it sent; from the caller when it leaves |
 
 Every message of the session carries its id as `correlationid`, and
 every message renews the lease. A side that hears nothing for a lease
@@ -523,6 +523,14 @@ they come. A responder that refuses a session, or whose stream failed
 in a way it did not describe, says so with `replyerror` and a short
 fixed reason. A failure the service describes travels as the session's
 last message, with its reason (Gecko Messaging's `SessionEndedException`).
+
+A caller that received fewer values than `replysessioncount` names waits
+for the rest until nothing came for the lease, and then fails the stream
+("2 of 5 values received") instead of ending it as completed. A caller
+that keeps only the latest accepts gaps and does not check. The last
+message with a reason is not counted and carries no count, and a provider
+that sends no count is not checked
+(org.gecko.messaging#51, in TypeScript #423).
 
 Where the session's messages go:
 

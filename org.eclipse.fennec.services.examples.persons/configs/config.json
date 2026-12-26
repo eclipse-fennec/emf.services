@@ -16,7 +16,8 @@
     "match.all": ["Payment"]
   },
   "org.eclipse.fennec.conditions.client": {
-    "conditions": ["shop"]
+    "conditions": ["shop"],
+    "start.conditions": ["portal"]
   },
   "org.eclipse.fennec.services.client": {
     "supported.flavors": "REST",

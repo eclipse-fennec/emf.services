@@ -60,6 +60,12 @@ export const SESSION_CREDIT = 'replysessioncredit';
  */
 export const SESSION_REASON = 'replysessionreason';
 /**
+ * Of the responder's `close`: how many values it sent
+ * (org.gecko.messaging#51). A requester that got fewer knows they were
+ * lost. A last message with a reason is not counted and carries none.
+ */
+export const SESSION_COUNT = 'replysessioncount';
+/**
  * Where generated reply channels start. A responder answers a request
  * whose reply channel starts here without further configuration.
  */
@@ -100,6 +106,8 @@ export interface SessionMessage {
   lease?: number;
   /** The credit a `ready` or `credit` grants. */
   credit?: number;
+  /** The values the responder sent, on its `close`; absent from an older one. */
+  count?: number;
   /** The reason a responder ended the session with, on its last message. */
   reason?: string;
   /** A responder that failed or refused. */
@@ -110,7 +118,9 @@ export function readSessionMessage(payload: Uint8Array): SessionMessage {
   const extensions = readStructured(payload).attributes.extensions;
   const lease = extensions[SESSION_LEASE] !== undefined ? Number(extensions[SESSION_LEASE]) : undefined;
   const credit = extensions[SESSION_CREDIT] !== undefined ? Number(extensions[SESSION_CREDIT]) : undefined;
+  const count = extensions[SESSION_COUNT] !== undefined ? Number(extensions[SESSION_COUNT]) : undefined;
   return {
+    count: count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined,
     credit: credit !== undefined && Number.isFinite(credit) && credit > 0 ? Math.floor(credit) : undefined,
     reason: extensions[SESSION_REASON],
     correlationId: extensions[CE_EXTENSION_CORRELATION_ID],
@@ -241,6 +251,10 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
   let sendChannel: string | undefined;
   let ended: { error?: Error } | undefined;
   let closedByResponder = false;
+  let received = 0;
+  // Set by a `close` that names more values than arrived: the rest may
+  // still come, until nothing did for the lease.
+  let expected: number | undefined;
   let lastSeen = Date.now();
   let lastSent = Date.now();
   let keeper: ReturnType<typeof setInterval> | undefined;
@@ -250,7 +264,8 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
     arrived.notify();
   };
   const sendControl = (kind: SessionKind, extra: Record<string, string> = {}): void => {
-    if (!sendChannel) return;
+    // After its close the responder listens no more.
+    if (!sendChannel || closedByResponder) return;
     lastSent = Date.now();
     client.publishAsync(sendChannel, encodeControl(id, session.source, kind, extra), { qos, retain: false })
       .catch(() => undefined);
@@ -299,7 +314,10 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
         if (!queue.push(payload)) {
           end(new Error(`${session.describe} brought more than ${buffer.size} values the caller had not`
             + ' taken; the stream was given up'));
+          return;
         }
+        received++;
+        if (expected !== undefined && received >= expected) end();
         arrived.notify();
         return;
       case 'accept':
@@ -318,7 +336,13 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
         return;
       case 'close':
         closedByResponder = true;
-        end();
+        // A caller that keeps only the latest accepts gaps; so does the
+        // session of a responder that names no number.
+        if (message.count !== undefined && received < message.count && buffer.policy === 'FAIL') {
+          expected = message.count;
+        } else {
+          end();
+        }
         return;
       default:
         // ping, or a kind this side does not need
@@ -350,7 +374,9 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
     keeper = setInterval(() => {
       const now = Date.now();
       if (now - lastSeen > lease) {
-        end(new Error(`${session.describe}: nothing from the provider within the lease of ${lease}ms`));
+        end(new Error(expected !== undefined
+          ? `${session.describe}: ${received} of ${expected} values received; the others were lost on the way`
+          : `${session.describe}: nothing from the provider within the lease of ${lease}ms`));
         return;
       }
       if (now - lastSent >= period) sendControl('ping');
@@ -425,6 +451,8 @@ export async function respondSession(session: RespondedSession): Promise<void> {
   let lastSent = Date.now();
   let ended = false;
   let started = false;
+  /** The values sent, for the `close`. */
+  let sent = 0;
   let iterator: AsyncIterator<unknown> | undefined;
   let keeper: ReturnType<typeof setInterval> | undefined;
   // The requester's credit, once it granted any: messages it may still
@@ -451,7 +479,7 @@ export async function respondSession(session: RespondedSession): Promise<void> {
     if (keeper) clearInterval(keeper);
     session.unlisten(channel);
     await client.unsubscribeAsync(channel).catch(() => undefined);
-    if (tell) await control('close');
+    if (tell) await control('close', { [SESSION_COUNT]: String(sent) });
     // Stops the stream at its source; a pending next() returns first.
     void iterator?.return?.().catch(() => undefined);
   };
@@ -474,6 +502,7 @@ export async function respondSession(session: RespondedSession): Promise<void> {
         const next = await iterator.next();
         if (next.done || ended) break;
         await publish(session.value(next.value));
+        sent++;
       }
     } catch (error) {
       if (!ended) {

@@ -644,11 +644,13 @@ describe('a stream a service returns travels over the messaging broker', () => {
     const { broker, clientFactory } = testHarness();
     const seen: string[] = [];
     const topics: Record<string, string> = {};
+    const counts: (string | undefined)[] = [];
     broker.onPublish((topic, payload) => {
       const message = readStructured(payload).attributes;
       const kind = message.extensions.replysession ?? (message.type.endsWith('invoke.reply') ? 'value' : 'call');
       seen.push(kind);
       topics[kind] = topic;
+      if (kind === 'close') counts.push(message.extensions.replysessioncount);
     });
     const server = new MqttOperationServer(flavor, { count: () => upTo(2) }, { clientFactory, log: () => undefined });
     await server.start();
@@ -657,6 +659,7 @@ describe('a stream a service returns travels over the messaging broker', () => {
     expect(await collect(await plugin.invoke(count, {}, flavor, firstOpFlavor(flavor)))).toEqual([1, 2]);
 
     expect(seen.filter(kind => kind !== 'ping')).toEqual(['open', 'accept', 'ready', 'value', 'value', 'close']);
+    expect(counts).toEqual(['2']);
     // Both sides in trees a broker's ACL can be written against
     // (org.gecko.messaging#31): the consumer's subtree under the reply
     // tree the flavor names, and the provider's below the request channel.
@@ -836,6 +839,74 @@ describe('a stream a service returns travels over the messaging broker', () => {
 
     expect(String(failure)).toMatch(/more than 4 values the caller had not taken/);
     await plugin.close();
+  });
+
+  // org.gecko.messaging#51: the provider's close says how many values it
+  // sent. This provider sends what `values` names and then closes with
+  // `count`; what `late` names comes after the close.
+  async function closing(
+    options: { count?: string; values: number[]; late?: number[]; policy?: 'FAIL' | 'DISCARD_OLDEST' },
+  ): Promise<{ seen: unknown[]; error?: unknown }> {
+    const { flavor, count } = tickerFlavor();
+    const { broker, clientFactory } = testHarness();
+    const provider = broker.connect();
+    const own = 'ddsr/rpc/ticker/count/session/by-hand';
+    await provider.subscribeAsync(requestTopicFor(flavor, firstOpFlavor(flavor)));
+    await provider.subscribeAsync(own);
+    let id = '';
+    let replyTo = '';
+    provider.on('message', (_topic, payload) => {
+      const message = readStructured(payload).attributes.extensions;
+      const say = (body: Uint8Array): Promise<unknown> => provider.publishAsync(replyTo, body);
+      if (message.replysession === 'open') {
+        id = message.correlationid!;
+        replyTo = message.replyto!;
+        void say(encodeControl(id, '/provider/by-hand', 'accept', { replysessionchannel: own, replysessionlease: '300' }));
+      } else if (message.replysession === 'ready') {
+        void (async () => {
+          for (const value of options.values) await say(encodeResponse(id, '/provider/by-hand', value));
+          await say(encodeControl(id, '/provider/by-hand', 'close',
+            options.count !== undefined ? { replysessioncount: options.count } : {}));
+          for (const value of options.late ?? []) await say(encodeResponse(id, '/provider/by-hand', value));
+        })();
+      }
+    });
+    const plugin = new MqttFlavorPlugin({
+      clientFactory, log: () => undefined, streamBuffer: { policy: options.policy ?? 'FAIL' },
+    });
+    const seen: unknown[] = [];
+    try {
+      for await (const value of await plugin.invoke(count, {}, flavor, firstOpFlavor(flavor)) as AsyncIterable<unknown>) {
+        seen.push(value);
+      }
+      return { seen };
+    } catch (error) {
+      return { seen, error };
+    } finally {
+      await plugin.close();
+    }
+  }
+
+  it('fails a stream that lost values on the way, after those that came', async () => {
+    const { seen, error } = await closing({ count: '5', values: [1, 2] });
+
+    expect(seen).toEqual([1, 2]);
+    expect(String(error)).toMatch(/2 of 5 values received/);
+  });
+
+  it('waits for the values the close overtook, and then ends normally', async () => {
+    expect(await closing({ count: '5', values: [1, 2], late: [3, 4, 5] })).toEqual({ seen: [1, 2, 3, 4, 5] });
+  });
+
+  it('ends at the close when nothing is missing, or nothing says so', async () => {
+    expect(await closing({ count: '2', values: [1, 2] })).toEqual({ seen: [1, 2] });
+    expect(await closing({ count: '0', values: [] })).toEqual({ seen: [] });
+    expect(await closing({ values: [1, 2] })).toEqual({ seen: [1, 2] });
+    expect(await closing({ count: 'many', values: [1, 2] })).toEqual({ seen: [1, 2] });
+  });
+
+  it('accepts gaps where the caller keeps only the latest', async () => {
+    expect(await closing({ count: '5', values: [1, 2], policy: 'DISCARD_OLDEST' })).toEqual({ seen: [1, 2] });
   });
 
   it('keeps the latest where the caller asks for that, and drops the oldest', async () => {

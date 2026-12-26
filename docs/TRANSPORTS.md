@@ -128,6 +128,11 @@ It is required as well where a client hears over REST, and may be empty
 It needs a `jakarta.ws.rs.client.ClientBuilder` service in the
 framework and a `ResourceSet` with `emf.name=services`.
 
+The bundles accept Jakarta REST 3.1 and 4.0, so the stack below them is
+the deployment's choice: Jersey (3.1), which is what our own launches and
+the broker image carry, or an implementation of 4.0. What we use is in
+both.
+
 Note that `broker.url` is only the broker. The address of an actual
 service call comes from the flavor, never from this setting.
 

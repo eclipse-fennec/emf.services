@@ -9,6 +9,11 @@ Bundle-Description: \
 -library: enableJakartaREST,\
 	enableEMF
 
+# Jakarta REST 3.1 (Jersey) or 4.0 (SJRWS): what these bundles use is in both.
+Import-Package: \
+	jakarta.ws.rs.*;version="[3.1,5)",\
+	*
+
 -buildpath: \
 	org.osgi.framework;version=latest,\
 	org.osgi.service.component;version=latest,\

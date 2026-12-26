@@ -29,6 +29,11 @@ src=${^src},src-gen
 
 Require-Capability: osgi.extender;filter:='(osgi.extender=osgi.configurator)'
 
+# Jakarta REST 3.1 (Jersey) or 4.0 (SJRWS): what these bundles use is in both.
+Import-Package: \
+	jakarta.ws.rs.*;version="[3.1,5)",\
+	*
+
 -buildpath: \
 	org.osgi.service.component.annotations;version=latest,\
 	org.osgi.service.component;version=latest,\

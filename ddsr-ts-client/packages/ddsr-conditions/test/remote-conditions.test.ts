@@ -148,6 +148,23 @@ describe('remote conditions', () => {
     expect(told).toHaveLength(6);
   });
 
+  it('waits once for a condition that is needed for the start only', async () => {
+    broker.set('portal', false);
+    let started = 0;
+    const start = conditions.whenSatisfied('portal').then(() => { started++; });
+    await pass(3);
+    expect(started).toBe(0);
+    broker.turn('portal', true);
+    await pass(0);
+    await start;
+    expect(started).toBe(1);
+    expect(broker.receivers.size, 'it is not followed any further').toBe(0);
+
+    const late = expect(conditions.whenSatisfied('never')).rejects.toThrow('closed');
+    await conditions.close();
+    await late;
+  });
+
   it('repeats a report until it is closed', async () => {
     const reporting = conditions.report('identity-ready');
     broker.away = true;

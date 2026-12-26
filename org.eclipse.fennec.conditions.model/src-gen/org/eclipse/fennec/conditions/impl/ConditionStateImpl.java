@@ -46,6 +46,8 @@ import org.eclipse.fennec.conditions.ReportState;
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getReports <em>Reports</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isKnown <em>Known</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getConditions <em>Conditions</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#isGiven <em>Given</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.impl.ConditionStateImpl#getProblem <em>Problem</em>}</li>
  * </ul>
  *
  * @generated
@@ -240,6 +242,46 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @ordered
 	 */
 	protected EList<ExpectedConditionState> conditions;
+
+	/**
+	 * The default value of the '{@link #isGiven() <em>Given</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #isGiven()
+	 * @generated
+	 * @ordered
+	 */
+	protected static final boolean GIVEN_EDEFAULT = false;
+
+	/**
+	 * The cached value of the '{@link #isGiven() <em>Given</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #isGiven()
+	 * @generated
+	 * @ordered
+	 */
+	protected boolean given = GIVEN_EDEFAULT;
+
+	/**
+	 * The default value of the '{@link #getProblem() <em>Problem</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getProblem()
+	 * @generated
+	 * @ordered
+	 */
+	protected static final String PROBLEM_EDEFAULT = null;
+
+	/**
+	 * The cached value of the '{@link #getProblem() <em>Problem</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see #getProblem()
+	 * @generated
+	 * @ordered
+	 */
+	protected String problem = PROBLEM_EDEFAULT;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -492,6 +534,52 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 	 * @generated
 	 */
 	@Override
+	public boolean isGiven() {
+		return given;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public void setGiven(boolean newGiven) {
+		boolean oldGiven = given;
+		given = newGiven;
+		if (eNotificationRequired())
+			eNotify(new ENotificationImpl(this, Notification.SET, ConditionsPackage.CONDITION_STATE__GIVEN, oldGiven, given));
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public String getProblem() {
+		return problem;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public void setProblem(String newProblem) {
+		String oldProblem = problem;
+		problem = newProblem;
+		if (eNotificationRequired())
+			eNotify(new ENotificationImpl(this, Notification.SET, ConditionsPackage.CONDITION_STATE__PROBLEM, oldProblem, problem));
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
 			case ConditionsPackage.CONDITION_STATE__MATCH_ALL:
@@ -540,6 +628,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return isKnown();
 			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
 				return getConditions();
+			case ConditionsPackage.CONDITION_STATE__GIVEN:
+				return isGiven();
+			case ConditionsPackage.CONDITION_STATE__PROBLEM:
+				return getProblem();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -594,6 +686,12 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				getConditions().clear();
 				getConditions().addAll((Collection<? extends ExpectedConditionState>)newValue);
 				return;
+			case ConditionsPackage.CONDITION_STATE__GIVEN:
+				setGiven((Boolean)newValue);
+				return;
+			case ConditionsPackage.CONDITION_STATE__PROBLEM:
+				setProblem((String)newValue);
+				return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -642,6 +740,12 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
 				getConditions().clear();
 				return;
+			case ConditionsPackage.CONDITION_STATE__GIVEN:
+				setGiven(GIVEN_EDEFAULT);
+				return;
+			case ConditionsPackage.CONDITION_STATE__PROBLEM:
+				setProblem(PROBLEM_EDEFAULT);
+				return;
 		}
 		super.eUnset(featureID);
 	}
@@ -678,6 +782,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 				return known != KNOWN_EDEFAULT;
 			case ConditionsPackage.CONDITION_STATE__CONDITIONS:
 				return conditions != null && !conditions.isEmpty();
+			case ConditionsPackage.CONDITION_STATE__GIVEN:
+				return given != GIVEN_EDEFAULT;
+			case ConditionsPackage.CONDITION_STATE__PROBLEM:
+				return PROBLEM_EDEFAULT == null ? problem != null : !PROBLEM_EDEFAULT.equals(problem);
 		}
 		return super.eIsSet(featureID);
 	}
@@ -706,6 +814,10 @@ public class ConditionStateImpl extends MinimalEObjectImpl.Container implements 
 		result.append(fingerprint);
 		result.append(", known: ");
 		result.append(known);
+		result.append(", given: ");
+		result.append(given);
+		result.append(", problem: ");
+		result.append(problem);
 		result.append(')');
 		return result.toString();
 	}

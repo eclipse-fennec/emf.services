@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -43,6 +44,7 @@ import org.eclipse.fennec.conditions.MatchState;
 import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.ServiceMatch;
 import org.eclipse.fennec.conditions.service.core.ConditionServiceImpl;
+import org.eclipse.fennec.conditions.service.core.GivenConditions;
 import org.eclipse.fennec.conditions.service.store.XmiConditionStore;
 import org.eclipse.fennec.conditions.util.ConditionsValidator;
 import org.eclipse.fennec.m2x.ocl.engine.internal.OclEngineImpl;
@@ -178,6 +180,7 @@ class ConditionServiceTest {
 	private final ManualWorker worker = new ManualWorker();
 	private final FakeSource source = new FakeSource();
 	private final MemoryStore store = new MemoryStore();
+	private GivenConditions given = GivenConditions.NONE;
 	private final FakeExpressions expressions = new FakeExpressions();
 	private final List<ConditionState> heard = new ArrayList<>();
 	/** What was heard of the service's own condition. */
@@ -196,7 +199,7 @@ class ConditionServiceTest {
 	}
 
 	private ConditionServiceImpl start() {
-		ConditionServiceImpl started = new ConditionServiceImpl(store, source, expressions, worker,
+		ConditionServiceImpl started = new ConditionServiceImpl(store, given, source, expressions, worker,
 				Clock.systemUTC(), () -> worker.now, 60);
 		started.onChange(state -> (ConditionService.READY.equals(state.getConditionId()) ? readiness : heard).add(state));
 		return started;
@@ -823,6 +826,74 @@ class ConditionServiceTest {
 		assertThat(state("whole").isSatisfied()).isTrue();
 		worker.pass(1);
 		assertThat(state("whole").isSatisfied()).isFalse();
+	}
+
+	@Test
+	void whatIsGivenIsNobodysToChange() {
+		service.register(condition("app", match("Old")));
+		service.register(condition("other", match("A")));
+		service.close();
+		given = new GivenConditions(List.of(condition("app", match("A")), expecting("portal", "app")), List.of());
+		service = start();
+		service.ready(true);
+		worker.run();
+
+		assertThat(service.getState(ConditionService.READY).isSatisfied()).isTrue();
+		assertThat(service.getStates()).filteredOn(ConditionState::isGiven).extracting(ConditionState::getConditionId)
+				.containsExactly("app", "portal");
+		assertThat(store.kept).as("the given one counts, what was kept under its id is gone")
+				.extracting(ConditionDefinition::getId).containsExactly("other");
+		arrive("A");
+		assertThat(service.getState("portal").isSatisfied()).isTrue();
+
+		ConditionDefinition same = condition("app", match("A"));
+		same.setDescription("said again");
+		assertThat(service.register(same).isGiven()).as("the same again is no news").isTrue();
+		assertThatThrownBy(() -> service.register(condition("app", match("B"))))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("configuration");
+		assertThatThrownBy(() -> service.unregister("app")).isInstanceOf(UnknownConditionException.class)
+				.hasMessageContaining("configuration");
+		service.register(condition("late", match("A")));
+		assertThat(store.kept).extracting(ConditionDefinition::getId).containsExactly("other", "late");
+
+		service.close();
+		given = GivenConditions.NONE;
+		service = start();
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId)
+				.containsExactly(ConditionService.READY, "other", "late");
+	}
+
+	@Test
+	void aGivenOneThatIsWrongKeepsTheServiceFromBeingReady() {
+		given = new GivenConditions(List.of(condition("app", match("A")), condition("app", match("B")),
+				condition("fennec.own"), expecting("round", "trip"), expecting("trip", "round")),
+				List.of("a file that is not there"));
+		service.close();
+		service = start();
+		service.ready(true);
+		worker.run();
+
+		ConditionState ready = service.getState(ConditionService.READY);
+		assertThat(ready.isSatisfied()).isFalse();
+		assertThat(ready.isKnown()).as("time does not help").isTrue();
+		assertThat(ready.getProblem()).contains("a file that is not there", "'app' is given twice", "fennec.own",
+				"trip -> round -> trip");
+		assertThat(service.getStates()).as("the others count").extracting(ConditionState::getConditionId)
+				.containsExactly(ConditionService.READY, "app", "round");
+	}
+
+	@Test
+	void givenConditionsAreReadFromAFileAndFromTheConfiguration(@TempDir Path directory) throws IOException {
+		Path file = directory.resolve("given.xmi");
+		new XmiConditionStore(file).save(List.of(condition("one", match("A")), condition("two", match("B"))));
+		GivenConditions read = GivenConditions.read(file.toString(), "\n " + Files.readString(file));
+		assertThat(read.problems()).isEmpty();
+		assertThat(read.definitions()).extracting(ConditionDefinition::getId).containsExactly("one", "two", "one", "two");
+
+		assertThat(GivenConditions.read("", " ")).isEqualTo(GivenConditions.NONE);
+		GivenConditions wrong = GivenConditions.read(directory.resolve("none.xmi").toString(), "<not xml");
+		assertThat(wrong.definitions()).isEmpty();
+		assertThat(wrong.problems()).hasSize(2);
 	}
 
 	private static ConditionDefinition expecting(String id, String... others) {

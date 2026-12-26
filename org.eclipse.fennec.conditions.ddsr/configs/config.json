@@ -3,6 +3,8 @@
 	"org.eclipse.fennec.conditions.service":
 	{
 		"store.file": "$[env:DDSR_CONDITIONS_FILE;default=broker-conditions.xmi]",
+		"given.file": "$[env:DDSR_GIVEN_CONDITIONS_FILE;default=]",
+		"given.content": "$[env:DDSR_GIVEN_CONDITIONS;default=]",
 		"report.grace.seconds": "$[env:DDSR_REPORT_GRACE_SECONDS;default=60]"
 	},
 	"org.eclipse.fennec.conditions.ddsr.session":

@@ -33,6 +33,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   static readonly REPORTS: number = 9;
   static readonly KNOWN: number = 10;
   static readonly CONDITIONS: number = 11;
+  static readonly GIVEN: number = 12;
+  static readonly PROBLEM: number = 13;
 
   // Private fields
   private _conditionId: string = "";
@@ -47,6 +49,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   private _reports!: EList<ReportState>;
   private _known: boolean = true;
   private _conditions!: EList<ExpectedConditionState>;
+  private _given?: boolean;
+  private _problem?: string;
 
   /**
    * Returns the EClass of this object
@@ -259,6 +263,54 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
     return this._conditions;
   }
 
+  get given(): boolean {
+    return this._given!;
+  }
+
+  set given(value: boolean) {
+    const oldValue = this._given;
+    this._given = value;
+    if (this.eDeliver()) {
+      this.eNotify({
+        getNotifier: () => this,
+        getEventType: () => 1, // SET
+        getFeature: () => this.eClass().getEStructuralFeature(ConditionStateImpl.GIVEN),
+        getOldValue: () => oldValue,
+        getNewValue: () => value,
+        getPosition: () => -1,
+        wasSet: () => true,
+        isTouch: () => false,
+        isReset: () => false,
+        getFeatureID: () => ConditionStateImpl.GIVEN,
+        merge: () => false
+      });
+    }
+  }
+
+  get problem(): string {
+    return this._problem!;
+  }
+
+  set problem(value: string) {
+    const oldValue = this._problem;
+    this._problem = value;
+    if (this.eDeliver()) {
+      this.eNotify({
+        getNotifier: () => this,
+        getEventType: () => 1, // SET
+        getFeature: () => this.eClass().getEStructuralFeature(ConditionStateImpl.PROBLEM),
+        getOldValue: () => oldValue,
+        getNewValue: () => value,
+        getPosition: () => -1,
+        wasSet: () => true,
+        isTouch: () => false,
+        isReset: () => false,
+        getFeatureID: () => ConditionStateImpl.PROBLEM,
+        merge: () => false
+      });
+    }
+  }
+
   // Reflective API
 
   /**
@@ -291,6 +343,10 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this.known;
       case ConditionStateImpl.CONDITIONS:
         return this.conditions;
+      case ConditionStateImpl.GIVEN:
+        return this.given;
+      case ConditionStateImpl.PROBLEM:
+        return this.problem;
       default:
         return super.eGet(feature);
     }
@@ -355,6 +411,14 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         this.conditions.addAll(newValue as any[]);
         super.eSet(feature, newValue);
         break;
+      case ConditionStateImpl.GIVEN:
+        this.given = newValue as boolean;
+        super.eSet(feature, newValue);
+        break;
+      case ConditionStateImpl.PROBLEM:
+        this.problem = newValue as string;
+        super.eSet(feature, newValue);
+        break;
       default:
         super.eSet(feature, newValue);
     }
@@ -390,6 +454,10 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this._known !== true;
       case ConditionStateImpl.CONDITIONS:
         return this._conditions !== undefined && !this._conditions.isEmpty();
+      case ConditionStateImpl.GIVEN:
+        return this._given !== undefined;
+      case ConditionStateImpl.PROBLEM:
+        return this._problem !== undefined;
       default:
         return super.eIsSet(feature);
     }
@@ -436,6 +504,12 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return;
       case ConditionStateImpl.CONDITIONS:
         if (this._conditions) this._conditions.clear();
+        return;
+      case ConditionStateImpl.GIVEN:
+        this._given = undefined;
+        return;
+      case ConditionStateImpl.PROBLEM:
+        this._problem = undefined;
         return;
       default:
         super.eUnset(feature);

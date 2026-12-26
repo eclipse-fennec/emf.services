@@ -73,8 +73,9 @@ class NodeScopeTest {
 		String pid = "org.eclipse.fennec.conditions.client";
 		assertThat(Derivation.forConsumer(consumer())).extracting(DerivedConfiguration::pid).doesNotContain(pid);
 
-		RsaSettings following = consumer().withConditions(List.of(" shop", "", "shop"));
-		assertThat(of(Derivation.forConsumer(following), pid)).containsOnlyKeys("conditions")
+		RsaSettings following = consumer().withConditions(List.of(" shop", "", "shop"), List.of("portal "));
+		assertThat(of(Derivation.forConsumer(following), pid)).containsOnlyKeys("conditions", "start.conditions")
+				.containsEntry("start.conditions", new String[] { "portal" })
 				.containsEntry("conditions", new String[] { "shop" });
 		assertThat(of(NodeScope.scope(Derivation.forConsumer(following), "matter"), pid + "~matter"))
 				.containsEntry("client.target", "(fennec.node=matter)")

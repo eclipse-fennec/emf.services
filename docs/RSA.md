@@ -531,7 +531,9 @@ OSGi `Condition` in the framework while it holds, after
 `org.eclipse.fennec.conditions.client`. In a named node they carry
 `fennec.node`, and each node asks through its own client. That goes over
 REST whatever the node imports, because the broker serves `Conditions` in
-no other way. Without the attribute nothing is configured (#407). A
+no other way. Conditions a node needs for its start only go into
+`start.conditions` and stay once they held (#414). Without either
+attribute nothing is configured (#407). A
 `Condition` service itself is not something to export: an imported one
 would go with every interruption of the broker.
 

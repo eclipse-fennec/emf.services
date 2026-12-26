@@ -30,7 +30,7 @@ public class ConditionsEPackageConfigurator implements EPackageConfigurator {
 	 * service property.
 	 * @generated
 	 */
-	public static final String FINGERPRINT = "fp1:749923797619ee14b2f16bf9f9814a879b28834420be3b32d534a200735cf1db";
+	public static final String FINGERPRINT = "fp1:5ffd123013b96cf8f18e0f691d6a1d8940704462dedcc8d5693cb9358103eebd";
 
 	private ConditionsPackage ePackage;
 

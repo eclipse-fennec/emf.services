@@ -193,9 +193,10 @@ public final class Derivation {
 			client.put("consumer.id", settings.effectiveConsumerId());
 		}
 		plan.add(DerivedConfiguration.of(CLIENT_PID, Map.copyOf(client)));
-		if (!settings.conditions().isEmpty()) {
+		if (!settings.conditions().isEmpty() || !settings.startConditions().isEmpty()) {
 			plan.add(DerivedConfiguration.of(CONDITIONS_PID,
-					Map.of("conditions", settings.conditions().toArray(String[]::new))));
+					Map.of("conditions", settings.conditions().toArray(String[]::new),
+							"start.conditions", settings.startConditions().toArray(String[]::new))));
 		}
 	}
 

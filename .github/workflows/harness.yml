@@ -95,9 +95,15 @@ jobs:
           corepack pnpm exec vitest run
 
   harness:
-    name: Host + podman harness
+    name: Harness (${{ matrix.where }})
     runs-on: ubuntu-latest
     needs: [build-java, build-ts]
+    # The two know nothing of each other and use the same ports, so each has
+    # a runner of its own and they run at the same time.
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [host, podman]
     timeout-minutes: 40
     steps:
       - name: Harden the runner
@@ -139,7 +145,8 @@ jobs:
       - name: Enable pnpm (corepack)
         run: corepack enable pnpm
 
-      - name: Host harness (scenarios A + B)
+      - name: Host harness
+        if: matrix.where == 'host'
         run: ./itest/run-harness.sh
 
       # Ubuntu 26.04 ships an AppArmor profile for /usr/sbin/mosquitto. A
@@ -149,13 +156,15 @@ jobs:
       # broker ends with "Unable to open config file". The profile is for a
       # mosquitto installed on the host, and this runner has none.
       - name: Take the host's mosquitto AppArmor profile off the container
+        if: matrix.where == 'podman'
         run: |
           if [ -f /etc/apparmor.d/mosquitto ]; then
             sudo ln -sf /etc/apparmor.d/mosquitto /etc/apparmor.d/disable/
             sudo apparmor_parser -R /etc/apparmor.d/mosquitto
           fi
 
-      - name: Podman harness (scenarios A + B + C incl. MQTT wire proof)
+      - name: Podman harness
+        if: matrix.where == 'podman'
         run: ./itest/run-harness-podman.sh
 
       - name: Upload test reports
@@ -164,7 +173,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: harness-reports
+          name: harness-reports-${{ matrix.where }}
           path: itest/work/*.junit.xml
           if-no-files-found: ignore
 
@@ -172,7 +181,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: harness-logs
+          name: harness-logs-${{ matrix.where }}
           path: |
             itest/work/
             itest/work-podman/

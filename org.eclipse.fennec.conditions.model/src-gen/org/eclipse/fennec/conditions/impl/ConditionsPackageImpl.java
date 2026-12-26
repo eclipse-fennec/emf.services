@@ -662,6 +662,26 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	@Override
+	public EAttribute getConditionState_Given() {
+		return (EAttribute)conditionStateEClass.getEStructuralFeatures().get(12);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getConditionState_Problem() {
+		return (EAttribute)conditionStateEClass.getEStructuralFeatures().get(13);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getMatchState() {
 		return matchStateEClass;
 	}
@@ -969,6 +989,8 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		createEReference(conditionStateEClass, CONDITION_STATE__REPORTS);
 		createEAttribute(conditionStateEClass, CONDITION_STATE__KNOWN);
 		createEReference(conditionStateEClass, CONDITION_STATE__CONDITIONS);
+		createEAttribute(conditionStateEClass, CONDITION_STATE__GIVEN);
+		createEAttribute(conditionStateEClass, CONDITION_STATE__PROBLEM);
 
 		matchStateEClass = createEClass(MATCH_STATE);
 		createEAttribute(matchStateEClass, MATCH_STATE__CONTRACT);
@@ -1082,6 +1104,8 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEReference(getConditionState_Reports(), this.getReportState(), null, "reports", null, 0, -1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getConditionState_Known(), ecorePackage.getEBoolean(), "known", "true", 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getConditionState_Conditions(), this.getExpectedConditionState(), null, "conditions", null, 0, -1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getConditionState_Given(), ecorePackage.getEBoolean(), "given", null, 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getConditionState_Problem(), ecorePackage.getEString(), "problem", null, 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(matchStateEClass, MatchState.class, "MatchState", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getMatchState_Contract(), ecorePackage.getEString(), "contract", null, 1, 1, MatchState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -1426,13 +1450,25 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		  (getConditionState_Known(),
 		   source,
 		   new String[] {
-			   "documentation", "False while it cannot be said whether the condition holds: the service has just started, and only reports are missing that nobody had time to repeat. \'satisfied\' is false then and means nothing: what runs should keep running, and nothing new should start."
+			   "documentation", "False while it cannot be said whether the condition holds: the service has just started, and all that is missing had no time to come yet: a report that is repeated every now and then, the service being ready, or a condition that is not known itself. \'satisfied\' is false then and means nothing: what runs should keep running, and nothing new should start."
 		   });
 		addAnnotation
 		  (getConditionState_Conditions(),
 		   source,
 		   new String[] {
 			   "documentation", "One per entry of ConditionDefinition.conditions, in the same order."
+		   });
+		addAnnotation
+		  (getConditionState_Given(),
+		   source,
+		   new String[] {
+			   "documentation", "Whether the service was given the condition with its configuration. Such a condition is neither replaced nor removed by anybody while the service runs."
+		   });
+		addAnnotation
+		  (getConditionState_Problem(),
+		   source,
+		   new String[] {
+			   "documentation", "Why the service is not ready although everything it needs is there; only on its own condition. Unset when there is nothing to say."
 		   });
 		addAnnotation
 		  (matchStateEClass,

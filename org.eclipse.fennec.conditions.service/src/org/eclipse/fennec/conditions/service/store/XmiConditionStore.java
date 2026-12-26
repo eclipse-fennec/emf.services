@@ -59,14 +59,23 @@ public final class XmiConditionStore implements ConditionStore {
 		if (!Files.exists(file)) {
 			return List.of();
 		}
-		Resource resource = newResource();
 		try (InputStream in = Files.newInputStream(file)) {
-			resource.load(in, Map.of());
+			return read(in, file.toString());
 		}
+	}
+
+	/**
+	 * The definitions in a document of the form this store writes.
+	 *
+	 * @param name what the document is called in a failure
+	 */
+	public static List<ConditionDefinition> read(InputStream in, String name) throws IOException {
+		Resource resource = newResource(URI.createURI("conditions.xmi"));
+		resource.load(in, Map.of());
 		List<ConditionDefinition> definitions = new ArrayList<>();
 		for (EObject root : List.copyOf(resource.getContents())) {
 			if (!(root instanceof ConditionDefinition definition)) {
-				throw new IOException(file + " holds something that is no condition: " + root.eClass().getName());
+				throw new IOException(name + " holds something that is no condition: " + root.eClass().getName());
 			}
 			definitions.add(definition);
 		}
@@ -80,7 +89,7 @@ public final class XmiConditionStore implements ConditionStore {
 		if (parent != null) {
 			Files.createDirectories(parent);
 		}
-		Resource resource = newResource();
+		Resource resource = newResource(URI.createFileURI(file.toAbsolutePath().toString()));
 		resource.getContents().addAll(EcoreUtil.copyAll(definitions));
 		Path next = file.resolveSibling(file.getFileName() + ".next");
 		try (OutputStream out = Files.newOutputStream(next)) {
@@ -89,11 +98,11 @@ public final class XmiConditionStore implements ConditionStore {
 		Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}
 
-	private Resource newResource() {
+	private static Resource newResource(URI uri) {
 		ResourceSet resourceSet = new ResourceSetImpl();
 		resourceSet.getPackageRegistry().put(ConditionsPackage.eNS_URI, ConditionsPackage.eINSTANCE);
 		resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
 				.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
-		return resourceSet.createResource(URI.createFileURI(file.toAbsolutePath().toString()));
+		return resourceSet.createResource(uri);
 	}
 }

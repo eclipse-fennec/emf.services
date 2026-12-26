@@ -91,7 +91,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	/** Between an owner and the id of a condition of theirs; an id has none. */
 	private static final String SEPARATOR = "/";
 
-	/** Ids that are not anybody's to register. */
+	/** Ids that are nobody's to register. */
 	private static final String RESERVED = "fennec.";
 
 	private final ConditionStore store;
@@ -109,6 +109,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private boolean ready;
 	private boolean evaluated;
 	private boolean closed;
+	/** Why it never becomes ready: what it was given and could not take. */
+	private final List<String> problems = new ArrayList<>();
 
 	private final Reports reports;
 	/** When a report that is missing no longer may just not have been repeated yet. */
@@ -121,12 +123,13 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private final AutoCloseable watching;
 
 	/**
+	 * @param given what belongs to the configuration and counts over what is kept
 	 * @param nanos measures hold times: a time source that never jumps, as
 	 *            a wall clock does on a device that sets it after starting
 	 * @param graceSeconds how long from now a missing report leaves a
 	 *            condition unknown
 	 */
-	public ConditionServiceImpl(ConditionStore store, ServiceSource source, Expressions expressions,
+	public ConditionServiceImpl(ConditionStore store, GivenConditions given, ServiceSource source, Expressions expressions,
 			ScheduledExecutorService worker, Clock clock, LongSupplier nanos, int graceSeconds) {
 		this.store = store;
 		this.source = source;
@@ -141,6 +144,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		Tracked readiness = new Tracked(own, null, now());
 		readiness.known = false;
 		conditions.put(READY, readiness);
+		take(given);
+		boolean shadowed = false;
 		try {
 			for (ConditionDefinition definition : store.load()) {
 				if (definition.getId().startsWith(RESERVED)) {
@@ -148,14 +153,48 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 							+ RESERVED + " are the service's own");
 					continue;
 				}
+				if (conditions.containsKey(definition.getId())) {
+					LOG.warning("[Conditions] '" + definition.getId()
+							+ "' is given with the configuration, what was kept under that id is dropped");
+					shadowed = true;
+					continue;
+				}
 				conditions.put(definition.getId(), new Tracked(definition, null, now()));
 			}
 		} catch (IOException failure) {
 			throw new ConditionStoreException("the conditions could not be read: " + failure.getMessage(), failure);
 		}
+		if (shadowed) {
+			// Or it would be back, long outdated, once the condition is no longer given.
+			try {
+				replace(conditions, true);
+			} catch (ConditionStoreException failure) {
+				LOG.log(Level.WARNING, "[Conditions] what was dropped is still in the store", failure);
+			}
+		}
 		// Listening first, so nothing that changes meanwhile is missed.
 		this.watching = source.onChange(this::servicesChanged);
 		evaluateAll();
+	}
+
+	private void take(GivenConditions given) {
+		problems.addAll(given.problems());
+		for (ConditionDefinition definition : given.definitions()) {
+			try {
+				ConditionDefinition copy = registrable(definition);
+				if (conditions.containsKey(copy.getId())) {
+					throw new InvalidConditionException("condition '" + copy.getId() + "' is given twice");
+				}
+				refuseCircle(copy);
+				Tracked tracked = new Tracked(copy, null, now());
+				tracked.given = true;
+				conditions.put(copy.getId(), tracked);
+			} catch (InvalidConditionException refused) {
+				problems.add(refused.getMessage());
+			}
+		}
+		problems.forEach(problem -> LOG.severe(
+				"[Conditions] not ready until the given conditions are corrected and this is restarted: " + problem));
 	}
 
 	@Override
@@ -215,12 +254,17 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 	@Override
 	public ConditionState register(ConditionDefinition definition) {
+		return put(registrable(definition), null);
+	}
+
+	/** A copy of a definition that is nobody's own. */
+	private ConditionDefinition registrable(ConditionDefinition definition) {
 		ConditionDefinition copy = checked(definition);
 		if (copy.getId().startsWith(RESERVED)) {
 			throw new InvalidConditionException("the id '" + copy.getId() + "' starts with '" + RESERVED
 					+ "', which is kept for the service's own conditions");
 		}
-		return put(copy, null);
+		return copy;
 	}
 
 	@Override
@@ -238,7 +282,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		synchronized (lock) {
 			Tracked before = conditions.get(definition.getId());
 			if (before != null && before.fingerprint.equals(ConditionFingerprint.fingerprint(definition))) {
-				if (!EcoreUtil.equals(before.definition, definition)) {
+				if (!before.given && !EcoreUtil.equals(before.definition, definition)) {
 					// Only another order or description: kept, and no news to anybody.
 					Tracked reworded = new Tracked(definition, owner, before.since);
 					reworded.satisfied = before.satisfied;
@@ -252,6 +296,10 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 					return reworded.state();
 				}
 				return before.state();
+			}
+			if (before != null && before.given) {
+				throw new InvalidConditionException("condition '" + definition.getId()
+						+ "' is given with the configuration of this service, which is where it is changed");
 			}
 			if (owner != null && before == null && ownedBy(owner).size() >= MOST_PER_OWNER) {
 				throw new InvalidConditionException(
@@ -306,7 +354,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			if (READY.equals(id)) {
 				throw new UnknownConditionException("'" + id + "' is the service's own and cannot be removed");
 			}
-			remove(tracked(id));
+			Tracked tracked = tracked(id);
+			if (tracked.given) {
+				throw new UnknownConditionException(
+						"'" + id + "' is given with the configuration of this service and cannot be removed");
+			}
+			remove(tracked);
 		}
 	}
 
@@ -551,6 +604,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		boolean satisfied;
 		boolean known = true;
 		boolean removed;
+		/** Part of the configuration: nobody's to change, and not written to the store. */
+		boolean given;
 		Date since;
 		Long fallingSince;
 		private long changedAt;
@@ -582,7 +637,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 		boolean fulfilled() {
 			if (isOwn()) {
-				return ready && evaluated;
+				return ready && evaluated && problems.isEmpty();
 			}
 			return servicesFulfilled() && reported.stream().allMatch(found -> found.state().isFulfilled())
 					&& expected().allMatch(ExpectedConditionState::isFulfilled);
@@ -590,6 +645,9 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 		/** Something has not come yet, and nothing says no. */
 		boolean lacksOnlyTime() {
+			if (isOwn() && !problems.isEmpty()) {
+				return false;
+			}
 			return !fulfilled() && servicesFulfilled()
 					&& reported.stream().allMatch(found -> found.missing() || found.state().isFulfilled())
 					&& expected().allMatch(state -> !state.isKnown() || state.isFulfilled());
@@ -629,6 +687,10 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			state.setRemoved(removed);
 			state.setFingerprint(fingerprint);
 			state.setKnown(known);
+			state.setGiven(given);
+			if (isOwn() && !problems.isEmpty()) {
+				state.setProblem("given conditions could not be taken: " + String.join("; ", problems));
+			}
 			state.getMatchAll().addAll(EcoreUtil.copyAll(allFound));
 			state.getMatchNone().addAll(EcoreUtil.copyAll(noneFound));
 			state.getExpressions().addAll(EcoreUtil.copyAll(expressionsFound));
@@ -723,7 +785,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private void replace(Map<String, Tracked> next, boolean keep) {
 		if (keep) {
 			try {
-				store.save(next.values().stream().filter(tracked -> tracked.owner == null && !tracked.isOwn())
+				store.save(next.values().stream().filter(tracked -> tracked.owner == null && !tracked.isOwn() && !tracked.given)
 						.map(tracked -> tracked.definition).toList());
 			} catch (IOException failure) {
 				throw new ConditionStoreException("the conditions could not be written: " + failure.getMessage(),
@@ -739,7 +801,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			return;
 		}
 		ConditionState state = tracked.state();
-		LOG.fine(() -> "[Conditions] " + state.getConditionId() + (state.isRemoved() ? " is removed"
+		LOG.log(tracked.isOwn() ? Level.INFO : Level.FINE, () -> "[Conditions] " + state.getConditionId() + (state.isRemoved() ? " is removed"
 				: !state.isKnown() ? " is not known yet"
 				: state.isSatisfied() ? " is satisfied" : " is not satisfied"));
 		worker.execute(() -> {

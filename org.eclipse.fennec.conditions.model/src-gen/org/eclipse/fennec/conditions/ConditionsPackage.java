@@ -34,7 +34,7 @@ import org.osgi.annotation.versioning.ProviderType;
  * @generated
  */
 @ProviderType
-@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:749923797619ee14b2f16bf9f9814a879b28834420be3b32d534a200735cf1db", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
+@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:5ffd123013b96cf8f18e0f691d6a1d8940704462dedcc8d5693cb9358103eebd", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
 public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	/**
 	 * The package name.
@@ -636,13 +636,31 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	int CONDITION_STATE__CONDITIONS = 11;
 
 	/**
+	 * The feature id for the '<em><b>Given</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_STATE__GIVEN = 12;
+
+	/**
+	 * The feature id for the '<em><b>Problem</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_STATE__PROBLEM = 13;
+
+	/**
 	 * The number of structural features of the '<em>Condition State</em>' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * @generated
 	 * @ordered
 	 */
-	int CONDITION_STATE_FEATURE_COUNT = 12;
+	int CONDITION_STATE_FEATURE_COUNT = 14;
 
 	/**
 	 * The number of operations of the '<em>Condition State</em>' class.
@@ -1435,6 +1453,28 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	EReference getConditionState_Conditions();
 
 	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionState#isGiven <em>Given</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Given</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionState#isGiven()
+	 * @see #getConditionState()
+	 * @generated
+	 */
+	EAttribute getConditionState_Given();
+
+	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionState#getProblem <em>Problem</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Problem</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionState#getProblem()
+	 * @see #getConditionState()
+	 * @generated
+	 */
+	EAttribute getConditionState_Problem();
+
+	/**
 	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.MatchState <em>Match State</em>}'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -2091,6 +2131,22 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		 * @generated
 		 */
 		EReference CONDITION_STATE__CONDITIONS = eINSTANCE.getConditionState_Conditions();
+
+		/**
+		 * The meta object literal for the '<em><b>Given</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_STATE__GIVEN = eINSTANCE.getConditionState_Given();
+
+		/**
+		 * The meta object literal for the '<em><b>Problem</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_STATE__PROBLEM = eINSTANCE.getConditionState_Problem();
 
 		/**
 		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.MatchStateImpl <em>Match State</em>}' class.

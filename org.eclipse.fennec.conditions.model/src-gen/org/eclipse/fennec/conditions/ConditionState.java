@@ -35,6 +35,8 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getReports <em>Reports</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isKnown <em>Known</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getConditions <em>Conditions</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isGiven <em>Given</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getProblem <em>Problem</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState()
@@ -259,7 +261,7 @@ public interface ConditionState extends EObject {
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * <!-- begin-model-doc -->
-	 * False while it cannot be said whether the condition holds: the service has just started, and only reports are missing that nobody had time to repeat. 'satisfied' is false then and means nothing: what runs should keep running, and nothing new should start.
+	 * False while it cannot be said whether the condition holds: the service has just started, and all that is missing had no time to come yet: a report that is repeated every now and then, the service being ready, or a condition that is not known itself. 'satisfied' is false then and means nothing: what runs should keep running, and nothing new should start.
 	 * <!-- end-model-doc -->
 	 * @return the value of the '<em>Known</em>' attribute.
 	 * @see #setKnown(boolean)
@@ -293,5 +295,55 @@ public interface ConditionState extends EObject {
 	 * @generated
 	 */
 	EList<ExpectedConditionState> getConditions();
+
+	/**
+	 * Returns the value of the '<em><b>Given</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * Whether the service was given the condition with its configuration. Such a condition is neither replaced nor removed by anybody while the service runs.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Given</em>' attribute.
+	 * @see #setGiven(boolean)
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Given()
+	 * @model
+	 * @generated
+	 */
+	boolean isGiven();
+
+	/**
+	 * Sets the value of the '{@link org.eclipse.fennec.conditions.ConditionState#isGiven <em>Given</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @param value the new value of the '<em>Given</em>' attribute.
+	 * @see #isGiven()
+	 * @generated
+	 */
+	void setGiven(boolean value);
+
+	/**
+	 * Returns the value of the '<em><b>Problem</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * Why the service is not ready although everything it needs is there; only on its own condition. Unset when there is nothing to say.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Problem</em>' attribute.
+	 * @see #setProblem(String)
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Problem()
+	 * @model
+	 * @generated
+	 */
+	String getProblem();
+
+	/**
+	 * Sets the value of the '{@link org.eclipse.fennec.conditions.ConditionState#getProblem <em>Problem</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @param value the new value of the '<em>Problem</em>' attribute.
+	 * @see #getProblem()
+	 * @generated
+	 */
+	void setProblem(String value);
 
 } // ConditionState

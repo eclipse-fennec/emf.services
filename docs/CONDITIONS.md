@@ -158,7 +158,9 @@ telling anybody; another definition under the same id replaces the old one.
 
 Refused with 400: a definition that breaks an invariant, an unreadable
 filter or expression, a condition of a session where the broker takes
-none, a report without a name or with an impossible validity. 404: no such condition. 409: no session of that
+none, a report without a name or with an impossible validity, another
+definition for a [given](#given-with-the-configuration) condition. 404: no
+such condition, or one that cannot be removed. 409: no session of that
 consumer. 503: the change could not be written, and was not made.
 
 ### A condition of the session
@@ -209,6 +211,39 @@ Conditions conditions = client.consumer().findFirst("Conditions", null)   // Dds
 		.orElseThrow();
 conditions.register(definition);
 ```
+
+### Given with the configuration
+
+What a deployment waits for, it can hand to the broker at its start:
+`DDSR_GIVEN_CONDITIONS` is the content of a document, and
+`DDSR_GIVEN_CONDITIONS_FILE` names a file with one. Several definitions
+stand in one document as in `broker-conditions.xmi`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:conditions="http://eclipse.org/fennec/conditions/1.0">
+  <conditions:ConditionDefinition id="portal-ready">
+    <conditions id="fennec.services.ready"/>
+    <conditions id="login-ready"/>
+  </conditions:ConditionDefinition>
+  <conditions:ConditionDefinition id="login-ready">
+    <reports name="login"/>
+  </conditions:ConditionDefinition>
+</xmi:XMI>
+```
+
+- They are there before `fennec.services.ready` holds, and their state
+  says `given="true"`.
+- They belong to the configuration: while the broker runs nobody replaces
+  or removes them, not even `condition-admin`. Registering the same
+  definition again is accepted and changes nothing.
+- They count over a kept one with the same id, which is dropped. They are
+  not written to the store: one that is no longer given is gone after the
+  next start.
+- If one cannot be taken, the broker starts and the others count, but
+  `fennec.services.ready` does not hold. Its state says why in `problem`,
+  and so does the log.
 
 ## The state
 
@@ -284,8 +319,22 @@ Condition shop;
 held. That it no longer holds later does not take them away. Changing the
 list at runtime leaves alone what stays on it.
 
-A node that is configured by an RSA role says `conditions` there
-([RSA](RSA.md)).
+An app that waits for the portal would stop with every update of it. What
+a node needs for its start only goes into the second list instead:
+
+```json
+"org.eclipse.fennec.conditions.client": {
+  "conditions": ["shop"],
+  "start.conditions": ["portal"]
+}
+```
+
+Once such a condition held, its `Condition` stays until the node ends,
+whatever becomes of it at the broker. A node that starts while it does not
+hold waits. An id in both lists is an error, and then nothing is followed.
+
+A node that is configured by an RSA role says `conditions` and
+`start.conditions` there ([RSA](RSA.md)).
 
 A condition of the node's own, or one that is to carry properties, is a
 configuration of the factory PID
@@ -325,6 +374,8 @@ await conditions.close(); // before client.close()
 
 `follow(['shop', 'portal'], id => listener)` is the list: it follows
 `fennec.services.ready` and, once that held, the others.
+`await conditions.whenSatisfied('portal')` waits for one that is needed
+for the start only, and does not follow it any further.
 `declare(definition, listener)` takes a `ConditionDefinition` of
 `@ddsr/conditions-model`.
 

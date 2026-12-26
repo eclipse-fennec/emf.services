@@ -82,6 +82,10 @@ const REPORT_AGAIN_MILLIS = REPORT_VALID_SECONDS * 1_000 / 3;
 const NO_CONSUMER_SESSION = 'NoConsumerSession';
 const INVALID_CONDITION = 'InvalidCondition';
 
+interface Waiter {
+  reject: (why: Error) => void;
+}
+
 interface Watch {
   id: string;
   own?: ConditionDefinition;
@@ -116,6 +120,7 @@ export class RemoteConditions {
   private away = false;
   private closed = false;
   private readonly reporting = new Set<Reporting>();
+  private readonly waiting = new Set<Waiter>();
   /** One thing at a time, in the order it was asked for. */
   private work: Promise<void> = Promise.resolve();
 
@@ -168,6 +173,26 @@ export class RemoteConditions {
       ended = true;
       await Promise.all(following.splice(0).map(end => end()));
     };
+  }
+
+  /**
+   * Waits until a condition at the broker holds, and does not follow it any
+   * further: for one that is needed for the start only. Rejects when the
+   * conditions are closed first.
+   */
+  whenSatisfied(id: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const waiter: Waiter = { reject };
+      const stop = this.watch(id, {
+        changed: status => {
+          if (!status.satisfied) return;
+          this.waiting.delete(waiter);
+          void stop();
+          resolve();
+        },
+      });
+      this.waiting.add(waiter);
+    });
   }
 
   /**
@@ -240,6 +265,8 @@ export class RemoteConditions {
   async close(): Promise<void> {
     this.closed = true;
     this.watches.clear();
+    for (const waiter of this.waiting) waiter.reject(new Error('these conditions are closed'));
+    this.waiting.clear();
     this.disconnect();
     await Promise.all([...this.reporting].map(report => report.close()));
     await this.work;

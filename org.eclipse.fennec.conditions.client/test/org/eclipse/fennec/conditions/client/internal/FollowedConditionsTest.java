@@ -14,6 +14,7 @@
 package org.eclipse.fennec.conditions.client.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -105,6 +106,35 @@ class FollowedConditionsTest {
 		assertThat(nodes).as("registered once each, for this node").containsExactly("office", "office", "office");
 	}
 
+	@Test
+	void whatIsNeededForTheStartOnlyStays() {
+		FollowedConditions conditions = component(Map.of(), config(List.of("shop"),
+				List.of(FollowedConditions.READY, "portal")));
+		tell(FollowedConditions.READY, true);
+		tell("shop", true);
+		tell("portal", false);
+		assertThat(registered).as("it waits for the first time").doesNotContain("portal");
+		tell("portal", true);
+
+		tell("portal", false);
+		tell("shop", false);
+		tell(FollowedConditions.READY, false);
+		assertThat(registered).containsExactlyInAnyOrder(FollowedConditions.READY, "portal");
+
+		conditions.modified(config(List.of("portal"), List.of("shop")));
+		assertThat(registered).as("no longer for the start only, and it does not hold").isEmpty();
+		tell("portal", true);
+		conditions.deactivate();
+		assertThat(registered).isEmpty();
+	}
+
+	@Test
+	void anIdInBothListsIsRefused() {
+		assertThatThrownBy(() -> component(Map.of(), config(List.of("shop"), List.of("shop "))))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("'shop'");
+		assertThat(watched).isEmpty();
+	}
+
 	private void tell(String id, boolean satisfied) {
 		ConditionState state = ConditionsFactory.eINSTANCE.createConditionState();
 		state.setConditionId(id);
@@ -113,11 +143,20 @@ class FollowedConditionsTest {
 	}
 
 	private FollowedConditions component(Map<String, Object> configured, String... ids) {
-		return new FollowedConditions(context, config(ids), configured, remote);
+		return component(configured, config(ids));
+	}
+
+	private FollowedConditions component(Map<String, Object> configured, FollowedConditions.Config config) {
+		return new FollowedConditions(context, config, configured, remote);
 	}
 
 	private static FollowedConditions.Config config(String... ids) {
-		return fake(FollowedConditions.Config.class, (operation, args) -> ids);
+		return config(List.of(ids), List.of());
+	}
+
+	private static FollowedConditions.Config config(List<String> ids, List<String> startOnly) {
+		return fake(FollowedConditions.Config.class,
+				(operation, args) -> (operation.equals("conditions") ? ids : startOnly).toArray(String[]::new));
 	}
 
 	private interface Answer {

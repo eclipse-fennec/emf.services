@@ -245,9 +245,7 @@ final class ProviderImpl implements DdsrProvider {
 			// Same provider name, but a different implementation identity
 			// (another version, e.g. a successor published with replaces)
 			// is not OUR registration — never modify it, publish alongside.
-			ServiceImplementation candidateImpl = lookup.getImplementationForReference(candidate);
-			if (candidateImpl != null && (!Objects.equals(candidateImpl.getName(), impl.getName())
-					|| !Objects.equals(candidateImpl.getVersion(), impl.getVersion()))) {
+			if (!isOf(candidate, impl)) {
 				continue;
 			}
 			if (localIm1.equals(stringProperty(candidate, "ddsr.impl.fingerprint"))) {
@@ -297,6 +295,19 @@ final class ProviderImpl implements DdsrProvider {
 		return null;
 	}
 
+	/** Whether a reference of this provider is the one of this implementation; one that says nothing is taken for it. */
+	private boolean isOf(ServiceReference reference, ServiceImplementation impl) {
+		ServiceImplementation theirs = lookup.getImplementationForReference(reference);
+		return theirs == null || Objects.equals(theirs.getName(), impl.getName())
+				&& Objects.equals(theirs.getVersion(), impl.getVersion());
+	}
+
+	/**
+	 * The reference the broker gave this implementation, or {@code null} if
+	 * it lists none. Never another one: a provider can offer a contract
+	 * several times, and a heartbeat for the wrong reference is
+	 * acknowledged while its own goes silent (#412).
+	 */
 	private ServiceReference discoverReferenceAfterPublish(ServiceProvider self, ServiceImplementation impl) {
 		if (impl.getServiceInterfaces().isEmpty()) {
 			return null;
@@ -307,11 +318,11 @@ final class ProviderImpl implements DdsrProvider {
 			List<ServiceReference> refs = lookup.getServiceReferences(firstInterface, null, cap);
 			for (ServiceReference candidate : refs) {
 				if (candidate.getProvider() != null && self.getName() != null
-						&& self.getName().equals(candidate.getProvider().getName())) {
+						&& self.getName().equals(candidate.getProvider().getName()) && isOf(candidate, impl)) {
 					return candidate;
 				}
 			}
-			return refs.isEmpty() ? null : refs.get(0);
+			return null;
 		} catch (Exception ignore) {
 			return null;
 		}

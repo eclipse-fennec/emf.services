@@ -269,10 +269,7 @@ export class DdsrProviderImpl implements DdsrProvider {
           // Same provider name, but a different implementation identity
           // (another version, e.g. a successor published with replaces) is
           // not OUR registration — never modify it, publish alongside.
-          const candidateImpl = toArray<ServiceImplementation>(
-            (reference.provider as ServiceProvider | undefined)?.implementations)[0];
-          if (candidateImpl && (candidateImpl.name !== implementation.name
-              || candidateImpl.version !== implementation.version)) continue;
+          if (!isOf(reference, implementation)) continue;
           if (stringProperty(reference, 'ddsr.impl.fingerprint') === localIm1) {
             return { reference, identical: true, sameContract: true };
           }
@@ -300,9 +297,10 @@ export class DdsrProviderImpl implements DdsrProvider {
   }
 
   /**
-   * The publish response carries no reference id, so mirror the Java
-   * client: look the interface up and match by implementationId (and,
-   * as fallback, by provider name).
+   * The publish response carries no reference id, so look the interface
+   * up and take the reference of this implementation. Never another one:
+   * a provider can offer a contract several times, and a heartbeat for
+   * the wrong reference is acknowledged while its own goes silent (#412).
    */
   private async discoverReference(
     provider: ServiceProvider,
@@ -311,29 +309,36 @@ export class DdsrProviderImpl implements DdsrProvider {
   ): Promise<ServiceReference | undefined> {
     if (!interfaceName) return undefined;
     try {
-      const roots = await this.broker.getReferences(interfaceName);
-      for (const root of roots) {
+      for (const root of await this.broker.getReferences(interfaceName)) {
         if (eClassName(root) !== 'LocalServiceRegistry') continue;
-        const registry = root as LocalServiceRegistry;
-        const references = toArray<ServiceReference>(registry.references);
-        for (const remoteProvider of toArray<ServiceProvider>(registry.providers)) {
-          for (const impl of toArray<ServiceImplementation>(remoteProvider.implementations)) {
-            const idMatch = implementation.implementationId
-              && impl.implementationId === implementation.implementationId;
-            const nameMatch = remoteProvider.name === provider.name;
-            if (!idMatch && !nameMatch) continue;
-            const reference = references.find(
-              r => r.provider === remoteProvider || r.provider?.name === remoteProvider.name
-            );
-            if (reference?.id) return reference;
+        for (const reference of toArray<ServiceReference>((root as LocalServiceRegistry).references)) {
+          if (reference.id && reference.provider?.name === provider.name && isOf(reference, implementation)) {
+            return reference;
           }
         }
       }
     } catch (error) {
+      // The publish itself already succeeded; the next heartbeat looks again.
       console.error(`[ddsr] reference discovery after publish failed: ${String(error)}`);
     }
     return undefined;
   }
+}
+
+/**
+ * Whether a reference of this provider is the one of this implementation;
+ * one that says nothing is taken for it. The answer lists every hit of a
+ * provider under it, and the reference names its own by im1 only.
+ */
+function isOf(reference: ServiceReference, implementation: ServiceImplementation): boolean {
+  const listed = toArray<ServiceImplementation>(
+    (reference.provider as ServiceProvider | undefined)?.implementations);
+  if (listed.length === 0) return true;
+  const im1 = stringProperty(reference, 'ddsr.impl.fingerprint');
+  const theirs = listed.length === 1 ? listed[0]
+    : listed.find(candidate => implementationFingerprint(candidate) === im1);
+  return theirs !== undefined && theirs.name === implementation.name
+    && (theirs.version ?? undefined) === (implementation.version ?? undefined);
 }
 
 /** What the broker holds for us: identical (im1 match), same contract but drifted, or a contract drift. */

@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 import org.eclipse.fennec.services.security.jwt.SecurityNames;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -65,6 +66,18 @@ class BrokerAuthenticationTest {
 		assertThat(configuration).as(pid).isNotNull();
 		assertThat(configuration.getString(SecurityNames.AUTH)).isEqualTo(MODE);
 		assertThat(configuration.getString("osgi.jakartars.extension.select"))
+				.isEqualTo(SecurityNames.selectFilterFor(MODE));
+	}
+
+	/**
+	 * The default application waits for its filter: without that it takes
+	 * the place of the whiteboard's own while it cannot be served, and the
+	 * servlet withdrawn for it can end the start of the HTTP service (#396).
+	 */
+	@Test
+	void theDefaultApplicationWaitsForTheFilterOfItsMode() throws IOException {
+		assertThat(config().getJsonObject("org.eclipse.fennec.services.broker.rest.application")
+				.getString(BrokerApplication.AUTHENTICATION + ".target"))
 				.isEqualTo(SecurityNames.selectFilterFor(MODE));
 	}
 

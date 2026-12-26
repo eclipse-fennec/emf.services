@@ -18,7 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.Diagnostic;
@@ -137,6 +139,105 @@ class ProviderImplHeartbeatTest {
 		assertThat(owner.heartbeatAll(30)).isEqualTo(1);
 		assertThat(broker.heartbeats).containsExactly("ref-1");
 		assertThat(broker.intervals).containsExactly(30L);
+	}
+
+	/** Holds every implementation it was sent, each under a reference of its own. */
+	private static final class SeveralAtTheBroker implements BrokerImplementations, BrokerLookup {
+
+		final Map<String, ServiceReference> references = new LinkedHashMap<>();
+		final Map<ServiceReference, ServiceImplementation> held = new LinkedHashMap<>();
+		final List<String> heartbeats = new ArrayList<>();
+		String forgetful;
+
+		@Override
+		public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
+			ServiceReference reference = ServicesFactory.eINSTANCE.createServiceReference();
+			reference.setId("ref-" + implementation.getName());
+			reference.setProvider(provider);
+			references.put(implementation.getName(), reference);
+			held.put(reference, implementation);
+			return ok("published");
+		}
+
+		@Override
+		public Diagnostic modifyImplementation(ServiceProvider provider, ServiceImplementation implementation) {
+			return ok("modified");
+		}
+
+		@Override
+		public Diagnostic withdrawImplementation(ServiceProvider provider, ServiceImplementation implementation) {
+			return ok("withdrawn");
+		}
+
+		@Override
+		public ServiceRegistration registerService(ServiceProvider provider, ServiceImplementation implementation) {
+			throw new UnsupportedOperationException("not exercised");
+		}
+
+		@Override
+		public Diagnostic heartbeat(String referenceId, long intervalSeconds) {
+			heartbeats.add(referenceId);
+			return ok("heartbeat accepted");
+		}
+
+		@Override
+		public List<ServiceReference> getServiceReferences(String interfaceName, String filter,
+				ConsumerCapability capability) {
+			return references.entrySet().stream().filter(entry -> !entry.getKey().equals(forgetful))
+					.map(Map.Entry::getValue).toList();
+		}
+
+		@Override
+		public List<ServiceReference> getAllServiceReferences(String interfaceName, String filter,
+				ConsumerCapability capability) {
+			return getServiceReferences(interfaceName, filter, capability);
+		}
+
+		@Override
+		public ServiceImplementation getImplementationForReference(ServiceReference reference) {
+			return held.get(reference);
+		}
+
+		@Override
+		public ServiceReference getServiceReference(String interfaceName) {
+			return null;
+		}
+	}
+
+	@Test
+	void eachOfSeveralImplementationsOfOneContractHeartbeatsItself() {
+		ServiceProvider provider = provider("bridge");
+		SeveralAtTheBroker broker = new SeveralAtTheBroker();
+		for (String name : List.of("switch-1", "switch-2", "switch-3")) {
+			ServiceImplementation impl = implementation(provider);
+			impl.setName(name);
+			broker.publishImplementation(provider, impl);
+		}
+		ProviderImpl published = new ProviderImpl(broker, broker);
+		// Held already, without a fingerprint: modified in place.
+		provider.getImplementations().forEach(impl -> published.publish(provider, impl));
+
+		assertThat(published.heartbeatAll(30)).isEqualTo(3);
+		assertThat(broker.heartbeats).containsExactly("ref-switch-1", "ref-switch-2", "ref-switch-3");
+	}
+
+	@Test
+	void aReferenceThatIsNotListedYetIsLookedForAgainAndNotTakenFromAnother() {
+		ServiceProvider provider = provider("bridge");
+		SeveralAtTheBroker broker = new SeveralAtTheBroker();
+		ProviderImpl owner = new ProviderImpl(broker, broker);
+		for (String name : List.of("switch-1", "switch-2")) {
+			ServiceImplementation impl = implementation(provider);
+			impl.setName(name);
+		}
+		broker.forgetful = "switch-2";
+		List<Registration> registrations = provider.getImplementations().stream()
+				.map(impl -> owner.publish(provider, impl)).toList();
+		assertThat(registrations.get(1).reference()).isNull();
+
+		broker.forgetful = null;
+		assertThat(owner.heartbeatAll(30)).isEqualTo(2);
+		assertThat(broker.heartbeats).containsExactly("ref-switch-1", "ref-switch-2");
 	}
 
 	@Test

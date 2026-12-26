@@ -27,6 +27,9 @@ import {
 
 const BROKER = 'http://broker.test/ddsr/rest';
 
+const emptyRegistry = '<?xml version="1.0" encoding="UTF-8"?><services:LocalServiceRegistry xmi:version="2.0" '
+  + 'xmlns:xmi="http://www.omg.org/XMI" xmlns:services="http://eclipse.org/fennec/services/1.0" name="lookup-result"/>';
+
 describe('DdsrProviderImpl', () => {
   it('publish returns a registration with the broker-assigned reference', async () => {
     const { fetchFn, requests } = fakeFetch([
@@ -122,6 +125,45 @@ describe('DdsrProviderImpl', () => {
     await provider.publish(fixture.provider, fixture.implementation);
 
     expect(requests.map(r => r.method)).toEqual(['GET', 'PUT', 'POST', 'GET']);
+  });
+
+  it('takes its own reference among several implementations of one contract (#412)', async () => {
+    const first = paymentProvider('payments-ts');
+    const second = paymentProvider('payments-ts');
+    second.implementation.name = 'payments-ts-second';
+    second.implementation.implementationId = 'ts:payments-ts:second';
+    // As the two were published: the broker computes im1 over what it lists.
+    const listed = lookupResultXmi('payments-ts', 'ref-first').replace(/<operationFlavors[^>]*\/>/g, '');
+    const im1 = (id: string) => `<properties xsi:type="services:StringProperty" name="ddsr.impl.fingerprint" value="${id}"/>`;
+    const own = listed.match(/<implementations[\s\S]*<\/implementations>/)![0];
+    const both = listed
+      .replace('</references>', `${im1(implementationFingerprint(first.implementation)!)}</references>` +
+        `<references id="ref-second" provider="/0/@providers.0">${im1(implementationFingerprint(second.implementation)!)}</references>`)
+      .replace(own, own + own.replace('payments-ts-rest', 'payments-ts-second').replace('ts:payments-ts:1.0.0', 'ts:payments-ts:second'));
+    let published = false;
+    const { fetchFn } = fakeFetch([
+      { method: 'POST', urlIncludes: '/implementations', body: OK_DIAGNOSTIC_XMI },
+      { method: 'PUT', urlIncludes: '/heartbeat', body: OK_DIAGNOSTIC_XMI },
+      { urlIncludes: '/references', body: both },
+    ]);
+    const beats: string[] = [];
+    const provider = new DdsrProviderImpl(new BrokerHttp({
+      brokerUrl: BROKER,
+      fetchFn: async (input, init) => {
+        const url = String(input);
+        if (url.includes('/heartbeat')) beats.push(url.split('/references/')[1].split('/')[0]);
+        if (init?.method === 'POST') published = true;
+        // Nothing is held before the first publish, so the discovery afterwards is what finds it.
+        if (!published && url.includes('/references?')) return fakeFetch([{ urlIncludes: '/references', body: emptyRegistry }]).fetchFn(input, init);
+        return fetchFn(input, init);
+      },
+    }));
+
+    await provider.publish(second.provider, second.implementation);
+    await provider.publish(first.provider, first.implementation);
+
+    expect(await provider.heartbeatAll(30)).toBe(2);
+    expect(beats).toEqual(['ref-second', 'ref-first']);
   });
 
   it('update() re-sends the implementation as a PUT and keeps the registration', async () => {

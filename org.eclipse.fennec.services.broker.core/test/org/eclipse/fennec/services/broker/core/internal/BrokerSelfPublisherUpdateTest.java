@@ -151,6 +151,18 @@ class BrokerSelfPublisherUpdateTest {
 		assertThat(said).isNull();
 	}
 
+	@Test
+	void whatIsServedGoesAndComesBackAsOftenAsItLikes() {
+		start();
+		BrokerSelfPublisher publisher = announce(current, "http://broker:8887/ddsr/rest");
+		for (int round = 1; round <= 3; round++) {
+			assertOnlyTheCurrentContract();
+			publisher.removeDocument(offered);
+			assertThat(broker.getServiceReferences(name, null, null)).as("withdrawn, round %s", round).isEmpty();
+			publisher.addDocument(offered);
+		}
+	}
+
 	private void assertOnlyTheCurrentContract() {
 		RemoteServiceRegistry registry = broker.getRegistry();
 		List<ServiceInterface> catalog = registry.getCatalog();

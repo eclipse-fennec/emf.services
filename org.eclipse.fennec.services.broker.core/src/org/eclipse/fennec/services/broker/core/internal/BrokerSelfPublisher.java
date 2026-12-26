@@ -245,8 +245,13 @@ public final class BrokerSelfPublisher {
 		Announced announced = offered.remove(document);
 		if (announced != null && announced != NOT_YET) {
 			Diagnostic withdrawn = implementations.withdrawImplementation(announced.provider(), announced.implementation());
-			LOG.info("[DDSR] BrokerSelfPublisher: " + announced.implementation().getName() + " withdrawn ("
-					+ withdrawn.getSeverity() + ")");
+			if (withdrawn.getSeverity() == DiagnosticSeverity.ERROR) {
+				LOG.warning("[DDSR] BrokerSelfPublisher: " + announced.implementation().getName()
+						+ " could not be withdrawn: code=" + withdrawn.getCode() + " " + withdrawn.getMessage());
+			} else {
+				LOG.info("[DDSR] BrokerSelfPublisher: " + announced.implementation().getName() + " withdrawn ("
+						+ withdrawn.getSeverity() + ")");
+			}
 			tellAnnounced();
 		}
 	}
@@ -356,7 +361,11 @@ public final class BrokerSelfPublisher {
 		LOG.info("[DDSR] BrokerSelfPublisher: " + contract.getName() + " seeded and served at "
 				+ flavor.getHost() + flavor.getBasePath());
 		removeSuperseded(contract.getName(), fingerprint);
-		return new Announced(provider, implementation);
+		// The provider that holds it now: the broker moves an implementation
+		// into the provider of that name it already knows, one left from an
+		// earlier announcement for example, and takes a withdrawal from no
+		// other.
+		return new Announced((ServiceProvider) implementation.eContainer(), implementation);
 	}
 
 	/**

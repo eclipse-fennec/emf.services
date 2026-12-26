@@ -24,7 +24,7 @@ import type { ServiceInterface } from '@ddsr/model';
  * Conditions over services (#388): which services must be there, and
  * which must not, before something may start. Reading needs
  * service-consumer, and so do conditions that end with the caller's
- * session; changing the others needs service-admin. A satisfied
+ * session; changing the others needs condition-admin. A satisfied
  * condition is a signal to start, not a guarantee that a call
  * succeeds.
  * The implementation side of Conditions. Every operation
@@ -93,7 +93,7 @@ export function buildConditionsInterface(): ServiceInterface {
   const serviceInterface = factory.createServiceInterface();
   serviceInterface.name = 'Conditions';
   serviceInterface.version = '1.0.0';
-  serviceInterface.description = 'Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller\'s session; changing the others needs service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.';
+  serviceInterface.description = 'Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller\'s session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.';
   const serviceInterfaceSecurity = factory.createSecurityRequirement();
   serviceInterfaceSecurity.authenticated = true;
   serviceInterface.security = serviceInterfaceSecurity;
@@ -108,7 +108,7 @@ export function buildConditionsInterface(): ServiceInterface {
   const exception1 = factory.createServiceException();
   exception1.name = 'InvalidCondition';
   exception1.type = 'InvalidConditionException';
-  exception1.description = 'The definition breaks an invariant, or a filter or an expression in it cannot be read.';
+  exception1.description = 'The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.';
   exception1.properties.push(props.int('code', 311));
   serviceInterface.exceptions.push(exception1);
 
@@ -131,7 +131,7 @@ export function buildConditionsInterface(): ServiceInterface {
   operation0.description = 'Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.';
   const operation0Security = factory.createSecurityRequirement();
   operation0Security.authenticated = true;
-  operation0Security.scopes.push('service-admin');
+  operation0Security.scopes.push('condition-admin');
   operation0.security = operation0Security;
   operation0.exceptions.push(exception1);
   operation0.exceptions.push(exception2);
@@ -150,7 +150,7 @@ export function buildConditionsInterface(): ServiceInterface {
   operation1.description = 'Remove a condition. Receivers of changes get one last state with removed set.';
   const operation1Security = factory.createSecurityRequirement();
   operation1Security.authenticated = true;
-  operation1Security.scopes.push('service-admin');
+  operation1Security.scopes.push('condition-admin');
   operation1.security = operation1Security;
   operation1.exceptions.push(exception0);
   operation1.exceptions.push(exception2);

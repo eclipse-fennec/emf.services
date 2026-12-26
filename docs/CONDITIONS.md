@@ -65,8 +65,8 @@ catalog like the broker's own contracts.
 
 | Operation | REST | Role |
 | --- | --- | --- |
-| `register(definition)` | `PUT /condition` | `service-admin` |
-| `unregister(id)` | `DELETE /condition?id=` | `service-admin` |
+| `register(definition)` | `PUT /condition` | `condition-admin` |
+| `unregister(id)` | `DELETE /condition?id=` | `condition-admin` |
 | `getState(id)` | `GET /state?id=` | `service-consumer` |
 | `getStates()` | `GET /states` | `service-consumer` |
 | `changes()` | `GET /changes`, server-sent events | `service-consumer` |
@@ -75,10 +75,12 @@ catalog like the broker's own contracts.
 
 `register` answers the state the condition has right now. Registering the
 same definition again changes nothing, so an app may do it at every
-start; another definition under the same id replaces the old one.
+start. Another order of its entries or another description is kept without
+telling anybody; another definition under the same id replaces the old one.
 
 Refused with 400: a definition that breaks an invariant, an unreadable
-filter or expression. 404: no such condition. 409: no session of that
+filter or expression, a condition of a session where the broker takes
+none. 404: no such condition. 409: no session of that
 consumer. 503: the change could not be written, and was not made.
 
 ### A condition of the session
@@ -93,6 +95,42 @@ They are not written to disk, a session holds at most 100, and they cannot
 have `expressions`: OCL sees the whole registry and costs the broker time,
 so it stays with the administrator.
 
+`DDSR_SESSION_CONDITIONS=false` at the broker refuses them altogether.
+Then only who has the role `condition-admin` defines conditions, and
+everybody else watches those.
+
+### One application that defines them all
+
+An app store, say, registers what the portal and the apps need, and
+everybody else reads. It gets the role `condition-admin` and none of the
+other rights of `service-admin`, and the broker runs with
+`DDSR_SESSION_CONDITIONS=false`. Definitions survive a restart of either
+side, so at its start it compares: `getStates()` answers a `fingerprint`
+for each condition, and the same value is computed from a definition by
+`ConditionFingerprint.fingerprint(definition)` in Java
+(`org.eclipse.fennec.conditions.model`) and `conditionFingerprint(definition)`
+in TypeScript (`@ddsr/conditions`). What differs or is missing it registers,
+what it no longer knows it unregisters. Registering everything again works
+as well, since the same definition changes nothing.
+
+```ts
+const conditions = await getConditions(client.consumer); // @ddsr/conditions-stubs
+const known = new Map([...await conditions.getStates()].map(s => [s.conditionId, s.fingerprint]));
+for (const wanted of definitions) {
+  if (known.get(wanted.id) !== conditionFingerprint(wanted)) await conditions.register(wanted);
+}
+```
+
+In Java the contract is `org.eclipse.fennec.conditions.client.api.Conditions`,
+from the bundle `org.eclipse.fennec.conditions.client`:
+
+```java
+Conditions conditions = client.consumer().findFirst("Conditions", null)   // DdsrClient
+		.map(found -> proxies.newProxy(Conditions.class, found))          // ServiceProxyFactory
+		.orElseThrow();
+conditions.register(definition);
+```
+
 ## The state
 
 ```xml
@@ -106,7 +144,9 @@ so it stays with the administrator.
 
 Not satisfied, and why: only one implementation of `InstallmentPlan`, and
 nothing in one region. An expression that could not be evaluated carries
-the engine's report in `problem`. While `holdSeconds` runs, `satisfied` is
+the engine's report in `problem`. `fingerprint` (`cd1:…`) says which
+definition this is about: it covers the entries, expressions, hold time
+and properties in any order, but neither the id nor the description. While `holdSeconds` runs, `satisfied` is
 still true and the entry already shows what is missing.
 
 ## Listening

@@ -22,12 +22,17 @@ import java.util.logging.Logger;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.service.ConditionService;
+import org.eclipse.fennec.conditions.service.InvalidConditionException;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.metatype.annotations.AttributeDefinition;
+import org.osgi.service.metatype.annotations.Designate;
+import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 /**
  * Conditions that belong to a consumer session (#388): registered by the
@@ -37,12 +42,25 @@ import org.osgi.service.component.annotations.Reference;
  * the owners there are, and seldom enough to cost nothing. A session that
  * is renewed or replaced keeps its conditions.
  */
-@Component(service = SessionConditions.class)
+@Designate(ocd = SessionConditions.Config.class)
+@Component(service = SessionConditions.class, configurationPid = "org.eclipse.fennec.conditions.ddsr.session",
+		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class SessionConditions {
+
+	@ObjectClassDefinition(name = "Fennec conditions of consumer sessions",
+			description = "Whether consumers may define conditions of their own")
+	public @interface Config {
+
+		@AttributeDefinition(name = "Allowed",
+				description = "false: only who has the role condition-admin defines conditions, everybody else reads")
+		boolean allowed() default true;
+	}
 
 	private static final Logger LOG = Logger.getLogger(SessionConditions.class.getName());
 
 	private static final long LOOK_SECONDS = 5;
+
+	private final boolean allowed;
 
 	private final ConditionService conditions;
 
@@ -55,7 +73,13 @@ public final class SessionConditions {
 	});
 
 	@Activate
-	public SessionConditions(@Reference ConditionService conditions, @Reference BrokerSessions sessions) {
+	public SessionConditions(Config config, @Reference ConditionService conditions,
+			@Reference BrokerSessions sessions) {
+		this(config.allowed(), conditions, sessions);
+	}
+
+	SessionConditions(boolean allowed, ConditionService conditions, BrokerSessions sessions) {
+		this.allowed = allowed;
 		this.conditions = conditions;
 		this.sessions = sessions;
 		worker.scheduleWithFixedDelay(this::releaseTheGone, LOOK_SECONDS, LOOK_SECONDS, TimeUnit.SECONDS);
@@ -68,6 +92,10 @@ public final class SessionConditions {
 
 	ConditionState register(String consumerId, ConditionDefinition definition) {
 		requireOwn(consumerId);
+		if (!allowed) {
+			throw new InvalidConditionException("this broker takes no conditions from consumers; "
+					+ "one is defined by whoever has the role condition-admin and can be watched by everybody");
+		}
 		if (!isThere(consumerId)) {
 			throw new NoConsumerSessionException("there is no session '" + consumerId
 					+ "' the condition could belong to; a client puts its own within seconds of starting");

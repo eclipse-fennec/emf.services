@@ -204,6 +204,9 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-conditions-stubs
     devDependencies:
+      '@types/node':
+        specifier: ^24.13.3
+        version: 24.13.3
       typescript:
         specifier: ~5.8.0
         version: 5.8.3

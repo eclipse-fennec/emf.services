@@ -11,4 +11,5 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
+export * from './condition-fingerprint.js';
 export * from './remote-conditions.js';

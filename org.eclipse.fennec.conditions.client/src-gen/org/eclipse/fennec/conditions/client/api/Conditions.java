@@ -17,7 +17,7 @@ import org.eclipse.fennec.services.derive.Broadcast;
 import org.osgi.annotation.versioning.ProviderType;
 
 /**
- * Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.
+ * Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.
  *
  * <p>Generated from the {@code Conditions} contract, version
  * 1.0.0. Do not edit — change the contract instead.
@@ -29,7 +29,7 @@ public interface Conditions {
 	 * Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.
 	 * @param definition 
 	 * @throws ConditionStoreException The change could not be written and was not made.
-	 * @throws InvalidConditionException The definition breaks an invariant, or a filter or an expression in it cannot be read.
+	 * @throws InvalidConditionException The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.
 	 */
 	ConditionState register(ConditionDefinition definition) throws ConditionStoreException, InvalidConditionException;
 
@@ -62,7 +62,7 @@ public interface Conditions {
 	 * Register a condition of the caller's own, or replace the one with the same id. It is gone when the caller's session is, has no expressions, and is known to everybody else as consumerId/id. Answers the state it has right now.
 	 * @param consumerId 
 	 * @param definition 
-	 * @throws InvalidConditionException The definition breaks an invariant, or a filter or an expression in it cannot be read.
+	 * @throws InvalidConditionException The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.
 	 * @throws NoConsumerSessionException The caller has no session of this name at the broker, or not yet.
 	 */
 	ConditionState registerForSession(String consumerId, ConditionDefinition definition) throws InvalidConditionException, NoConsumerSessionException;

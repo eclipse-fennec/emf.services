@@ -31,6 +31,7 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getRevision <em>Revision</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isRemoved <em>Removed</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getFingerprint <em>Fingerprint</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState()
@@ -208,5 +209,30 @@ public interface ConditionState extends EObject {
 	 * @generated
 	 */
 	void setRemoved(boolean value);
+
+	/**
+	 * Returns the value of the '<em><b>Fingerprint</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone and expressions, in any order; neither the id nor the description.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Fingerprint</em>' attribute.
+	 * @see #setFingerprint(String)
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Fingerprint()
+	 * @model
+	 * @generated
+	 */
+	String getFingerprint();
+
+	/**
+	 * Sets the value of the '{@link org.eclipse.fennec.conditions.ConditionState#getFingerprint <em>Fingerprint</em>}' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @param value the new value of the '<em>Fingerprint</em>' attribute.
+	 * @see #getFingerprint()
+	 * @generated
+	 */
+	void setFingerprint(String value);
 
 } // ConditionState

@@ -44,6 +44,7 @@ import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
 import org.eclipse.fennec.conditions.ServiceMatch;
+import org.eclipse.fennec.conditions.fingerprint.ConditionFingerprint;
 import org.eclipse.fennec.conditions.service.ConditionService;
 import org.eclipse.fennec.conditions.service.ConditionStore;
 import org.eclipse.fennec.conditions.service.ConditionStoreException;
@@ -143,7 +144,19 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private ConditionState put(ConditionDefinition definition, String owner) {
 		synchronized (lock) {
 			Tracked before = conditions.get(definition.getId());
-			if (before != null && EcoreUtil.equals(before.definition, definition)) {
+			if (before != null && before.fingerprint.equals(ConditionFingerprint.fingerprint(definition))) {
+				if (!EcoreUtil.equals(before.definition, definition)) {
+					// Only another order or description: kept, and no news to anybody.
+					Tracked reworded = new Tracked(definition, owner, before.since);
+					reworded.satisfied = before.satisfied;
+					reworded.fallingSince = before.fallingSince;
+					reworded.changedAt = before.changedAt;
+					reworded.look(new Services());
+					Map<String, Tracked> next = new LinkedHashMap<>(conditions);
+					next.put(definition.getId(), reworded);
+					replace(next, owner == null);
+					return reworded.state();
+				}
 				return before.state();
 			}
 			if (owner != null && before == null && ownedBy(owner).size() >= MOST_PER_OWNER) {
@@ -352,6 +365,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		final ConditionDefinition definition;
 		/** Whose it is, or null for one that is kept. */
 		final String owner;
+		final String fingerprint;
 		private final List<Entry> all;
 		private final List<Entry> none;
 
@@ -368,6 +382,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		Tracked(ConditionDefinition definition, String owner, Date since) {
 			this.definition = definition;
 			this.owner = owner;
+			this.fingerprint = ConditionFingerprint.fingerprint(definition);
 			this.since = since;
 			this.all = entries(definition.getMatchAll());
 			this.none = entries(definition.getMatchNone());
@@ -398,6 +413,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			state.setSince(since);
 			state.setRevision(changedAt);
 			state.setRemoved(removed);
+			state.setFingerprint(fingerprint);
 			state.getMatchAll().addAll(EcoreUtil.copyAll(allFound));
 			state.getMatchNone().addAll(EcoreUtil.copyAll(noneFound));
 			state.getExpressions().addAll(EcoreUtil.copyAll(evaluated));

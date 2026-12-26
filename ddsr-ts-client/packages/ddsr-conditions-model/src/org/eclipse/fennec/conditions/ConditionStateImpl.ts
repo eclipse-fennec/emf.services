@@ -27,6 +27,7 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   static readonly EXPRESSIONS: number = 5;
   static readonly REVISION: number = 6;
   static readonly REMOVED: number = 7;
+  static readonly FINGERPRINT: number = 8;
 
   // Private fields
   private _conditionId: string = "";
@@ -37,6 +38,7 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
   private _expressions!: EList<ExpressionState>;
   private _revision: number = 0;
   private _removed?: boolean;
+  private _fingerprint?: string;
 
   /**
    * Returns the EClass of this object
@@ -187,6 +189,30 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
     }
   }
 
+  get fingerprint(): string {
+    return this._fingerprint!;
+  }
+
+  set fingerprint(value: string) {
+    const oldValue = this._fingerprint;
+    this._fingerprint = value;
+    if (this.eDeliver()) {
+      this.eNotify({
+        getNotifier: () => this,
+        getEventType: () => 1, // SET
+        getFeature: () => this.eClass().getEStructuralFeature(ConditionStateImpl.FINGERPRINT),
+        getOldValue: () => oldValue,
+        getNewValue: () => value,
+        getPosition: () => -1,
+        wasSet: () => true,
+        isTouch: () => false,
+        isReset: () => false,
+        getFeatureID: () => ConditionStateImpl.FINGERPRINT,
+        merge: () => false
+      });
+    }
+  }
+
   // Reflective API
 
   /**
@@ -211,6 +237,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this.revision;
       case ConditionStateImpl.REMOVED:
         return this.removed;
+      case ConditionStateImpl.FINGERPRINT:
+        return this.fingerprint;
       default:
         return super.eGet(feature);
     }
@@ -257,6 +285,10 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         this.removed = newValue as boolean;
         super.eSet(feature, newValue);
         break;
+      case ConditionStateImpl.FINGERPRINT:
+        this.fingerprint = newValue as string;
+        super.eSet(feature, newValue);
+        break;
       default:
         super.eSet(feature, newValue);
     }
@@ -284,6 +316,8 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return this._revision !== 0;
       case ConditionStateImpl.REMOVED:
         return this._removed !== undefined;
+      case ConditionStateImpl.FINGERPRINT:
+        return this._fingerprint !== undefined;
       default:
         return super.eIsSet(feature);
     }
@@ -318,6 +352,9 @@ export class ConditionStateImpl extends BasicEObject implements ConditionState {
         return;
       case ConditionStateImpl.REMOVED:
         this._removed = undefined;
+        return;
+      case ConditionStateImpl.FINGERPRINT:
+        this._fingerprint = undefined;
         return;
       default:
         super.eUnset(feature);

@@ -22,5 +22,6 @@ export interface ConditionState extends EObject {
   expressions: EList<ExpressionState>;
   revision: number;
   removed?: boolean;
+  fingerprint?: string;
 
 }

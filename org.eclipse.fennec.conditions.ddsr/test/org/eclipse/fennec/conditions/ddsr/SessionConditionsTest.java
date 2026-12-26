@@ -27,6 +27,7 @@ import java.util.Set;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.service.ConditionService;
+import org.eclipse.fennec.conditions.service.InvalidConditionException;
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
@@ -62,7 +63,7 @@ class SessionConditionsTest {
 	default -> throw new AssertionError(operation);
 	});
 
-	private final SessionConditions conditions = new SessionConditions(service, sessions);
+	private final SessionConditions conditions = new SessionConditions(true, service, sessions);
 
 	@AfterEach
 	void tearDown() {
@@ -85,6 +86,19 @@ class SessionConditionsTest {
 		open.remove("shop");
 		conditions.releaseTheGone();
 		assertThat(registered).containsOnlyKeys("other");
+	}
+
+	@Test
+	void aBrokerMayTakeNone() {
+		open.add("shop");
+		SessionConditions closed = new SessionConditions(false, service, sessions);
+		try {
+			assertThatThrownBy(() -> closed.register("shop", condition()))
+					.isInstanceOf(InvalidConditionException.class).hasMessageContaining("condition-admin");
+			assertThat(registered).isEmpty();
+		} finally {
+			closed.deactivate();
+		}
 	}
 
 	@Test

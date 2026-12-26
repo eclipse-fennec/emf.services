@@ -58,7 +58,7 @@
   </services:ServiceProvider>
 
   <services:ServiceInterface name="Conditions" version="1.0.0"
-      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs service-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
+      description="Conditions over services (#388): which services must be there, and which must not, before something may start. Reading needs service-consumer, and so do conditions that end with the caller's session; changing the others needs condition-admin. A satisfied condition is a signal to start, not a guarantee that a call succeeds.">
     <security authenticated="true"/>
     <operations name="register" exceptions="/1/@exceptions.1 /1/@exceptions.2"
         description="Register a condition, or replace the one with the same id. Registering what is already there changes nothing. Answers the state it has right now.">
@@ -68,12 +68,12 @@
       <returnValue name="result">
         <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/conditions/1.0#//ConditionState"/>
       </returnValue>
-      <security authenticated="true" scopes="service-admin"/>
+      <security authenticated="true" scopes="condition-admin"/>
     </operations>
     <operations name="unregister" exceptions="/1/@exceptions.0 /1/@exceptions.2"
         description="Remove a condition. Receivers of changes get one last state with removed set.">
       <parameters name="id" index="0" type="string"/>
-      <security authenticated="true" scopes="service-admin"/>
+      <security authenticated="true" scopes="condition-admin"/>
     </operations>
     <operations name="getState" exceptions="/1/@exceptions.0"
         description="What a condition looks like right now: satisfied or not, and what each of its entries found.">
@@ -121,7 +121,7 @@
       <properties xsi:type="services:IntProperty" name="code" value="310"/>
     </exceptions>
     <exceptions name="InvalidCondition" type="InvalidConditionException"
-        description="The definition breaks an invariant, or a filter or an expression in it cannot be read.">
+        description="The definition breaks an invariant, a filter or an expression in it cannot be read, or the broker takes no conditions from consumers.">
       <properties xsi:type="services:IntProperty" name="code" value="311"/>
     </exceptions>
     <exceptions name="ConditionNotKept" type="ConditionStoreException"

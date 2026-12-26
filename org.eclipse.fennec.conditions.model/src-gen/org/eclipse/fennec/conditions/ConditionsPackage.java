@@ -34,7 +34,7 @@ import org.osgi.annotation.versioning.ProviderType;
  * @generated
  */
 @ProviderType
-@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:085518a91ea4c0fb1a1a751be2d4175b4e135055f56c2c42fb584b4200cea69c", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
+@EPackage(uri = ConditionsPackage.eNS_URI, fingerprint = "fp1:54e44ad059a80af038331047cfcd01d3c1f75c0a0c82acfce7e43620096f3f72", genModel = "/model/conditions.genmodel", genModelSourceLocations = {"model/conditions.genmodel","org.eclipse.fennec.conditions.model/model/conditions.genmodel"}, ecore = "/model/conditions.ecore", ecoreSourceLocations = "/model/conditions.ecore")
 public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	/**
 	 * The package name.
@@ -389,13 +389,22 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	int CONDITION_STATE__REMOVED = 7;
 
 	/**
+	 * The feature id for the '<em><b>Fingerprint</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int CONDITION_STATE__FINGERPRINT = 8;
+
+	/**
 	 * The number of structural features of the '<em>Condition State</em>' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * @generated
 	 * @ordered
 	 */
-	int CONDITION_STATE_FEATURE_COUNT = 8;
+	int CONDITION_STATE_FEATURE_COUNT = 9;
 
 	/**
 	 * The number of operations of the '<em>Condition State</em>' class.
@@ -828,6 +837,17 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 	EAttribute getConditionState_Removed();
 
 	/**
+	 * Returns the meta object for the attribute '{@link org.eclipse.fennec.conditions.ConditionState#getFingerprint <em>Fingerprint</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for the attribute '<em>Fingerprint</em>'.
+	 * @see org.eclipse.fennec.conditions.ConditionState#getFingerprint()
+	 * @see #getConditionState()
+	 * @generated
+	 */
+	EAttribute getConditionState_Fingerprint();
+
+	/**
 	 * Returns the meta object for class '{@link org.eclipse.fennec.conditions.MatchState <em>Match State</em>}'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -1183,6 +1203,14 @@ public interface ConditionsPackage extends org.eclipse.emf.ecore.EPackage {
 		 * @generated
 		 */
 		EAttribute CONDITION_STATE__REMOVED = eINSTANCE.getConditionState_Removed();
+
+		/**
+		 * The meta object literal for the '<em><b>Fingerprint</b></em>' attribute feature.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @generated
+		 */
+		EAttribute CONDITION_STATE__FINGERPRINT = eINSTANCE.getConditionState_Fingerprint();
 
 		/**
 		 * The meta object literal for the '{@link org.eclipse.fennec.conditions.impl.MatchStateImpl <em>Match State</em>}' class.

@@ -60,6 +60,7 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_STATE__EXPRESSIONS: null as unknown as EAttribute | EReference,
     CONDITION_STATE__REVISION: null as unknown as EAttribute | EReference,
     CONDITION_STATE__REMOVED: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__FINGERPRINT: null as unknown as EAttribute | EReference,
     MATCH_STATE: null as unknown as EClass,
     MATCH_STATE__CONTRACT: null as unknown as EAttribute | EReference,
     MATCH_STATE__FILTER: null as unknown as EAttribute | EReference,
@@ -318,6 +319,14 @@ export class ConditionsPackage extends BasicEPackage {
     conditionStateClass.getEStructuralFeatures().push(conditionState_removed);
     ConditionsPackage.Literals.CONDITION_STATE__REMOVED = conditionState_removed;
 
+    // Create fingerprint feature
+    const conditionState_fingerprint = new BasicEAttribute();
+    conditionState_fingerprint.setName('fingerprint');
+    conditionState_fingerprint.setLowerBound(0);
+    conditionState_fingerprint.setUpperBound(1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_fingerprint);
+    ConditionsPackage.Literals.CONDITION_STATE__FINGERPRINT = conditionState_fingerprint;
+
     // Create MatchState class
     const matchStateClass = new BasicEClass();
     matchStateClass.setName('MatchState');
@@ -432,6 +441,7 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_STATE__EXPRESSIONS as BasicEReference).setEType(ConditionsPackage.Literals.EXPRESSION_STATE);
     (ConditionsPackage.Literals.CONDITION_STATE__REVISION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('ELong')!);
     (ConditionsPackage.Literals.CONDITION_STATE__REMOVED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.CONDITION_STATE__FINGERPRINT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__FILTER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__MINIMUM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);

@@ -461,6 +461,14 @@ Without the second, an application asking for bearer on a node without
 a verifier would be deployed unguarded. With it, the whiteboard does
 not deploy it at all.
 
+An application that takes the place of the whiteboard's default one
+(`osgi.jakartars.name=.default`, base `/`) has to wait for its filter
+itself, as the broker's does with a mandatory reference whose target is
+the filter's name (`authentication.target`). Otherwise it displaces the
+built-in default while it cannot be served, and the servlet withdrawn for
+that can end the start of Felix HTTP, which then answers 404 to every
+address until the process is started again (#396).
+
 `none` is a mode like any other: `fennec.auth=none` with a filter of
 its own (`NoAuthFilter`, `fennec-auth-none`) that asks for nothing and
 clears `CallPrincipal`, so a pooled thread does not lend the previous

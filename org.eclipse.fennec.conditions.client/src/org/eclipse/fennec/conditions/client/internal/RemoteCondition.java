@@ -19,6 +19,7 @@ import java.util.Map;
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.client.RemoteConditions;
+import org.eclipse.fennec.services.common.FennecNode;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -73,7 +74,7 @@ public final class RemoteCondition {
 
 	@Activate
 	public RemoteCondition(BundleContext context, Config config, Map<String, Object> configured,
-			@Reference RemoteConditions conditions) {
+			@Reference(name = "conditions") RemoteConditions conditions) {
 		String id = config.condition_id();
 		if (id == null || id.isBlank()) {
 			throw new IllegalArgumentException("condition.id is missing");
@@ -84,7 +85,7 @@ public final class RemoteCondition {
 				properties.put(name.substring(PROPERTIES.length()), value);
 			}
 		});
-		this.local = new LocalCondition(context, id, properties);
+		this.local = new LocalCondition(context, id, FennecNode.of(configured), properties);
 		boolean own = config.match_all().length > 0 || config.match_none().length > 0;
 		local.follows(own ? conditions.declare(definition(config), local) : conditions.watch(id, local));
 	}

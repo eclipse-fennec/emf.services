@@ -529,7 +529,9 @@ role follows these [conditions](CONDITIONS.md) at the broker: each is an
 OSGi `Condition` in the framework while it holds, after
 `fennec.services.ready`, which comes with them. The launch needs
 `org.eclipse.fennec.conditions.client`. In a named node they carry
-`fennec.node`. Without the attribute nothing is configured (#407). A
+`fennec.node`, and each node asks through its own client. That goes over
+REST whatever the node imports, because the broker serves `Conditions` in
+no other way. Without the attribute nothing is configured (#407). A
 `Condition` service itself is not something to export: an imported one
 would go with every interruption of the broker.
 

@@ -218,7 +218,7 @@ class RemoteConditionsTest {
 
 	private final ManualWorker worker = new ManualWorker();
 	private final FakeBroker broker = new FakeBroker();
-	private final RemoteConditionsImpl conditions = new RemoteConditionsImpl(() -> broker, () -> "me", worker);
+	private final RemoteConditionsImpl conditions = new RemoteConditionsImpl(() -> broker, () -> "me", worker, null);
 	private final Heard heard = new Heard();
 
 	@Test

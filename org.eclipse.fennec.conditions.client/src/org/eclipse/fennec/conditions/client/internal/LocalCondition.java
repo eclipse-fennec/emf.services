@@ -37,6 +37,8 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 
 	private final String id;
 
+	private final String tag;
+
 	private final Dictionary<String, Object> properties;
 
 	/** Guarded by this, as is everything below. */
@@ -46,11 +48,17 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 
 	private boolean stopped;
 
-	LocalCondition(BundleContext context, String id, Map<String, ?> properties) {
+	LocalCondition(BundleContext context, String id, String node, Map<String, ?> properties) {
 		this.context = context;
 		this.id = id;
+		this.tag = tag(node);
 		this.properties = new Hashtable<>(properties);
 		this.properties.put(Condition.CONDITION_ID, id);
+	}
+
+	/** How a log line starts, so that the nodes of one framework can be told apart. */
+	static String tag(String node) {
+		return node == null ? "[Conditions] " : "[Conditions of " + node + "] ";
 	}
 
 	/** What tells this condition, to be ended with it. */
@@ -65,7 +73,7 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 
 	@Override
 	public void unknown() {
-		LOG.fine(() -> "[Conditions] nothing is known about '" + id + "' right now, it stays as it was");
+		LOG.fine(() -> tag + "nothing is known about '" + id + "' right now, it stays as it was");
 	}
 
 	@Override
@@ -76,17 +84,17 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 				following.close();
 			}
 		} catch (Exception failure) {
-			LOG.log(Level.FINE, "[Conditions] '" + id + "' was not let go", failure);
+			LOG.log(Level.FINE, tag + "'" + id + "' was not let go", failure);
 		}
 		set(false);
 	}
 
 	private void set(boolean satisfied) {
 		if (satisfied && registration == null) {
-			LOG.info(() -> "[Conditions] '" + id + "' is satisfied");
+			LOG.info(() -> tag + "'" + id + "' is satisfied");
 			registration = context.registerService(Condition.class, Condition.INSTANCE, properties);
 		} else if (!satisfied && registration != null) {
-			LOG.info(() -> "[Conditions] '" + id + "' is no longer satisfied");
+			LOG.info(() -> tag + "'" + id + "' is no longer satisfied");
 			registration.unregister();
 			registration = null;
 		}

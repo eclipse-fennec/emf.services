@@ -83,13 +83,13 @@ public final class FollowedConditions implements ConditionListener {
 
 	@Activate
 	public FollowedConditions(BundleContext context, Config config, Map<String, Object> configured,
-			@Reference RemoteConditions conditions) {
+			@Reference(name = "conditions") RemoteConditions conditions) {
 		this.context = context;
 		this.remote = conditions;
 		Object node = configured.get(FennecNode.PROPERTY);
 		this.properties = node == null ? Map.of() : Map.of(FennecNode.PROPERTY, node);
 		this.wanted = wanted(config);
-		this.ready = new LocalCondition(context, READY, properties);
+		this.ready = new LocalCondition(context, READY, FennecNode.of(properties), properties);
 		ready.follows(conditions.watch(READY, this));
 	}
 
@@ -148,7 +148,7 @@ public final class FollowedConditions implements ConditionListener {
 		}
 		for (String id : wanted) {
 			followed.computeIfAbsent(id, name -> {
-				LocalCondition local = new LocalCondition(context, name, properties);
+				LocalCondition local = new LocalCondition(context, name, FennecNode.of(properties), properties);
 				local.follows(remote.watch(name, local));
 				return local;
 			});

@@ -93,6 +93,8 @@ class SeveralNodesTest {
 		await("the second node is up", () -> isUp("(fennec.node=matter)"));
 		nobodyIsBoundAcross();
 		assertThat(idsOf("(fennec.node=portal)")).isEqualTo(before);
+		assertThat(services(null, "(objectClass=org.eclipse.fennec.conditions.client.RemoteConditions)"))
+				.as("each node asks for conditions through its own client").hasSize(2);
 
 		roles.remove(matter);
 		matter.delete();
@@ -144,6 +146,7 @@ class SeveralNodesTest {
 		properties.put("registry.name", node);
 		properties.put("flavor", calls);
 		properties.put("discovery.flavor", hears);
+		properties.put("conditions", new String[] { "shop" });
 		role.update(properties);
 		roles.add(role);
 		return role;
@@ -160,7 +163,7 @@ class SeveralNodesTest {
 		Collection<ComponentDescriptionDTO> described = components.getComponentDescriptionDTOs();
 		for (ComponentDescriptionDTO description : described) {
 			for (ComponentConfigurationDTO component : components.getComponentConfigurationDTOs(description)) {
-				if (!description.name.startsWith("org.eclipse.fennec.services.")) {
+				if (!description.name.startsWith("org.eclipse.fennec.")) {
 					continue;
 				}
 				Object own = component.properties.get(NODE);
@@ -185,8 +188,8 @@ class SeveralNodesTest {
 
 	private static boolean isPartOfANode(ServiceReferenceDTO service) {
 		String[] types = (String[]) service.properties.get(Constants.OBJECTCLASS);
-		return Arrays.stream(types).anyMatch(type -> type.startsWith("org.eclipse.fennec.services.client.")
-				&& !type.endsWith(".CallTracer"));
+		return Arrays.stream(types).anyMatch(type -> type.startsWith("org.eclipse.fennec.conditions.client.")
+				|| type.startsWith("org.eclipse.fennec.services.client.") && !type.endsWith(".CallTracer"));
 	}
 
 	/**

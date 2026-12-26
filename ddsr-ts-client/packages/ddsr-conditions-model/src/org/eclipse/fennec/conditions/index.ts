@@ -15,12 +15,14 @@ export type { ConditionProperty } from './ConditionProperty.js';
 export type { ServiceMatch } from './ServiceMatch.js';
 export type { ConditionExpression } from './ConditionExpression.js';
 export type { ExpectedReport } from './ExpectedReport.js';
+export type { ExpectedCondition } from './ExpectedCondition.js';
 export type { Reporter } from './Reporter.js';
 export type { ConditionReport } from './ConditionReport.js';
 export type { ConditionState } from './ConditionState.js';
 export type { MatchState } from './MatchState.js';
 export type { ExpressionState } from './ExpressionState.js';
 export type { ReportState } from './ReportState.js';
+export type { ExpectedConditionState } from './ExpectedConditionState.js';
 
 // Implementations (including abstract classes, as they're extended by subclasses)
 export { ConditionDefinitionImpl } from './ConditionDefinitionImpl.js';
@@ -28,11 +30,13 @@ export { ConditionPropertyImpl } from './ConditionPropertyImpl.js';
 export { ServiceMatchImpl } from './ServiceMatchImpl.js';
 export { ConditionExpressionImpl } from './ConditionExpressionImpl.js';
 export { ExpectedReportImpl } from './ExpectedReportImpl.js';
+export { ExpectedConditionImpl } from './ExpectedConditionImpl.js';
 export { ReporterImpl } from './ReporterImpl.js';
 export { ConditionReportImpl } from './ConditionReportImpl.js';
 export { ConditionStateImpl } from './ConditionStateImpl.js';
 export { MatchStateImpl } from './MatchStateImpl.js';
 export { ExpressionStateImpl } from './ExpressionStateImpl.js';
 export { ReportStateImpl } from './ReportStateImpl.js';
+export { ExpectedConditionStateImpl } from './ExpectedConditionStateImpl.js';
 
 // Enums

@@ -35,6 +35,7 @@ always is.
 | `matchAll` | each must find at least `minimum` (1) implementations of the contract whose properties match the LDAP filter |
 | `matchNone` | none may |
 | `expressions` | named OCL expressions, each must be `true` |
+| `conditions` | the ids of other conditions, each must be satisfied ([below](#conditions-of-conditions)) |
 | `reports` | what no service shows and somebody has to say, each must be reported as fulfilled ([below](#reports)) |
 | `holdSeconds` | how long it stays satisfied after its entries stopped being fulfilled, so a short interruption tells nobody. Default 0. Becoming satisfied is never delayed |
 | `properties` | names and text values for whoever waits. Kept with the definition and not evaluated |
@@ -58,6 +59,34 @@ and an implementation has three operations beside its features:
 A misspelled feature, operation or variable is refused when the condition
 is registered. An expression has one second; one that takes longer, or
 fails, does not hold, and the state says why.
+
+### Conditions of conditions
+
+What takes several steps to be ready is best said in parts, each a
+condition of its own:
+
+```xml
+<conditions:ConditionDefinition id="portal-ready" ...>
+  <conditions id="fennec.services.ready"/>
+  <conditions id="login-ready"/>
+  <conditions id="store-ready"/>
+</conditions:ConditionDefinition>
+```
+
+`portal-ready` holds while each of them does, beside everything else it may
+list. Every part keeps its own state, so whoever looks sees which one is
+missing, and others can wait for one part alone.
+
+- What counts is what a part tells whoever waits for it, its `holdSeconds`
+  included.
+- Parts can be registered in any order, and be removed while they are
+  expected. In the state of the whole, `registered="false"` says that a part
+  does not exist, which is not the same as one that is not satisfied.
+- While a part is unknown after a restart, so is the whole, unless
+  something else is missing.
+- A definition that would make a condition expect itself is refused, and so
+  is one that expects the condition of a session. The other way round
+  works: a session's own condition can expect those at the broker.
 
 ### Reports
 
@@ -196,7 +225,8 @@ Not satisfied, and why: only one implementation of `InstallmentPlan`, and
 nothing in one region. An expression that could not be evaluated carries
 the engine's report in `problem`. `fingerprint` (`cd1:…`) says which
 definition this is about: it covers the entries, expressions, hold time
-and properties, and the reports with their reporters, in any order, but neither the id nor the description.
+and properties, the reports with their reporters and the ids of other
+conditions, in any order, but neither the id nor the description.
 While `holdSeconds` runs, `satisfied` is still true and the entry already
 shows what is missing. `reports` shows for each entry who reported what,
 since when and why, or in `problem` why nothing counts, for example that
@@ -207,8 +237,10 @@ With `known="false"` the condition is neither satisfied nor not.
 
 `fennec.services.ready` is the broker's own condition and always among the
 states. It holds once everything a client needs is announced, `Conditions`
-included, and every kept condition was evaluated. Nobody registers or
-removes it, and ids starting with `fennec.` are refused.
+included, and every kept condition was evaluated. Right after a start it is
+unknown rather than not satisfied, so a restart stops nothing that expects
+it. Nobody registers or removes it, and ids starting with `fennec.` are
+refused.
 
 It says that the broker can be used, not that every provider it restored
 answers: one that is gone is found out by its missed heartbeats. Who waits

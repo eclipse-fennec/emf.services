@@ -20,6 +20,7 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionExpression;
 import org.eclipse.fennec.conditions.ConditionProperty;
 import org.eclipse.fennec.conditions.ConditionsFactory;
+import org.eclipse.fennec.conditions.ExpectedCondition;
 import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.Reporter;
 import org.eclipse.fennec.conditions.ServiceMatch;
@@ -32,13 +33,15 @@ class ConditionFingerprintTest {
 			C|holdSeconds=10
 			  all|InstallmentPlan|filter=(\\|(payment.scheme=card)(region=eu))|minimum=2
 			  all|Payment|filter=|minimum=1
+			  c|fennec.services.ready
+			  c|login-ready
 			  none|Maintenance|filter=|minimum=1
 			  p|label|value=Grüße\\nan alle
 			  r|identity-ready|by=login|of=CN=Our CA,O=Shop|by=login|of=https://issuer/realms/shop
 			  r|store-ready
 			  x|back\\\\slash|expression=true""";
 
-	private static final String FINGERPRINT = "cd1:d9a235df09dad1fed2104a27b67c36616efe654354333638165c429a4d10c846";
+	private static final String FINGERPRINT = "cd1:97737389a3adb35ceb75a02fa3d33b0245c32c9b42df3baf1e89a60a22dbc86d";
 
 	@Test
 	void theFormAndTheValueAreFixed() {
@@ -98,6 +101,11 @@ class ConditionFingerprintTest {
 		identity.getReporters().add(reporter("login", "https://issuer/realms/shop"));
 		identity.getReporters().add(reporter("login", "CN=Our CA,O=Shop"));
 		shop.getReports().add(identity);
+		for (String id : new String[] { "login-ready", "fennec.services.ready" }) {
+			ExpectedCondition expected = ConditionsFactory.eINSTANCE.createExpectedCondition();
+			expected.setId(id);
+			shop.getConditions().add(expected);
+		}
 		return shop;
 	}
 

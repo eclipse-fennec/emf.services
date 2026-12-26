@@ -14,7 +14,7 @@ import org.osgi.annotation.versioning.ProviderType;
  * <!-- end-user-doc -->
  *
  * <!-- begin-model-doc -->
- * One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds and every report says so; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable.
+ * One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds, every report says so and every condition it expects is satisfied; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable.
  * <!-- end-model-doc -->
  *
  * <p>
@@ -29,11 +29,12 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getExpressions <em>Expressions</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getHoldSeconds <em>Hold Seconds</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getReports <em>Reports</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionDefinition#getConditions <em>Conditions</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionDefinition()
- * @model annotation="http://www.eclipse.org/emf/2002/Ecore constraints='idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique holdNotNegative'"
- *        annotation="http://www.eclipse.org/fennec/m2x/ocl/1.0 idNotBlank='id &lt;&gt; null and id.matches(\'^.*[^ ].*$\')' propertyNamesUnique='properties-&gt;isUnique(p | p.name)' expressionNamesUnique='expressions-&gt;isUnique(e | e.name)' reportNamesUnique='reports-&gt;isUnique(r | r.name)' holdNotNegative='holdSeconds &gt;= 0'"
+ * @model annotation="http://www.eclipse.org/emf/2002/Ecore constraints='idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique conditionIdsUnique holdNotNegative'"
+ *        annotation="http://www.eclipse.org/fennec/m2x/ocl/1.0 idNotBlank='id &lt;&gt; null and id.matches(\'^.*[^ ].*$\')' propertyNamesUnique='properties-&gt;isUnique(p | p.name)' expressionNamesUnique='expressions-&gt;isUnique(e | e.name)' reportNamesUnique='reports-&gt;isUnique(r | r.name)' conditionIdsUnique='conditions-&gt;isUnique(c | c.id)' holdNotNegative='holdSeconds &gt;= 0'"
  * @generated
  */
 @ProviderType
@@ -188,5 +189,20 @@ public interface ConditionDefinition extends EObject {
 	 * @generated
 	 */
 	EList<ExpectedReport> getReports();
+
+	/**
+	 * Returns the value of the '<em><b>Conditions</b></em>' containment reference list.
+	 * The list contents are of type {@link org.eclipse.fennec.conditions.ExpectedCondition}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * Other conditions that must be satisfied, as whoever waits for them is told, their holdSeconds included. They may be registered later; until then this one is not satisfied. No condition may expect itself through others.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Conditions</em>' containment reference list.
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionDefinition_Conditions()
+	 * @model containment="true"
+	 * @generated
+	 */
+	EList<ExpectedCondition> getConditions();
 
 } // ConditionDefinition

@@ -367,13 +367,13 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 				}
 				remote.report(EcoreUtil.copy(saying));
 				if (failing) {
-					LOG.info(() -> "[Conditions] '" + name + "' is reported again");
+					LOG.info(() -> tag + "'" + name + "' is reported again");
 				}
 				failing = false;
 				retry = 1;
 			} catch (Exception failure) {
 				LOG.log(failing ? Level.FINE : Level.WARNING,
-						() -> "[Conditions] '" + name + "' could not be reported, trying again: " + failure);
+						() -> tag + "'" + name + "' could not be reported, trying again: " + failure);
 				failing = true;
 				next = retry;
 				retry = Math.min(REPORT_AGAIN_SECONDS, retry * 2);
@@ -412,7 +412,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 			}
 			revision = state.getRevision();
 			if (!state.isKnown()) {
-				report(Level.INFO, "is unknown until what it expects was reported again");
+				report(Level.INFO, "cannot be said yet, the broker has just started");
 				unknown();
 				return;
 			}

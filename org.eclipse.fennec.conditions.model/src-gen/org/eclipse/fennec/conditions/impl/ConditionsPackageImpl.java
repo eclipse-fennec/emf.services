@@ -17,6 +17,8 @@ import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedCondition;
+import org.eclipse.fennec.conditions.ExpectedConditionState;
 import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.ExpressionState;
 import org.eclipse.fennec.conditions.MatchState;
@@ -73,6 +75,13 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * <!-- end-user-doc -->
 	 * @generated
 	 */
+	private EClass expectedConditionEClass = null;
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
 	private EClass reporterEClass = null;
 
 	/**
@@ -109,6 +118,13 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	private EClass reportStateEClass = null;
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	private EClass expectedConditionStateEClass = null;
 
 	/**
 	 * Creates an instance of the model <b>Package</b>, registered with
@@ -276,6 +292,16 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	@Override
+	public EReference getConditionDefinition_Conditions() {
+		return (EReference)conditionDefinitionEClass.getEStructuralFeatures().get(8);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getConditionProperty() {
 		return conditionPropertyEClass;
 	}
@@ -398,6 +424,26 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	@Override
 	public EReference getExpectedReport_Reporters() {
 		return (EReference)expectedReportEClass.getEStructuralFeatures().get(1);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EClass getExpectedCondition() {
+		return expectedConditionEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getExpectedCondition_Id() {
+		return (EAttribute)expectedConditionEClass.getEStructuralFeatures().get(0);
 	}
 
 	/**
@@ -606,6 +652,16 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	@Override
+	public EReference getConditionState_Conditions() {
+		return (EReference)conditionStateEClass.getEStructuralFeatures().get(11);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getMatchState() {
 		return matchStateEClass;
 	}
@@ -786,6 +842,56 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 	 * @generated
 	 */
 	@Override
+	public EClass getExpectedConditionState() {
+		return expectedConditionStateEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getExpectedConditionState_Id() {
+		return (EAttribute)expectedConditionStateEClass.getEStructuralFeatures().get(0);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getExpectedConditionState_Fulfilled() {
+		return (EAttribute)expectedConditionStateEClass.getEStructuralFeatures().get(1);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getExpectedConditionState_Registered() {
+		return (EAttribute)expectedConditionStateEClass.getEStructuralFeatures().get(2);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public EAttribute getExpectedConditionState_Known() {
+		return (EAttribute)expectedConditionStateEClass.getEStructuralFeatures().get(3);
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public ConditionsFactory getConditionsFactory() {
 		return (ConditionsFactory)getEFactoryInstance();
 	}
@@ -818,6 +924,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		createEReference(conditionDefinitionEClass, CONDITION_DEFINITION__EXPRESSIONS);
 		createEAttribute(conditionDefinitionEClass, CONDITION_DEFINITION__HOLD_SECONDS);
 		createEReference(conditionDefinitionEClass, CONDITION_DEFINITION__REPORTS);
+		createEReference(conditionDefinitionEClass, CONDITION_DEFINITION__CONDITIONS);
 
 		conditionPropertyEClass = createEClass(CONDITION_PROPERTY);
 		createEAttribute(conditionPropertyEClass, CONDITION_PROPERTY__NAME);
@@ -835,6 +942,9 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		expectedReportEClass = createEClass(EXPECTED_REPORT);
 		createEAttribute(expectedReportEClass, EXPECTED_REPORT__NAME);
 		createEReference(expectedReportEClass, EXPECTED_REPORT__REPORTERS);
+
+		expectedConditionEClass = createEClass(EXPECTED_CONDITION);
+		createEAttribute(expectedConditionEClass, EXPECTED_CONDITION__ID);
 
 		reporterEClass = createEClass(REPORTER);
 		createEAttribute(reporterEClass, REPORTER__SUBJECT);
@@ -858,6 +968,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		createEAttribute(conditionStateEClass, CONDITION_STATE__FINGERPRINT);
 		createEReference(conditionStateEClass, CONDITION_STATE__REPORTS);
 		createEAttribute(conditionStateEClass, CONDITION_STATE__KNOWN);
+		createEReference(conditionStateEClass, CONDITION_STATE__CONDITIONS);
 
 		matchStateEClass = createEClass(MATCH_STATE);
 		createEAttribute(matchStateEClass, MATCH_STATE__CONTRACT);
@@ -879,6 +990,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		createEAttribute(reportStateEClass, REPORT_STATE__SUBJECT);
 		createEAttribute(reportStateEClass, REPORT_STATE__ISSUER);
 		createEAttribute(reportStateEClass, REPORT_STATE__PROBLEM);
+
+		expectedConditionStateEClass = createEClass(EXPECTED_CONDITION_STATE);
+		createEAttribute(expectedConditionStateEClass, EXPECTED_CONDITION_STATE__ID);
+		createEAttribute(expectedConditionStateEClass, EXPECTED_CONDITION_STATE__FULFILLED);
+		createEAttribute(expectedConditionStateEClass, EXPECTED_CONDITION_STATE__REGISTERED);
+		createEAttribute(expectedConditionStateEClass, EXPECTED_CONDITION_STATE__KNOWN);
 	}
 
 	/**
@@ -920,6 +1037,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEReference(getConditionDefinition_Expressions(), this.getConditionExpression(), null, "expressions", null, 0, -1, ConditionDefinition.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getConditionDefinition_HoldSeconds(), ecorePackage.getEInt(), "holdSeconds", "0", 0, 1, ConditionDefinition.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getConditionDefinition_Reports(), this.getExpectedReport(), null, "reports", null, 0, -1, ConditionDefinition.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEReference(getConditionDefinition_Conditions(), this.getExpectedCondition(), null, "conditions", null, 0, -1, ConditionDefinition.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(conditionPropertyEClass, ConditionProperty.class, "ConditionProperty", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getConditionProperty_Name(), ecorePackage.getEString(), "name", null, 1, 1, ConditionProperty.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -937,6 +1055,9 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEClass(expectedReportEClass, ExpectedReport.class, "ExpectedReport", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getExpectedReport_Name(), ecorePackage.getEString(), "name", null, 1, 1, ExpectedReport.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getExpectedReport_Reporters(), this.getReporter(), null, "reporters", null, 0, -1, ExpectedReport.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+
+		initEClass(expectedConditionEClass, ExpectedCondition.class, "ExpectedCondition", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
+		initEAttribute(getExpectedCondition_Id(), ecorePackage.getEString(), "id", null, 1, 1, ExpectedCondition.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(reporterEClass, Reporter.class, "Reporter", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getReporter_Subject(), ecorePackage.getEString(), "subject", null, 1, 1, Reporter.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -960,6 +1081,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEAttribute(getConditionState_Fingerprint(), ecorePackage.getEString(), "fingerprint", null, 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEReference(getConditionState_Reports(), this.getReportState(), null, "reports", null, 0, -1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getConditionState_Known(), ecorePackage.getEBoolean(), "known", "true", 0, 1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEReference(getConditionState_Conditions(), this.getExpectedConditionState(), null, "conditions", null, 0, -1, ConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES, !IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		initEClass(matchStateEClass, MatchState.class, "MatchState", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 		initEAttribute(getMatchState_Contract(), ecorePackage.getEString(), "contract", null, 1, 1, MatchState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
@@ -981,6 +1103,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		initEAttribute(getReportState_Subject(), ecorePackage.getEString(), "subject", null, 0, 1, ReportState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getReportState_Issuer(), ecorePackage.getEString(), "issuer", null, 0, 1, ReportState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 		initEAttribute(getReportState_Problem(), ecorePackage.getEString(), "problem", null, 0, 1, ReportState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+
+		initEClass(expectedConditionStateEClass, ExpectedConditionState.class, "ExpectedConditionState", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
+		initEAttribute(getExpectedConditionState_Id(), ecorePackage.getEString(), "id", null, 1, 1, ExpectedConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getExpectedConditionState_Fulfilled(), ecorePackage.getEBoolean(), "fulfilled", null, 0, 1, ExpectedConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getExpectedConditionState_Registered(), ecorePackage.getEBoolean(), "registered", "true", 0, 1, ExpectedConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getExpectedConditionState_Known(), ecorePackage.getEBoolean(), "known", "true", 0, 1, ExpectedConditionState.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 
 		// Create resource
 		createResource(eNS_URI);
@@ -1034,7 +1162,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		  (conditionDefinitionEClass,
 		   source,
 		   new String[] {
-			   "documentation", "One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds and every report says so; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable."
+			   "documentation", "One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds, every report says so and every condition it expects is satisfied; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable."
 		   });
 		addAnnotation
 		  (getConditionDefinition_Id(),
@@ -1083,6 +1211,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "documentation", "What no service in the registry shows and somebody has to say, as \'the login works\': each must be reported as fulfilled."
+		   });
+		addAnnotation
+		  (getConditionDefinition_Conditions(),
+		   source,
+		   new String[] {
+			   "documentation", "Other conditions that must be satisfied, as whoever waits for them is told, their holdSeconds included. They may be registered later; until then this one is not satisfied. No condition may expect itself through others."
 		   });
 		addAnnotation
 		  (conditionPropertyEClass,
@@ -1161,6 +1295,18 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "documentation", "Whose reports count. Those of anybody else are ignored for this condition. Empty = everybody who may report at all."
+		   });
+		addAnnotation
+		  (expectedConditionEClass,
+		   source,
+		   new String[] {
+			   "documentation", "Another condition that has to be satisfied for this one to hold."
+		   });
+		addAnnotation
+		  (getExpectedCondition_Id(),
+		   source,
+		   new String[] {
+			   "documentation", "The ConditionDefinition.id of the other condition. Unique within one condition."
 		   });
 		addAnnotation
 		  (reporterEClass,
@@ -1268,7 +1414,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		  (getConditionState_Fingerprint(),
 		   source,
 		   new String[] {
-			   "documentation", "Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions and reports with their reporters, in any order; neither the id nor the description."
+			   "documentation", "Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions, reports with their reporters and the ids in conditions, in any order; neither the id nor the description."
 		   });
 		addAnnotation
 		  (getConditionState_Reports(),
@@ -1281,6 +1427,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "documentation", "False while it cannot be said whether the condition holds: the service has just started, and only reports are missing that nobody had time to repeat. \'satisfied\' is false then and means nothing: what runs should keep running, and nothing new should start."
+		   });
+		addAnnotation
+		  (getConditionState_Conditions(),
+		   source,
+		   new String[] {
+			   "documentation", "One per entry of ConditionDefinition.conditions, in the same order."
 		   });
 		addAnnotation
 		  (matchStateEClass,
@@ -1390,6 +1542,36 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   new String[] {
 			   "documentation", "Why there is no report that counts: none came, the last one lapsed, or it came from somebody the condition does not name."
 		   });
+		addAnnotation
+		  (expectedConditionStateEClass,
+		   source,
+		   new String[] {
+			   "documentation", "One expected condition with how it stands. Why it stands so is in its own state."
+		   });
+		addAnnotation
+		  (getExpectedConditionState_Id(),
+		   source,
+		   new String[] {
+			   "documentation", "As in the entry."
+		   });
+		addAnnotation
+		  (getExpectedConditionState_Fulfilled(),
+		   source,
+		   new String[] {
+			   "documentation", "Whether that condition is satisfied."
+		   });
+		addAnnotation
+		  (getExpectedConditionState_Registered(),
+		   source,
+		   new String[] {
+			   "documentation", "False while there is no condition of that id, which is not the same as one that is not satisfied."
+		   });
+		addAnnotation
+		  (getExpectedConditionState_Known(),
+		   source,
+		   new String[] {
+			   "documentation", "As ConditionState.known of that condition."
+		   });
 	}
 
 	/**
@@ -1410,7 +1592,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		  (conditionDefinitionEClass,
 		   source,
 		   new String[] {
-			   "constraints", "idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique holdNotNegative"
+			   "constraints", "idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique conditionIdsUnique holdNotNegative"
 		   });
 		addAnnotation
 		  (serviceMatchEClass,
@@ -1429,6 +1611,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "constraints", "nameNotBlank"
+		   });
+		addAnnotation
+		  (expectedConditionEClass,
+		   source,
+		   new String[] {
+			   "constraints", "idNotBlank"
 		   });
 		addAnnotation
 		  (reporterEClass,
@@ -1460,6 +1648,7 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 			   "propertyNamesUnique", "properties->isUnique(p | p.name)",
 			   "expressionNamesUnique", "expressions->isUnique(e | e.name)",
 			   "reportNamesUnique", "reports->isUnique(r | r.name)",
+			   "conditionIdsUnique", "conditions->isUnique(c | c.id)",
 			   "holdNotNegative", "holdSeconds >= 0"
 		   });
 		addAnnotation
@@ -1481,6 +1670,12 @@ public class ConditionsPackageImpl extends EPackageImpl implements ConditionsPac
 		   source,
 		   new String[] {
 			   "nameNotBlank", "name <> null and name.matches(\'^.*[^ ].*$\')"
+		   });
+		addAnnotation
+		  (expectedConditionEClass,
+		   source,
+		   new String[] {
+			   "idNotBlank", "id <> null and id.matches(\'^.*[^ ].*$\')"
 		   });
 		addAnnotation
 		  (reporterEClass,

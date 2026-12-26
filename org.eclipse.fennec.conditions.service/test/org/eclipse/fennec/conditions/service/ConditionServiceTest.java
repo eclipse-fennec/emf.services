@@ -36,6 +36,8 @@ import org.eclipse.fennec.conditions.ConditionReport;
 import org.eclipse.fennec.conditions.ConditionState;
 import org.eclipse.fennec.conditions.ConditionsFactory;
 import org.eclipse.fennec.conditions.ConditionsPackage;
+import org.eclipse.fennec.conditions.ExpectedCondition;
+import org.eclipse.fennec.conditions.ExpectedConditionState;
 import org.eclipse.fennec.conditions.ExpectedReport;
 import org.eclipse.fennec.conditions.MatchState;
 import org.eclipse.fennec.conditions.Reporter;
@@ -178,6 +180,8 @@ class ConditionServiceTest {
 	private final MemoryStore store = new MemoryStore();
 	private final FakeExpressions expressions = new FakeExpressions();
 	private final List<ConditionState> heard = new ArrayList<>();
+	/** What was heard of the service's own condition. */
+	private final List<ConditionState> readiness = new ArrayList<>();
 	private ConditionServiceImpl service;
 
 	@BeforeEach
@@ -194,7 +198,7 @@ class ConditionServiceTest {
 	private ConditionServiceImpl start() {
 		ConditionServiceImpl started = new ConditionServiceImpl(store, source, expressions, worker,
 				Clock.systemUTC(), () -> worker.now, 60);
-		started.onChange(heard::add);
+		started.onChange(state -> (ConditionService.READY.equals(state.getConditionId()) ? readiness : heard).add(state));
 		return started;
 	}
 
@@ -384,10 +388,11 @@ class ConditionServiceTest {
 	@Test
 	void theServicesOwnConditionSaysWhenItIsReady() {
 		assertThat(service.getState(ConditionService.READY).isSatisfied()).isFalse();
+		assertThat(service.getState(ConditionService.READY).isKnown()).as("it has just started").isFalse();
 		service.ready(true);
 		worker.run();
-		assertThat(heard).singleElement().satisfies(state -> {
-			assertThat(state.getConditionId()).isEqualTo(ConditionService.READY);
+		assertThat(readiness).singleElement().satisfies(state -> {
+			assertThat(state.isKnown()).isTrue();
 			assertThat(state.isSatisfied()).isTrue();
 		});
 
@@ -713,6 +718,121 @@ class ConditionServiceTest {
 		ConditionDefinition unnamed = condition("app");
 		unnamed.getReports().add(expected("ready", reporter("login", null)));
 		assertThatThrownBy(() -> service.register(unnamed)).isInstanceOf(InvalidConditionException.class);
+	}
+
+	@Test
+	void aConditionHoldsWhileTheOnesItExpectsDo() {
+		worker.pass(60);
+		service.register(condition("whole", new ServiceMatch[0]));
+		service.unregister("whole");
+		ConditionDefinition whole = expecting("whole", "first", "second");
+		assertThat(service.register(whole).isSatisfied()).isFalse();
+		assertThat(state("whole").getConditions()).extracting(ExpectedConditionState::isRegistered)
+				.containsExactly(false, false);
+
+		service.register(condition("second", match("B")));
+		service.register(condition("first", match("A")));
+		assertThat(state("whole").getConditions()).allSatisfy(part -> {
+			assertThat(part.isRegistered()).isTrue();
+			assertThat(part.isFulfilled()).isFalse();
+		});
+		arrive("A");
+		arrive("B");
+		worker.run();
+		assertThat(state("whole").isSatisfied()).isTrue();
+
+		heard.clear();
+		service.unregister("first");
+		worker.run();
+		assertThat(heard).extracting(ConditionState::getConditionId).containsExactly("first", "whole");
+		assertThat(state("whole").isSatisfied()).isFalse();
+		assertThat(state("whole").getConditions().get(0).isRegistered()).isFalse();
+	}
+
+	@Test
+	void theOnesItExpectsAreLookedAtFirst() {
+		worker.pass(60);
+		// Registered first, so looked at first if nobody took care.
+		ConditionDefinition whole = expecting("whole", "part");
+		whole.getMatchAll().add(match("B"));
+		service.register(whole);
+		ConditionDefinition part = condition("part");
+		part.getMatchNone().add(match("B"));
+		service.register(part);
+		worker.run();
+		heard.clear();
+
+		arrive("B");
+		worker.run();
+
+		assertThat(heard).as("never both").extracting(ConditionState::getConditionId).containsExactly("part");
+	}
+
+	@Test
+	void aCircleIsRefused() {
+		assertThatThrownBy(() -> service.register(expecting("self", "self")))
+				.isInstanceOf(InvalidConditionException.class);
+		service.register(expecting("a", "b"));
+		service.register(expecting("b", "c"));
+		assertThatThrownBy(() -> service.register(expecting("c", "x", "a")))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("c -> a -> b -> c");
+		assertThatThrownBy(() -> service.register(expecting("d", "me/own")))
+				.isInstanceOf(InvalidConditionException.class);
+		assertThat(service.registerFor("me", expecting("a", "a", "b")).getConditionId())
+				.as("the one of the service, not its own").isEqualTo("me/a");
+	}
+
+	@Test
+	void theWholeIsUnknownAsLongAsAPartIs() {
+		ConditionDefinition part = condition("part");
+		part.getReports().add(expected("ready"));
+		store.kept = List.of(expecting("whole", "part", ConditionService.READY), part, expecting("other", "part", "none"));
+		service.close();
+		service = start();
+		worker.run();
+		assertThat(state(ConditionService.READY).isKnown()).isFalse();
+		assertThat(state("whole").isKnown()).isFalse();
+		assertThat(state("other").isKnown()).as("one of its parts is not registered").isTrue();
+
+		service.ready(true);
+		service.report(reporter("login", "i"), report("ready", true, 3600));
+		worker.run();
+		assertThat(state("whole").isSatisfied()).isTrue();
+		assertThat(state("whole").isKnown()).isTrue();
+
+		service.close();
+		service = start();
+		service.ready(true);
+		worker.pass(60);
+		assertThat(state("whole").isKnown()).isTrue();
+		assertThat(state("whole").isSatisfied()).isFalse();
+	}
+
+	@Test
+	void theHoldTimeOfAPartIsAwaited() {
+		worker.pass(60);
+		ConditionDefinition part = condition("part", match("A"));
+		part.setHoldSeconds(10);
+		service.register(part);
+		service.register(expecting("whole", "part"));
+		arrive("A");
+		worker.run();
+		assertThat(state("whole").isSatisfied()).isTrue();
+		leave();
+		worker.pass(9);
+		assertThat(state("whole").isSatisfied()).isTrue();
+		worker.pass(1);
+		assertThat(state("whole").isSatisfied()).isFalse();
+	}
+
+	private static ConditionDefinition expecting(String id, String... others) {
+		ConditionDefinition definition = condition(id);
+		for (String other : others) {
+			ExpectedCondition expected = ConditionsFactory.eINSTANCE.createExpectedCondition();
+			expected.setId(other);
+			definition.getConditions().add(expected);
+		}
+		return definition;
 	}
 
 	private ConditionState state(String id) {

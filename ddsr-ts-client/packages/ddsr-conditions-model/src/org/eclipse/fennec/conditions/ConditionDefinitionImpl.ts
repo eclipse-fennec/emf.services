@@ -12,6 +12,7 @@ import type { ConditionProperty } from './ConditionProperty.js';
 import type { ServiceMatch } from './ServiceMatch.js';
 import type { ConditionExpression } from './ConditionExpression.js';
 import type { ExpectedReport } from './ExpectedReport.js';
+import type { ExpectedCondition } from './ExpectedCondition.js';
 import type { ConditionDefinition } from './ConditionDefinition.js';
 import { ConditionsPackage } from './ConditionsPackage.js';
 
@@ -29,6 +30,7 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
   static readonly EXPRESSIONS: number = 5;
   static readonly HOLD_SECONDS: number = 6;
   static readonly REPORTS: number = 7;
+  static readonly CONDITIONS: number = 8;
 
   // Private fields
   private _id: string = "";
@@ -39,6 +41,7 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
   private _expressions!: EList<ConditionExpression>;
   private _holdSeconds: number = 0;
   private _reports!: EList<ExpectedReport>;
+  private _conditions!: EList<ExpectedCondition>;
 
   /**
    * Returns the EClass of this object
@@ -155,6 +158,13 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
     return this._reports;
   }
 
+  get conditions(): EList<ExpectedCondition> {
+    if (!this._conditions) {
+      this._conditions = createContainmentEList<any>(this, this.eClass().getEStructuralFeature('conditions') as EReference);
+    }
+    return this._conditions;
+  }
+
   // Reflective API
 
   /**
@@ -179,6 +189,8 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
         return this.holdSeconds;
       case ConditionDefinitionImpl.REPORTS:
         return this.reports;
+      case ConditionDefinitionImpl.CONDITIONS:
+        return this.conditions;
       default:
         return super.eGet(feature);
     }
@@ -227,6 +239,11 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
         this.reports.addAll(newValue as any[]);
         super.eSet(feature, newValue);
         break;
+      case ConditionDefinitionImpl.CONDITIONS:
+        this.conditions.clear();
+        this.conditions.addAll(newValue as any[]);
+        super.eSet(feature, newValue);
+        break;
       default:
         super.eSet(feature, newValue);
     }
@@ -254,6 +271,8 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
         return this._holdSeconds !== 0;
       case ConditionDefinitionImpl.REPORTS:
         return this._reports !== undefined && !this._reports.isEmpty();
+      case ConditionDefinitionImpl.CONDITIONS:
+        return this._conditions !== undefined && !this._conditions.isEmpty();
       default:
         return super.eIsSet(feature);
     }
@@ -288,6 +307,9 @@ export class ConditionDefinitionImpl extends BasicEObject implements ConditionDe
         return;
       case ConditionDefinitionImpl.REPORTS:
         if (this._reports) this._reports.clear();
+        return;
+      case ConditionDefinitionImpl.CONDITIONS:
+        if (this._conditions) this._conditions.clear();
         return;
       default:
         super.eUnset(feature);

@@ -16,16 +16,17 @@
   </eAnnotations>
   <eClassifiers xsi:type="ecore:EClass" name="ConditionDefinition">
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
-      <details key="constraints" value="idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique holdNotNegative"/>
+      <details key="constraints" value="idNotBlank propertyNamesUnique expressionNamesUnique reportNamesUnique conditionIdsUnique holdNotNegative"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-      <details key="documentation" value="One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds and every report says so; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable."/>
+      <details key="documentation" value="One condition. It is satisfied while every entry of matchAll matches, no entry of matchNone does, every expression holds, every report says so and every condition it expects is satisfied; with nothing listed it is always satisfied. A satisfied condition is a signal to start, not a guarantee: a call can still fail, so what it starts must be repeatable."/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/fennec/m2x/ocl/1.0">
       <details key="idNotBlank" value="id &lt;&gt; null and id.matches('^.*[^ ].*$')"/>
       <details key="propertyNamesUnique" value="properties-&gt;isUnique(p | p.name)"/>
       <details key="expressionNamesUnique" value="expressions-&gt;isUnique(e | e.name)"/>
       <details key="reportNamesUnique" value="reports-&gt;isUnique(r | r.name)"/>
+      <details key="conditionIdsUnique" value="conditions-&gt;isUnique(c | c.id)"/>
       <details key="holdNotNegative" value="holdSeconds &gt;= 0"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
@@ -72,6 +73,12 @@
         eType="#//ExpectedReport" containment="true">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
         <details key="documentation" value="What no service in the registry shows and somebody has to say, as 'the login works': each must be reported as fulfilled."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="conditions" upperBound="-1"
+        eType="#//ExpectedCondition" containment="true">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="Other conditions that must be satisfied, as whoever waits for them is told, their holdSeconds included. They may be registered later; until then this one is not satisfied. No condition may expect itself through others."/>
       </eAnnotations>
     </eStructuralFeatures>
   </eClassifiers>
@@ -159,6 +166,22 @@
         eType="#//Reporter" containment="true">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
         <details key="documentation" value="Whose reports count. Those of anybody else are ignored for this condition. Empty = everybody who may report at all."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="ExpectedCondition">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
+      <details key="constraints" value="idNotBlank"/>
+    </eAnnotations>
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="Another condition that has to be satisfied for this one to hold."/>
+    </eAnnotations>
+    <eAnnotations source="http://www.eclipse.org/fennec/m2x/ocl/1.0">
+      <details key="idNotBlank" value="id &lt;&gt; null and id.matches('^.*[^ ].*$')"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="The ConditionDefinition.id of the other condition. Unique within one condition."/>
       </eAnnotations>
     </eStructuralFeatures>
   </eClassifiers>
@@ -266,7 +289,7 @@
     </eStructuralFeatures>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="fingerprint" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-        <details key="documentation" value="Which definition this is the state of, as cd1:&lt;sha256&gt;: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions and reports with their reporters, in any order; neither the id nor the description."/>
+        <details key="documentation" value="Which definition this is the state of, as cd1:&lt;sha256&gt;: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions, reports with their reporters and the ids in conditions, in any order; neither the id nor the description."/>
       </eAnnotations>
     </eStructuralFeatures>
     <eStructuralFeatures xsi:type="ecore:EReference" name="reports" upperBound="-1"
@@ -278,7 +301,13 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="known" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"
         defaultValueLiteral="true">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-        <details key="documentation" value="False while it cannot be said whether the condition holds: the service has just started, and only reports are missing that nobody had time to repeat. 'satisfied' is false then and means nothing: what runs should keep running, and nothing new should start."/>
+        <details key="documentation" value="False while it cannot be said whether the condition holds: the service has just started, and all that is missing had no time to come yet: a report that is repeated every now and then, the service being ready, or a condition that is not known itself. 'satisfied' is false then and means nothing: what runs should keep running, and nothing new should start."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="conditions" upperBound="-1"
+        eType="#//ExpectedConditionState" containment="true">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="One per entry of ConditionDefinition.conditions, in the same order."/>
       </eAnnotations>
     </eStructuralFeatures>
   </eClassifiers>
@@ -370,6 +399,31 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="problem" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
       <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
         <details key="documentation" value="Why there is no report that counts: none came, the last one lapsed, or it came from somebody the condition does not name."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="ExpectedConditionState">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="One expected condition with how it stands. Why it stands so is in its own state."/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="As in the entry."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="fulfilled" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="Whether that condition is satisfied."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="registered" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean" defaultValueLiteral="true">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="False while there is no condition of that id, which is not the same as one that is not satisfied."/>
+      </eAnnotations>
+    </eStructuralFeatures>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="known" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean" defaultValueLiteral="true">
+      <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+        <details key="documentation" value="As ConditionState.known of that condition."/>
       </eAnnotations>
     </eStructuralFeatures>
   </eClassifiers>

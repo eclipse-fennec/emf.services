@@ -96,6 +96,12 @@ public class ConditionsSwitch<T> extends Switch<T> {
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
+			case ConditionsPackage.EXPECTED_CONDITION: {
+				ExpectedCondition expectedCondition = (ExpectedCondition)theEObject;
+				T result = caseExpectedCondition(expectedCondition);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
 			case ConditionsPackage.REPORTER: {
 				Reporter reporter = (Reporter)theEObject;
 				T result = caseReporter(reporter);
@@ -129,6 +135,12 @@ public class ConditionsSwitch<T> extends Switch<T> {
 			case ConditionsPackage.REPORT_STATE: {
 				ReportState reportState = (ReportState)theEObject;
 				T result = caseReportState(reportState);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
+			case ConditionsPackage.EXPECTED_CONDITION_STATE: {
+				ExpectedConditionState expectedConditionState = (ExpectedConditionState)theEObject;
+				T result = caseExpectedConditionState(expectedConditionState);
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
@@ -208,6 +220,21 @@ public class ConditionsSwitch<T> extends Switch<T> {
 	 * @generated
 	 */
 	public T caseExpectedReport(ExpectedReport object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Expected Condition</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Expected Condition</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseExpectedCondition(ExpectedCondition object) {
 		return null;
 	}
 
@@ -298,6 +325,21 @@ public class ConditionsSwitch<T> extends Switch<T> {
 	 * @generated
 	 */
 	public T caseReportState(ReportState object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Expected Condition State</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Expected Condition State</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseExpectedConditionState(ExpectedConditionState object) {
 		return null;
 	}
 

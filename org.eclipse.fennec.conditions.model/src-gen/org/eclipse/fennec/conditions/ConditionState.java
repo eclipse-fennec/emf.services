@@ -34,6 +34,7 @@ import org.osgi.annotation.versioning.ProviderType;
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getFingerprint <em>Fingerprint</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getReports <em>Reports</em>}</li>
  *   <li>{@link org.eclipse.fennec.conditions.ConditionState#isKnown <em>Known</em>}</li>
+ *   <li>{@link org.eclipse.fennec.conditions.ConditionState#getConditions <em>Conditions</em>}</li>
  * </ul>
  *
  * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState()
@@ -217,7 +218,7 @@ public interface ConditionState extends EObject {
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 * <!-- begin-model-doc -->
-	 * Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions and reports with their reporters, in any order; neither the id nor the description.
+	 * Which definition this is the state of, as cd1:<sha256>: the same after a restart as long as the definition is. Covers holdSeconds, properties, matchAll, matchNone, expressions, reports with their reporters and the ids in conditions, in any order; neither the id nor the description.
 	 * <!-- end-model-doc -->
 	 * @return the value of the '<em>Fingerprint</em>' attribute.
 	 * @see #setFingerprint(String)
@@ -277,5 +278,20 @@ public interface ConditionState extends EObject {
 	 * @generated
 	 */
 	void setKnown(boolean value);
+
+	/**
+	 * Returns the value of the '<em><b>Conditions</b></em>' containment reference list.
+	 * The list contents are of type {@link org.eclipse.fennec.conditions.ExpectedConditionState}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * <!-- begin-model-doc -->
+	 * One per entry of ConditionDefinition.conditions, in the same order.
+	 * <!-- end-model-doc -->
+	 * @return the value of the '<em>Conditions</em>' containment reference list.
+	 * @see org.eclipse.fennec.conditions.ConditionsPackage#getConditionState_Conditions()
+	 * @model containment="true"
+	 * @generated
+	 */
+	EList<ExpectedConditionState> getConditions();
 
 } // ConditionState

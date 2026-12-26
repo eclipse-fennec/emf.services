@@ -88,6 +88,10 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 				return createExpectedReportAdapter();
 			}
 			@Override
+			public Adapter caseExpectedCondition(ExpectedCondition object) {
+				return createExpectedConditionAdapter();
+			}
+			@Override
 			public Adapter caseReporter(Reporter object) {
 				return createReporterAdapter();
 			}
@@ -110,6 +114,10 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 			@Override
 			public Adapter caseReportState(ReportState object) {
 				return createReportStateAdapter();
+			}
+			@Override
+			public Adapter caseExpectedConditionState(ExpectedConditionState object) {
+				return createExpectedConditionStateAdapter();
 			}
 			@Override
 			public Adapter defaultCase(EObject object) {
@@ -202,6 +210,20 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 	}
 
 	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ExpectedCondition <em>Expected Condition</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.ExpectedCondition
+	 * @generated
+	 */
+	public Adapter createExpectedConditionAdapter() {
+		return null;
+	}
+
+	/**
 	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.Reporter <em>Reporter</em>}'.
 	 * <!-- begin-user-doc -->
 	 * This default implementation returns null so that we can easily ignore cases;
@@ -282,6 +304,20 @@ public class ConditionsAdapterFactory extends AdapterFactoryImpl {
 	 * @generated
 	 */
 	public Adapter createReportStateAdapter() {
+		return null;
+	}
+
+	/**
+	 * Creates a new adapter for an object of class '{@link org.eclipse.fennec.conditions.ExpectedConditionState <em>Expected Condition State</em>}'.
+	 * <!-- begin-user-doc -->
+	 * This default implementation returns null so that we can easily ignore cases;
+	 * it's useful to ignore a case when inheritance will catch all the cases anyway.
+	 * <!-- end-user-doc -->
+	 * @return the new adapter.
+	 * @see org.eclipse.fennec.conditions.ExpectedConditionState
+	 * @generated
+	 */
+	public Adapter createExpectedConditionStateAdapter() {
 		return null;
 	}
 

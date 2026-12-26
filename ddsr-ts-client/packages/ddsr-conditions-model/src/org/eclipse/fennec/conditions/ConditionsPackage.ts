@@ -42,6 +42,7 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_DEFINITION__EXPRESSIONS: null as unknown as EAttribute | EReference,
     CONDITION_DEFINITION__HOLD_SECONDS: null as unknown as EAttribute | EReference,
     CONDITION_DEFINITION__REPORTS: null as unknown as EAttribute | EReference,
+    CONDITION_DEFINITION__CONDITIONS: null as unknown as EAttribute | EReference,
     CONDITION_PROPERTY: null as unknown as EClass,
     CONDITION_PROPERTY__NAME: null as unknown as EAttribute | EReference,
     CONDITION_PROPERTY__VALUE: null as unknown as EAttribute | EReference,
@@ -55,6 +56,8 @@ export class ConditionsPackage extends BasicEPackage {
     EXPECTED_REPORT: null as unknown as EClass,
     EXPECTED_REPORT__NAME: null as unknown as EAttribute | EReference,
     EXPECTED_REPORT__REPORTERS: null as unknown as EAttribute | EReference,
+    EXPECTED_CONDITION: null as unknown as EClass,
+    EXPECTED_CONDITION__ID: null as unknown as EAttribute | EReference,
     REPORTER: null as unknown as EClass,
     REPORTER__SUBJECT: null as unknown as EAttribute | EReference,
     REPORTER__ISSUER: null as unknown as EAttribute | EReference,
@@ -75,6 +78,7 @@ export class ConditionsPackage extends BasicEPackage {
     CONDITION_STATE__FINGERPRINT: null as unknown as EAttribute | EReference,
     CONDITION_STATE__REPORTS: null as unknown as EAttribute | EReference,
     CONDITION_STATE__KNOWN: null as unknown as EAttribute | EReference,
+    CONDITION_STATE__CONDITIONS: null as unknown as EAttribute | EReference,
     MATCH_STATE: null as unknown as EClass,
     MATCH_STATE__CONTRACT: null as unknown as EAttribute | EReference,
     MATCH_STATE__FILTER: null as unknown as EAttribute | EReference,
@@ -93,6 +97,11 @@ export class ConditionsPackage extends BasicEPackage {
     REPORT_STATE__SUBJECT: null as unknown as EAttribute | EReference,
     REPORT_STATE__ISSUER: null as unknown as EAttribute | EReference,
     REPORT_STATE__PROBLEM: null as unknown as EAttribute | EReference,
+    EXPECTED_CONDITION_STATE: null as unknown as EClass,
+    EXPECTED_CONDITION_STATE__ID: null as unknown as EAttribute | EReference,
+    EXPECTED_CONDITION_STATE__FULFILLED: null as unknown as EAttribute | EReference,
+    EXPECTED_CONDITION_STATE__REGISTERED: null as unknown as EAttribute | EReference,
+    EXPECTED_CONDITION_STATE__KNOWN: null as unknown as EAttribute | EReference,
   };
 
   private constructor() {
@@ -190,6 +199,15 @@ export class ConditionsPackage extends BasicEPackage {
     conditionDefinition_reports.setUpperBound(-1);
     conditionDefinitionClass.getEStructuralFeatures().push(conditionDefinition_reports);
     ConditionsPackage.Literals.CONDITION_DEFINITION__REPORTS = conditionDefinition_reports;
+
+    // Create conditions feature
+    const conditionDefinition_conditions = new BasicEReference();
+    conditionDefinition_conditions.setContainment(true);
+    conditionDefinition_conditions.setName('conditions');
+    conditionDefinition_conditions.setLowerBound(0);
+    conditionDefinition_conditions.setUpperBound(-1);
+    conditionDefinitionClass.getEStructuralFeatures().push(conditionDefinition_conditions);
+    ConditionsPackage.Literals.CONDITION_DEFINITION__CONDITIONS = conditionDefinition_conditions;
 
     // Create ConditionProperty class
     const conditionPropertyClass = new BasicEClass();
@@ -299,6 +317,23 @@ export class ConditionsPackage extends BasicEPackage {
     expectedReport_reporters.setUpperBound(-1);
     expectedReportClass.getEStructuralFeatures().push(expectedReport_reporters);
     ConditionsPackage.Literals.EXPECTED_REPORT__REPORTERS = expectedReport_reporters;
+
+    // Create ExpectedCondition class
+    const expectedConditionClass = new BasicEClass();
+    expectedConditionClass.setName('ExpectedCondition');
+    expectedConditionClass.setAbstract(false);
+    expectedConditionClass.setInterface(false);
+    this.getEClassifiers().push(expectedConditionClass);
+    expectedConditionClass.setEPackage(this);
+    ConditionsPackage.Literals.EXPECTED_CONDITION = expectedConditionClass;
+
+    // Create id feature
+    const expectedCondition_id = new BasicEAttribute();
+    expectedCondition_id.setName('id');
+    expectedCondition_id.setLowerBound(1);
+    expectedCondition_id.setUpperBound(1);
+    expectedConditionClass.getEStructuralFeatures().push(expectedCondition_id);
+    ConditionsPackage.Literals.EXPECTED_CONDITION__ID = expectedCondition_id;
 
     // Create Reporter class
     const reporterClass = new BasicEClass();
@@ -467,6 +502,15 @@ export class ConditionsPackage extends BasicEPackage {
     conditionStateClass.getEStructuralFeatures().push(conditionState_known);
     ConditionsPackage.Literals.CONDITION_STATE__KNOWN = conditionState_known;
 
+    // Create conditions feature
+    const conditionState_conditions = new BasicEReference();
+    conditionState_conditions.setContainment(true);
+    conditionState_conditions.setName('conditions');
+    conditionState_conditions.setLowerBound(0);
+    conditionState_conditions.setUpperBound(-1);
+    conditionStateClass.getEStructuralFeatures().push(conditionState_conditions);
+    ConditionsPackage.Literals.CONDITION_STATE__CONDITIONS = conditionState_conditions;
+
     // Create MatchState class
     const matchStateClass = new BasicEClass();
     matchStateClass.setName('MatchState');
@@ -614,6 +658,47 @@ export class ConditionsPackage extends BasicEPackage {
     reportStateClass.getEStructuralFeatures().push(reportState_problem);
     ConditionsPackage.Literals.REPORT_STATE__PROBLEM = reportState_problem;
 
+    // Create ExpectedConditionState class
+    const expectedConditionStateClass = new BasicEClass();
+    expectedConditionStateClass.setName('ExpectedConditionState');
+    expectedConditionStateClass.setAbstract(false);
+    expectedConditionStateClass.setInterface(false);
+    this.getEClassifiers().push(expectedConditionStateClass);
+    expectedConditionStateClass.setEPackage(this);
+    ConditionsPackage.Literals.EXPECTED_CONDITION_STATE = expectedConditionStateClass;
+
+    // Create id feature
+    const expectedConditionState_id = new BasicEAttribute();
+    expectedConditionState_id.setName('id');
+    expectedConditionState_id.setLowerBound(1);
+    expectedConditionState_id.setUpperBound(1);
+    expectedConditionStateClass.getEStructuralFeatures().push(expectedConditionState_id);
+    ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__ID = expectedConditionState_id;
+
+    // Create fulfilled feature
+    const expectedConditionState_fulfilled = new BasicEAttribute();
+    expectedConditionState_fulfilled.setName('fulfilled');
+    expectedConditionState_fulfilled.setLowerBound(0);
+    expectedConditionState_fulfilled.setUpperBound(1);
+    expectedConditionStateClass.getEStructuralFeatures().push(expectedConditionState_fulfilled);
+    ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__FULFILLED = expectedConditionState_fulfilled;
+
+    // Create registered feature
+    const expectedConditionState_registered = new BasicEAttribute();
+    expectedConditionState_registered.setName('registered');
+    expectedConditionState_registered.setLowerBound(0);
+    expectedConditionState_registered.setUpperBound(1);
+    expectedConditionStateClass.getEStructuralFeatures().push(expectedConditionState_registered);
+    ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__REGISTERED = expectedConditionState_registered;
+
+    // Create known feature
+    const expectedConditionState_known = new BasicEAttribute();
+    expectedConditionState_known.setName('known');
+    expectedConditionState_known.setLowerBound(0);
+    expectedConditionState_known.setUpperBound(1);
+    expectedConditionStateClass.getEStructuralFeatures().push(expectedConditionState_known);
+    ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__KNOWN = expectedConditionState_known;
+
 
     // ============================================
     // Set ESuperTypes (must be done after all classes are created)
@@ -632,6 +717,7 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_DEFINITION__EXPRESSIONS as BasicEReference).setEType(ConditionsPackage.Literals.CONDITION_EXPRESSION);
     (ConditionsPackage.Literals.CONDITION_DEFINITION__HOLD_SECONDS as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
     (ConditionsPackage.Literals.CONDITION_DEFINITION__REPORTS as BasicEReference).setEType(ConditionsPackage.Literals.EXPECTED_REPORT);
+    (ConditionsPackage.Literals.CONDITION_DEFINITION__CONDITIONS as BasicEReference).setEType(ConditionsPackage.Literals.EXPECTED_CONDITION);
     (ConditionsPackage.Literals.CONDITION_PROPERTY__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_PROPERTY__VALUE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.SERVICE_MATCH__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
@@ -641,6 +727,7 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_EXPRESSION__EXPRESSION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.EXPECTED_REPORT__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.EXPECTED_REPORT__REPORTERS as BasicEReference).setEType(ConditionsPackage.Literals.REPORTER);
+    (ConditionsPackage.Literals.EXPECTED_CONDITION__ID as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.REPORTER__SUBJECT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.REPORTER__ISSUER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_REPORT__NAME as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
@@ -658,6 +745,7 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.CONDITION_STATE__FINGERPRINT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.CONDITION_STATE__REPORTS as BasicEReference).setEType(ConditionsPackage.Literals.REPORT_STATE);
     (ConditionsPackage.Literals.CONDITION_STATE__KNOWN as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.CONDITION_STATE__CONDITIONS as BasicEReference).setEType(ConditionsPackage.Literals.EXPECTED_CONDITION_STATE);
     (ConditionsPackage.Literals.MATCH_STATE__CONTRACT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__FILTER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.MATCH_STATE__MINIMUM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);
@@ -673,6 +761,10 @@ export class ConditionsPackage extends BasicEPackage {
     (ConditionsPackage.Literals.REPORT_STATE__SUBJECT as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.REPORT_STATE__ISSUER as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (ConditionsPackage.Literals.REPORT_STATE__PROBLEM as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__ID as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
+    (ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__FULFILLED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__REGISTERED as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
+    (ConditionsPackage.Literals.EXPECTED_CONDITION_STATE__KNOWN as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
 
     // ============================================
     // Register XML name mappings from ExtendedMetaData annotations

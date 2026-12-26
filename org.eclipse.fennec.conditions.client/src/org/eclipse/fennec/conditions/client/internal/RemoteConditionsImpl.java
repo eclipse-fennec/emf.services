@@ -59,7 +59,7 @@ final class RemoteConditionsImpl implements RemoteConditions, AutoCloseable {
 
 	static final long REGULAR_SECONDS = 30;
 
-	private static final long LONGEST_RETRY_SECONDS = 30;
+	private static final long LONGEST_RETRY_SECONDS = 5;
 
 	private static final int REPORT_VALID_SECONDS = 60;
 

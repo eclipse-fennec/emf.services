@@ -76,7 +76,7 @@ export const READY = 'fennec.services.ready';
 /** The stream is certainly open by then. */
 const SOON_MILLIS = 2_000;
 const REGULAR_MILLIS = 30_000;
-const LONGEST_RETRY_MILLIS = 30_000;
+const LONGEST_RETRY_MILLIS = 5_000;
 const REPORT_VALID_SECONDS = 60;
 const REPORT_AGAIN_MILLIS = REPORT_VALID_SECONDS * 1_000 / 3;
 const NO_CONSUMER_SESSION = 'NoConsumerSession';

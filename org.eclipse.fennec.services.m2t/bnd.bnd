@@ -48,6 +48,7 @@ src=${^src},src-gen,src-gen-rest,src-gen-publisher
 # from 2.1 on has them unchanged; the range admits the 2.1 Jersey 3.1
 # launches carry, the buildpath brings a newer one.
 Import-Package: \
+	jakarta.ws.rs.*;version="[3.1,5)",\
 	jakarta.annotation.security;version="[2.1,4)",\
 	*
 

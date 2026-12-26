@@ -18,6 +18,7 @@ Bundle-Description: \
 # Jersey 3.1 launches this runs in carry 2.1.1 — with bnd's default
 # range the bundle would not resolve next to the broker.
 Import-Package: \
+	jakarta.ws.rs.*;version="[3.1,5)",\
 	jakarta.annotation;version="[2.1,4)",\
 	jakarta.annotation.security;version="[2.1,4)",\
 	*

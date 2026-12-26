@@ -195,6 +195,11 @@ Which providers send heartbeats, and at what interval, is kept in
 `broker-state-liveness.properties` (#399). After a restart each of them
 has two intervals to be heard from; one that does not come back is
 retired as `PROVIDER_LOST` instead of staying listed.
+
+An update keeps the volume. When one of the broker's own contracts has
+changed, the new one is announced and the one of the version before is
+removed from the catalog (#405).
+
 The payload models providers hand in ([Fingerprints](FINGERPRINTS.md),
 #256) are kept on the same volume too, one file per model under
 `broker-models/` (#376): the broker restores the registrations, and a

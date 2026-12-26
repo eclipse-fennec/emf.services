@@ -45,6 +45,8 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerApiDocument;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
+import org.eclipse.fennec.services.broker.core.ContractAddressing;
+import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
@@ -152,13 +154,16 @@ public final class BrokerSelfPublisher {
 	}
 
 	@Reference
-	private BrokerCatalog catalog;
+	BrokerCatalog catalog;
 
 	@Reference
-	private BrokerImplementations implementations;
+	BrokerImplementations implementations;
 
 	@Reference(target = "(emf.name=services)")
-	private ComponentServiceObjects<ResourceSet> rsObjects;
+	ComponentServiceObjects<ResourceSet> rsObjects;
+
+	/** Who the broker's own contracts are added by. */
+	private static final String REQUESTOR = "broker-self-publisher";
 
 	private volatile Config config;
 
@@ -231,21 +236,14 @@ public final class BrokerSelfPublisher {
 		ServiceInterface contract = (ServiceInterface) roots.get(1);
 		ServiceImplementation implementation = provider.getImplementations().get(0);
 
-		// Already announced — from a restored snapshot, say. Re-publishing
-		// would add a second registration of the same thing.
-		for (ServiceImplementation live : catalog.getRegistry().getImplementations()) {
-			if (implementation.getName().equals(live.getName())) {
-				return live.eContainer() instanceof ServiceProvider owner ? new Announced(owner, live) : null;
-			}
-		}
-
-		Diagnostic added = catalog.addCatalogEntry(contract, "broker-self-publisher");
+		String fingerprint = ContractAddressing.fingerprint(contract);
+		Diagnostic added = catalog.addCatalogEntry(contract, REQUESTOR);
 		if (added.getSeverity() == DiagnosticSeverity.ERROR
 				&& added.getCode() != DdsrDiagnostics.CODE_CATALOG_ENTRY_ALREADY_EXISTS) {
 			LOG.warning("[DDSR] BrokerSelfPublisher: " + contract.getName() + " refused: " + added.getMessage());
 			return null;
 		}
-		ServiceInterface inCatalog = findInCatalog(contract.getName());
+		ServiceInterface inCatalog = findInCatalog(contract.getName(), fingerprint);
 		if (inCatalog != null && inCatalog != contract) {
 			// The catalog already held it — a contract outlives its
 			// implementations (#271), so after a restart from a snapshot it
@@ -274,6 +272,24 @@ public final class BrokerSelfPublisher {
 		}
 
 		provider.setSymbolicName("org.eclipse.fennec.services.broker");
+
+		// Already announced — from the snapshot of a broker that was killed,
+		// say. What says the same stays; what an older version of the broker
+		// announced, or another configuration, goes (#405).
+		for (ServiceImplementation live : catalog.getRegistry().getImplementations()) {
+			if (!implementation.getName().equals(live.getName())
+					|| !(live.eContainer() instanceof ServiceProvider owner)
+					|| !Objects.equals(provider.getName(), owner.getName())) {
+				continue;
+			}
+			if (live.getServiceInterfaces().stream().anyMatch(served -> ContractAddressing.matches(served, fingerprint))
+					&& ServiceImplementationFingerprint.fingerprint(implementation)
+							.equals(ServiceImplementationFingerprint.fingerprint(live))) {
+				removeSuperseded(contract.getName(), fingerprint);
+				return new Announced(owner, live);
+			}
+			implementations.withdrawImplementation(owner, live);
+		}
 		// In mode none the broker's contracts keep the roles they name in
 		// every mode (sd1 does not change with the deployment), and the
 		// flavor says that this node checks nothing per call. That pairing
@@ -292,7 +308,28 @@ public final class BrokerSelfPublisher {
 		}
 		LOG.info("[DDSR] BrokerSelfPublisher: " + contract.getName() + " seeded and served at "
 				+ flavor.getHost() + flavor.getBasePath());
+		removeSuperseded(contract.getName(), fingerprint);
 		return new Announced(provider, implementation);
+	}
+
+	/**
+	 * Removes what an older version of the broker put into the catalog under
+	 * this name. Only the broker serves its own contracts, so nobody will
+	 * serve that one again, and two contracts of one name can no longer be
+	 * asked for by name. An entry of anybody else stays, and so does one
+	 * that still has an implementation.
+	 */
+	private void removeSuperseded(String name, String fingerprint) {
+		for (ServiceInterface entry : catalog.getRegistry().getCatalog()) {
+			if (name.equals(entry.getName()) && REQUESTOR.equals(entry.getAddedBy())
+					&& !ContractAddressing.matches(entry, fingerprint)) {
+				Diagnostic removed = catalog.removeCatalogEntry(entry, REQUESTOR);
+				if (removed.getSeverity() == DiagnosticSeverity.ERROR) {
+					LOG.info("[DDSR] BrokerSelfPublisher: an older " + name + " stays in the catalog: "
+							+ removed.getMessage());
+				}
+			}
+		}
 	}
 
 	/**
@@ -350,9 +387,10 @@ public final class BrokerSelfPublisher {
 		return name == null ? null : object.eGet(name);
 	}
 
-	private ServiceInterface findInCatalog(String name) {
+	/** By its content: an older contract of the same name may be there too (#405). */
+	private ServiceInterface findInCatalog(String name, String fingerprint) {
 		for (ServiceInterface si : catalog.getRegistry().getCatalog()) {
-			if (name.equals(si.getName())) {
+			if (name.equals(si.getName()) && ContractAddressing.matches(si, fingerprint)) {
 				return si;
 			}
 		}

@@ -10,27 +10,19 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-
 package org.eclipse.fennec.services.provider.rest;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.util.ArrayDeque;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.OverflowPolicy;
-import org.eclipse.fennec.services.common.UndeclaredFailures;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
+import org.eclipse.fennec.services.invocation.Flows;
+import org.eclipse.fennec.services.invocation.SharedStream;
 
 import jakarta.ws.rs.core.StreamingOutput;
 
@@ -46,6 +38,10 @@ import jakarta.ws.rs.core.StreamingOutput;
  * so waiting there is waiting at the source. When the last receiver goes,
  * the service's stream is cancelled: over REST nobody listens to a
  * broadcast without a connection.
+ *
+ * <p>Who shares which run of the service's stream is {@link SharedStream}'s;
+ * a connection is written by {@link SseStream}. What is left here is that a
+ * value is encoded once, however many receive it.
  */
 final class RestBroadcast {
 
@@ -54,33 +50,11 @@ final class RestBroadcast {
 	/** How many values a connection holds that it has not written yet. */
 	static final int BUFFER = 256;
 
-	/**
-	 * How long a connection may stay silent before it gets an SSE comment:
-	 * a proxy keeps it open, a receiver that went away without a word is
-	 * noticed by the failed write instead of at the next value, and a
-	 * reader with a read timeout — the Java client's is 10 s — never waits
-	 * that long for a byte.
-	 */
-	static final long KEEPALIVE_MILLIS = 5_000;
-
-	private final Supplier<Flow.Publisher<Object>> source;
+	private final SharedStream<Object> shared;
 
 	private final SseStream.Encoder encoder;
 
-	private final OverflowPolicy policy;
-
-	private final int size;
-
-	private final String describe;
-
 	private final OpenStreams streams;
-
-	private final Set<Receiver> receivers = ConcurrentHashMap.newKeySet();
-
-	private Flow.Subscription running;
-
-	/** A run is on, or being started: the next receiver joins it. */
-	private boolean active;
 
 	/**
 	 * @param source calls the service, once per run of the broadcast
@@ -89,11 +63,40 @@ final class RestBroadcast {
 	RestBroadcast(Supplier<Flow.Publisher<Object>> source, SseStream.Encoder encoder, OverflowPolicy policy, int size,
 			String describe, OpenStreams streams) {
 		this.streams = streams;
-		this.source = source;
-		this.encoder = encoder;
-		this.policy = policy == null ? OverflowPolicy.FAIL : policy;
-		this.size = size > 0 ? size : BUFFER;
-		this.describe = describe;
+		this.encoder = new SseStream.Encoder() {
+
+			@Override
+			public String value(Object value) throws Exception {
+				return encoder.value(value);
+			}
+
+			@Override
+			public byte[] frame(Object encoded) {
+				return (byte[]) encoded;
+			}
+
+			@Override
+			public String failure(Throwable failure) throws Exception {
+				return encoder.failure(failure);
+			}
+		};
+		this.shared = new SharedStream<>(() -> Flows.map(source.get(), value -> frame(encoder, value, describe)), policy,
+				size > 0 ? size : BUFFER, describe);
+	}
+
+	/**
+	 * The next event, as it goes to every connection. A value that cannot be
+	 * written ends the broadcast with an {@code error}, as over messaging:
+	 * left out, the receivers would miss it and not know.
+	 */
+	private static Object frame(SseStream.Encoder encoder, Object value, String describe) {
+		try {
+			return RestStreams.frame(RestStreams.VALUE, encoder.value(value)).getBytes(UTF_8);
+		} catch (Exception unwritable) {
+			LOG.log(Level.WARNING, "[DDSR-REST] a value of " + describe + " could not be written", unwritable);
+			throw new IllegalStateException(
+					"a value of " + describe + " could not be written: " + unwritable.getMessage(), unwritable);
+		}
 	}
 
 	/** One more receiver: the body of its answer. */
@@ -109,249 +112,10 @@ final class RestBroadcast {
 	 */
 	StreamingOutput receiver(Runnable joined, Runnable left) {
 		return out -> {
-			Receiver receiver = new Receiver();
-			join(receiver);
 			joined.run();
-			try (AutoCloseable open = streams.open(receiver::stop)) {
-				receiver.write(out);
-			} catch (IOException | RuntimeException failed) {
-				throw failed;
-			} catch (Exception unclosable) {
-				// closing the handle only forgets the stream
-			} finally {
-				leave(receiver);
-				left.run();
-			}
+			// One value at a time: what waits, waits in the receiver's buffer,
+			// where the policy counts it.
+			new SseStream(shared::subscribe, encoder, left, streams, 1).write(out);
 		};
-	}
-
-	private synchronized void join(Receiver receiver) {
-		receivers.add(receiver);
-		if (!active) {
-			active = true;
-			start();
-		}
-	}
-
-	private synchronized void leave(Receiver receiver) {
-		receivers.remove(receiver);
-		if (receivers.isEmpty() && active) {
-			active = false;
-			if (running != null) {
-				running.cancel();
-			}
-			running = null;
-			LOG.fine(() -> "[DDSR-REST] " + describe + " has no receiver left, its stream is cancelled");
-		}
-	}
-
-	private void start() {
-		Flow.Subscription[] mine = new Flow.Subscription[1];
-		source.get().subscribe(new Flow.Subscriber<>() {
-
-			@Override
-			public void onSubscribe(Flow.Subscription subscription) {
-				mine[0] = subscription;
-				synchronized (RestBroadcast.this) {
-					if (!active) {
-						subscription.cancel();
-						return;
-					}
-					running = subscription;
-				}
-				subscription.request(1);
-			}
-
-			@Override
-			public void onNext(Object value) {
-				String message;
-				try {
-					message = encoder.value(value);
-				} catch (Exception unwritable) {
-					LOG.log(Level.WARNING, "[DDSR-REST] a value of " + describe + " could not be written", unwritable);
-					mine[0].request(1);
-					return;
-				}
-				String frame = RestStreams.frame(RestStreams.VALUE, message);
-				for (Receiver receiver : receivers) {
-					receiver.offer(frame);
-				}
-				mine[0].request(1);
-			}
-
-			@Override
-			public void onError(Throwable failure) {
-				String frame;
-				try {
-					frame = RestStreams.frame(RestStreams.ERROR, encoder.failure(failure));
-				} catch (Exception unsayable) {
-					frame = RestStreams.frame(RestStreams.ERROR, null);
-				}
-				over(frame, mine[0]);
-			}
-
-			@Override
-			public void onComplete() {
-				over(RestStreams.frame(RestStreams.END, null), mine[0]);
-			}
-		});
-	}
-
-	/** The run is over: every receiver gets the last event, and the next receiver starts a new run. */
-	private void over(String frame, Flow.Subscription ended) {
-		synchronized (this) {
-			if (running == ended || running == null) {
-				running = null;
-				active = false;
-			}
-		}
-		for (Receiver receiver : receivers) {
-			receiver.last(frame);
-		}
-	}
-
-	/**
-	 * One connection: its buffer, written as fast as it takes it.
-	 *
-	 * <p>Waits on a lock and its condition, never on a monitor: the HTTP
-	 * server may serve a connection on a virtual thread, and on Java 21 one
-	 * that waits inside {@code synchronized} holds its carrier thread — a
-	 * dozen quiet receivers would take every carrier, and the next request
-	 * would hang (found by the harness).
-	 */
-	private final class Receiver {
-
-		private final ReentrantLock lock = new ReentrantLock();
-
-		private final Condition changed = lock.newCondition();
-
-		private final ArrayDeque<String> buffer = new ArrayDeque<>();
-
-		private String last;
-
-		private boolean gone;
-
-		/** Ended from outside (#378): the connection closes without a last frame. */
-		private boolean stopped;
-
-		void stop() {
-			lock.lock();
-			try {
-				stopped = true;
-				changed.signalAll();
-			} finally {
-				lock.unlock();
-			}
-		}
-
-		void offer(String frame) {
-			lock.lock();
-			try {
-				offerLocked(frame);
-			} finally {
-				lock.unlock();
-			}
-		}
-
-		private void offerLocked(String frame) {
-			if (gone || last != null) {
-				return;
-			}
-			while (buffer.size() >= size) {
-				switch (policy) {
-				case DISCARD_OLDEST -> buffer.pollFirst();
-				case BLOCK -> {
-					try {
-						changed.await();
-					} catch (InterruptedException interrupted) {
-						Thread.currentThread().interrupt();
-						return;
-					}
-					if (gone) {
-						return;
-					}
-				}
-				default -> {
-					// FAIL: what is buffered is still written, then the
-					// connection learns that it fell behind.
-					String why = describe + " fell behind: its buffer of " + size
-							+ " values was full and the contract says a receiver that falls behind fails";
-					try {
-						last = RestStreams.frame(RestStreams.ERROR,
-								encoder.failure(new UndeclaredFailures.ForTheCaller(why)));
-					} catch (Exception unsayable) {
-						last = RestStreams.frame(RestStreams.ERROR, null);
-					}
-					changed.signalAll();
-					return;
-				}
-				}
-			}
-			buffer.addLast(frame);
-			changed.signalAll();
-		}
-
-		void last(String frame) {
-			lock.lock();
-			try {
-				if (last == null) {
-					last = frame;
-				}
-				changed.signalAll();
-			} finally {
-				lock.unlock();
-			}
-		}
-
-		void write(OutputStream out) throws IOException {
-			try {
-				// At once, before any value: the answer's headers go out with
-				// it, so the receiver knows the stream stands — the moment it
-				// takes its snapshot — instead of when the first value comes.
-				out.write(": connected\n\n".getBytes(UTF_8));
-				out.flush();
-				while (true) {
-					String frame;
-					boolean closing;
-					lock.lock();
-					try {
-						long remaining = TimeUnit.MILLISECONDS.toNanos(KEEPALIVE_MILLIS);
-						while (buffer.isEmpty() && last == null && !stopped && remaining > 0) {
-							remaining = changed.awaitNanos(remaining);
-						}
-						if (stopped) {
-							return;
-						}
-						if (buffer.isEmpty() && last == null) {
-							closing = false;
-							frame = ": keepalive\n\n";
-						} else {
-							closing = buffer.isEmpty();
-							frame = closing ? last : buffer.pollFirst();
-						}
-						changed.signalAll();
-					} finally {
-						lock.unlock();
-					}
-					out.write(frame.getBytes(UTF_8));
-					out.flush();
-					if (closing) {
-						return;
-					}
-				}
-			} catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
-			} catch (IOException gone) {
-				LOG.fine(() -> "[DDSR-REST] a receiver of " + describe + " went away: " + gone.getMessage());
-			} finally {
-				lock.lock();
-				try {
-					this.gone = true;
-					changed.signalAll();
-				} finally {
-					lock.unlock();
-				}
-			}
-		}
 	}
 }

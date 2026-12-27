@@ -356,8 +356,19 @@ public class GenericRestDistribution extends Application {
 				componentContext.getProperties().get(ServedSecurity.AUTH));
 		HeldImplementation holding = new HeldImplementation(context);
 		this.held = holding;
-		this.dispatcher = new RestDispatcher(flavor,
-				() -> holding.holding(implementation(context, config.service_filter(), self)), contract,
+		Implementations implementations = new Implementations() {
+
+			@Override
+			public ServiceObjects<Object> get() {
+				return holding.holding(implementation(context, config.service_filter(), self));
+			}
+
+			@Override
+			public Runnable whenGone(ServiceReference<?> reference, Runnable gone) {
+				return holding.whenGone(reference, gone);
+			}
+		};
+		this.dispatcher = new RestDispatcher(flavor, implementations, contract,
 				resourceSets,
 				CallTracer.deferred(tracer::get), enforce, config.max_body_bytes());
 		LOG.info("[DDSR] serving " + contract + " generically at " + flavor.getBasePath());

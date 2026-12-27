@@ -67,7 +67,12 @@ public final class StreamAnswers {
 		CountDownLatch begun = new CountDownLatch(1);
 		Response begins = Response.fromResponse(answer)
 				.entity((StreamingOutput) out -> stream.write(new Beginning(out, begun))).build();
-		Thread.ofVirtual().name("fennec-rest-answer").start(() -> stream(begins, response, begun));
+		Thread.ofVirtual().name("fennec-rest-answer").start(() -> {
+			stream(begins, response, begun);
+			if (stream instanceof SseStream unwritten) {
+				unwritten.abandon();
+			}
+		});
 		try {
 			if (!begun.await(BEGIN_SECONDS, TimeUnit.SECONDS)) {
 				LOG.warning("[DDSR] a stream has not begun within " + BEGIN_SECONDS + " s");

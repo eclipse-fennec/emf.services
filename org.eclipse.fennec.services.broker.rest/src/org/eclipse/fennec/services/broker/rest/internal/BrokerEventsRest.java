@@ -13,10 +13,8 @@
 
 package org.eclipse.fennec.services.broker.rest.internal;
 
-import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +26,7 @@ import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.EventDocument;
 import org.eclipse.fennec.services.broker.core.EventSink;
+import org.eclipse.fennec.services.invocation.Broadcast;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.osgi.service.component.annotations.Component;
@@ -64,8 +63,8 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 	/** The request parameter a receiver names its consumer with. */
 	static final String CONSUMER_ID = "consumerId";
 
-	/** The runs of the stream open now: one per subscriber the distribution made. */
-	private final Set<Run> runs = ConcurrentHashMap.newKeySet();
+	/** The events, for every subscriber the distribution makes. */
+	private final Broadcast<ServiceEvent> events = new Broadcast<>();
 
 	/** How many streams each consumer holds — reported when the first comes and the last goes (#127). */
 	private final Map<String, Integer> streamsPerConsumer = new ConcurrentHashMap<>();
@@ -102,16 +101,12 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 
 	/** The contract's one operation: every event, from now on, for every receiver. */
 	public Flow.Publisher<ServiceEvent> events() {
-		return subscriber -> {
-			Run run = new Run(subscriber);
-			runs.add(run);
-			subscriber.onSubscribe(run);
-		};
+		return events.publisher();
 	}
 
 	@Override
 	public void publish(ServiceEvent event) {
-		if (runs.isEmpty()) {
+		if (!events.hasReceivers()) {
 			return;
 		}
 		ServiceEvent value;
@@ -122,9 +117,7 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 			LOG.warning("[DDSR] could not render an event: " + failure);
 			return;
 		}
-		for (Run run : runs) {
-			run.offer(value);
-		}
+		events.accept(value);
 	}
 
 	/**
@@ -134,13 +127,11 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 	 */
 	@Override
 	public void resyncRequired() {
-		if (runs.isEmpty()) {
+		if (!events.hasReceivers()) {
 			return;
 		}
 		LOG.warning("[DDSR] an event did not reach the wire — ending the event stream so consumers re-snapshot");
-		for (Run run : List.copyOf(runs)) {
-			run.complete();
-		}
+		events.close();
 	}
 
 	@Override
@@ -180,80 +171,6 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 
 	@Deactivate
 	void deactivate() {
-		for (Run run : List.copyOf(runs)) {
-			run.complete();
-		}
-	}
-
-	/**
-	 * One subscriber of the stream: the events it asked for go out at
-	 * once, the others wait — the distribution asks for the next as soon
-	 * as it has handed one on, so the queue stays short.
-	 */
-	private final class Run implements Flow.Subscription {
-
-		private final Flow.Subscriber<? super ServiceEvent> subscriber;
-
-		private final ArrayDeque<ServiceEvent> waiting = new ArrayDeque<>();
-
-		private long demand;
-
-		private boolean over;
-
-		Run(Flow.Subscriber<? super ServiceEvent> subscriber) {
-			this.subscriber = subscriber;
-		}
-
-		void offer(ServiceEvent event) {
-			synchronized (this) {
-				if (over) {
-					return;
-				}
-				waiting.add(event);
-			}
-			drain();
-		}
-
-		void complete() {
-			synchronized (this) {
-				if (over) {
-					return;
-				}
-				over = true;
-			}
-			runs.remove(this);
-			subscriber.onComplete();
-		}
-
-		@Override
-		public void request(long n) {
-			synchronized (this) {
-				demand = demand + n < 0 ? Long.MAX_VALUE : demand + n;
-			}
-			drain();
-		}
-
-		@Override
-		public void cancel() {
-			synchronized (this) {
-				over = true;
-				waiting.clear();
-			}
-			runs.remove(this);
-		}
-
-		private void drain() {
-			while (true) {
-				ServiceEvent next;
-				synchronized (this) {
-					if (over || demand == 0 || waiting.isEmpty()) {
-						return;
-					}
-					demand--;
-					next = waiting.poll();
-				}
-				subscriber.onNext(next);
-			}
-		}
+		events.close();
 	}
 }

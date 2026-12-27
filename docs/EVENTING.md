@@ -95,7 +95,7 @@ every receiver shares (#252), served like any broadcast over REST:
   filters by the flavors it speaks (`flavors` of the event source); the
   stream itself is the same for everyone
 
-The stream sends a `: keepalive` comment after 10 seconds of silence.
+The stream sends a `: keepalive` comment after 5 seconds of silence.
 That is not a liveness protocol. It keeps intermediaries from idling
 the connection out, it lets a blocked reader wake up so a client-side
 close can finish, and it is how the broker notices subscribers that

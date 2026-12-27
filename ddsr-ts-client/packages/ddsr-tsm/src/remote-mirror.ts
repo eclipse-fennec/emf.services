@@ -81,12 +81,24 @@ export async function mirrorRemoteServices(options: RemoteMirrorOptions): Promis
   const log = options.log ?? ((m: string) => console.error(`[ddsr-tsm] ${m}`));
 
   const registrations = new Map<string, ServiceRegistration>();
+  let closed = false;
+  /** The lookup under way, and the one asked for meanwhile. */
+  let running: Promise<void> | undefined;
+  let next: Promise<void> | undefined;
+  /** What ended while a lookup was under way: its answer may be older. */
+  const ended = new Set<string>();
 
   function register(locator: ServiceLocator): void {
     const referenceId = locator.reference?.id;
-    if (!referenceId || registrations.has(referenceId)) return;
+    if (!referenceId) return;
 
     const properties = propertiesFor(locator);
+    const known = registrations.get(referenceId);
+    if (known) {
+      // The service stays, a filter and the ranking go by what is new.
+      known.setProperties(properties, { ranking: rankingOf(properties) });
+      return;
+    }
     registrations.set(referenceId, registry.register(id, serviceProxy(locator), {
       // Identifies the registration, so a second provider of the same
       // interface accumulates instead of replacing the first.
@@ -105,12 +117,31 @@ export async function mirrorRemoteServices(options: RemoteMirrorOptions): Promis
     log(`withdrew ${interfaceName} reference ${referenceId}`);
   }
 
-  async function refresh(): Promise<void> {
+  /**
+   * One lookup at a time, or an older answer could undo a newer one.
+   * Whoever asks while one is under way gets the next.
+   */
+  function refresh(): Promise<void> {
+    if (closed) return Promise.resolve();
+    if (running) {
+      next ??= running.catch(() => undefined).then(() => {
+        next = undefined;
+        return refresh();
+      });
+      return next;
+    }
+    running = reconcile().finally(() => { running = undefined; });
+    return running;
+  }
+
+  async function reconcile(): Promise<void> {
+    ended.clear();
     const locators = await consumer.find(interfaceName, filter, fingerprint);
+    if (closed) return;
     const live = new Set<string>();
     for (const locator of locators) {
       const referenceId = locator.reference?.id;
-      if (!referenceId) continue;
+      if (!referenceId || ended.has(referenceId)) continue;
       live.add(referenceId);
       register(locator);
     }
@@ -123,6 +154,7 @@ export async function mirrorRemoteServices(options: RemoteMirrorOptions): Promis
 
   const onEvent = (event: ServiceEvent): void => {
     const referenceId = event.reference?.id;
+    if (String(event.type) === 'UNREGISTERING' && referenceId) ended.add(referenceId);
     // An UNREGISTERING for something we hold needs no round trip: the
     // broker has already said what happened.
     if (String(event.type) === 'UNREGISTERING' && referenceId && registrations.has(referenceId)) {
@@ -133,7 +165,14 @@ export async function mirrorRemoteServices(options: RemoteMirrorOptions): Promis
   };
 
   const unsubscribe = consumer.addServiceListener(interfaceName, filter, onEvent);
-  await refresh();
+  try {
+    await refresh();
+  } catch (error) {
+    // Nobody gets a mirror to close, so nothing may stay behind.
+    closed = true;
+    unsubscribe();
+    throw error;
+  }
 
   return {
     interfaceName,
@@ -141,6 +180,7 @@ export async function mirrorRemoteServices(options: RemoteMirrorOptions): Promis
     mirrored: () => [...registrations.keys()],
     refresh,
     close: async () => {
+      closed = true;
       unsubscribe();
       for (const referenceId of [...registrations.keys()]) withdraw(referenceId);
     },

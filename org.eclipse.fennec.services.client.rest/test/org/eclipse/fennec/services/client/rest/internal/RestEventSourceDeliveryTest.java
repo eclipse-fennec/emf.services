@@ -199,4 +199,12 @@ class RestEventSourceDeliveryTest {
 		assertThat(received).isEmpty();
 		assertThat(established).isEmpty();
 	}
+
+	@Test
+	void anEventThatCannotBeReadIsReplacedByASnapshot() {
+		source().deliver(handler, "{ this is no event");
+
+		assertThat(received).isEmpty();
+		assertThat(established).as("the view may be stale now").hasSize(1);
+	}
 }

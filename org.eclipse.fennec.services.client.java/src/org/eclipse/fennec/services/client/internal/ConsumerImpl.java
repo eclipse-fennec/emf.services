@@ -14,26 +14,24 @@
 package org.eclipse.fennec.services.client.internal;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.ServiceEvent;
-import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
-import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
 import org.eclipse.fennec.services.client.DdsrConsumer;
 import org.eclipse.fennec.services.client.DdsrServiceListener;
 import org.eclipse.fennec.services.client.EventSource;
@@ -49,22 +47,17 @@ final class ConsumerImpl implements DdsrConsumer {
 	private final ServiceListenerRegistry listeners;
 	/** UPDATE_POLICY.md §3: rebind to the successor on UPGRADE_AVAILABLE instead of waiting for the retire. */
 	private final boolean greedyRebind;
-	/** Tracked locators by the reference id they are bound to (#57). */
-	private final Map<String, List<ServiceLocatorImpl>> trackedByReference = new ConcurrentHashMap<>();
+	private final TrackedLocators locators = new TrackedLocators();
 	/** Interfaces for which the internal tracking listener is registered. */
 	private final Set<String> trackedInterfaces = ConcurrentHashMap.newKeySet();
 	private final DdsrServiceListener trackingListener = this::onTrackedEvent;
 
-	/** Everything currently tracked, for the runtime service (#126). */
+	/** Every locator somebody holds, for the runtime service (#126). */
 	List<ServiceLocatorImpl> tracked() {
-		List<ServiceLocatorImpl> all = new ArrayList<>();
-		for (List<ServiceLocatorImpl> locators : trackedByReference.values()) {
-			all.addAll(locators);
-		}
-		return all;
+		return locators.all();
 	}
 
-	/** Whether the event stream is currently open (#126). */
+	/** Whether the event stream is currently connected (#126). */
 	boolean streamConnected() {
 		return listeners.isStreamOpen();
 	}
@@ -138,6 +131,7 @@ final class ConsumerImpl implements DdsrConsumer {
 	 * RSA import, a proxy registrar) only acts on an event. So the snapshot
 	 * is compared with what this consumer knew, and the difference is
 	 * delivered as events: {@code REGISTERED} for a reference that is new,
+	 * {@code MODIFIED} for one whose implementation has another fingerprint,
 	 * {@code UNREGISTERING} with reason {@code RESYNCED} for one that is no
 	 * longer listed (#271).
 	 * <p>
@@ -147,11 +141,17 @@ final class ConsumerImpl implements DdsrConsumer {
 	 * holds, and nobody holds these.
 	 * <p>
 	 * Runs on the stream's own thread before events start flowing, so the
-	 * snapshot is in place by the time the first event arrives.
+	 * snapshot is in place by the time the first event arrives. What the
+	 * broker could not answer then is asked again until it does: the stream
+	 * may stay up for weeks.
 	 */
 	private void refreshFromSnapshot() {
+		int connect = connects.incrementAndGet();
 		try {
-			deliverMissedChanges();
+			Set<String> open = takeSnapshot(new LinkedHashSet<>(listeners.subscribedInterfaces()));
+			if (!open.isEmpty()) {
+				retryLater(connect, open, 0);
+			}
 		} finally {
 			afterConnect.run();
 		}
@@ -166,56 +166,82 @@ final class ConsumerImpl implements DdsrConsumer {
 		this.afterConnect = action;
 	}
 
-	private void deliverMissedChanges() {
-		Set<String> interfaces = new LinkedHashSet<>(listeners.subscribedInterfaces());
+	/** The connect a pending snapshot belongs to; the next one takes its own. */
+	private final AtomicInteger connects = new AtomicInteger();
+
+	/** Before a snapshot is taken again; doubled with every failure. Not final for tests. */
+	long firstRetryMillis = 2000;
+
+	private static final long LONGEST_RETRY_MILLIS = 30_000;
+
+	/** The last thread that takes a failed snapshot again, so that a close does not leave it waiting. */
+	private volatile Thread retrying;
+
+	private void retryLater(int connect, Set<String> interfaces, int failures) {
+		long millis = Math.min(firstRetryMillis << Math.min(failures, 10), LONGEST_RETRY_MILLIS);
+		// A thread for as long as it takes: this happens rarely, and waits longer than it works.
+		Thread retry = new Thread(() -> {
+			int failed = failures;
+			Set<String> open = interfaces;
+			long pause = millis;
+			while (!open.isEmpty()) {
+				try {
+					TimeUnit.MILLISECONDS.sleep(pause);
+				} catch (InterruptedException interrupted) {
+					return;
+				}
+				if (connects.get() != connect) {
+					return;
+				}
+				open = takeSnapshot(open);
+				failed++;
+				pause = Math.min(firstRetryMillis << Math.min(failed, 10), LONGEST_RETRY_MILLIS);
+			}
+		}, "ddsr-client-snapshot");
+		retry.setDaemon(true);
+		retrying = retry;
+		retry.start();
+	}
+
+	/** @return the interfaces the broker gave no answer for that can be used */
+	private Set<String> takeSnapshot(Set<String> interfaces) {
+		Set<String> open = new LinkedHashSet<>();
 		if (interfaces.isEmpty()) {
-			return;
+			return open;
 		}
 		int seen = 0;
 		int missed = 0;
 		for (String interfaceName : interfaces) {
-			Set<String> known = listeners.referencesFor(interfaceName);
-			List<ServiceLocatorImpl.Resolved> current;
 			try {
-				current = resolve(interfaceName, null);
+				int changes = -1;
+				// An event that arrives during a lookup makes its answer
+				// doubtful; one that does each time is no reason to wait.
+				for (int i = 0; i < 3 && changes < 0; i++) {
+					long asOf = listeners.revision();
+					List<ServiceListenerRegistry.Listed> listed = new ArrayList<>();
+					for (ServiceLocatorImpl.Resolved resolved : resolve(interfaceName, null)) {
+						listed.add(new ServiceListenerRegistry.Listed(resolved.reference(),
+								interfaceNamesOf(resolved.implementation()),
+								ServiceListenerRegistry.implementationOf(resolved.reference())));
+					}
+					changes = listeners.applySnapshot(interfaceName, listed, asOf);
+					if (changes >= 0) {
+						seen += listed.size();
+						missed += changes;
+					}
+				}
+				if (changes < 0) {
+					open.add(interfaceName);
+				}
 			} catch (RuntimeException lookupFailure) {
 				// A stream that just came up may still race the broker.
-				// Losing the snapshot is recoverable — the next reconnect
-				// tries again — losing the stream is not.
-				LOG.warning("[DDSR-Client] snapshot for " + interfaceName
-						+ " failed, continuing: " + lookupFailure);
-				continue;
-			}
-			seen += current.size();
-			Set<String> listed = new LinkedHashSet<>();
-			for (ServiceLocatorImpl.Resolved resolved : current) {
-				String id = resolved.reference().getId();
-				listed.add(id);
-				if (!known.contains(id)) {
-					listeners.onEvent(event(ServiceEventType.REGISTERED, resolved.reference(), null));
-					missed++;
-				}
-			}
-			for (String id : known) {
-				if (!listed.contains(id)) {
-					ServiceReference gone = ServicesFactory.eINSTANCE.createServiceReference();
-					gone.setId(id);
-					listeners.onEvent(event(ServiceEventType.UNREGISTERING, gone, ServiceEventReasons.RESYNCED));
-					missed++;
-				}
+				LOG.warning("[DDSR-Client] snapshot for " + interfaceName + " failed, asking again: " + lookupFailure);
+				open.add(interfaceName);
 			}
 		}
 		LOG.info("[DDSR-Client] snapshot after connect: " + seen
 				+ " reference(s) across " + interfaces + ", " + missed + " missed change(s) delivered");
-	}
-
-	private static ServiceEvent event(ServiceEventType type, ServiceReference reference, String reason) {
-		ServiceEvent event = ServicesFactory.eINSTANCE.createServiceEvent();
-		event.setType(type);
-		event.setReference(reference);
-		event.setTimestamp(new Date());
-		event.setReasonCode(reason);
-		return event;
+		return open;
 	}
 
 	private static Set<String> interfaceNamesOf(ServiceImplementation impl) {
@@ -234,6 +260,11 @@ final class ConsumerImpl implements DdsrConsumer {
 
 	/** Stop listening; the locators handed out stay valid as objects. */
 	void close() {
+		connects.incrementAndGet();
+		Thread retry = retrying;
+		if (retry != null) {
+			retry.interrupt();
+		}
 		listeners.close();
 	}
 
@@ -265,7 +296,7 @@ final class ConsumerImpl implements DdsrConsumer {
 			// UNREGISTERING event carries no interface information — by then
 			// the implementation is detached — so what we learn here is what
 			// lets us route the withdrawal of a service we looked up.
-			listeners.noteReference(ref.getId(), interfaceNamesOf(impl));
+			listeners.noteReference(ref.getId(), interfaceNamesOf(impl), ServiceListenerRegistry.implementationOf(ref));
 			ServiceLocatorImpl locator = new ServiceLocatorImpl(ref, impl, this::resolve, interfaceName, filter);
 			track(locator);
 			result.add(locator);
@@ -277,62 +308,48 @@ final class ConsumerImpl implements DdsrConsumer {
 	// Locator tracking (#57): locators follow their service
 	// ------------------------------------------------------------------
 
-	/** Raw resolution for a rebinding locator — the same lookup as find(), no new locators. */
+	/** The same lookup as find(), without locators and without claiming anything. */
 	private List<ServiceLocatorImpl.Resolved> resolve(String interfaceName, String filter) {
 		List<ServiceReference> refs = lookup.getServiceReferences(interfaceName, filter, buildCapability(interfaceName));
 		List<ServiceLocatorImpl.Resolved> resolved = new ArrayList<>(refs.size());
 		for (ServiceReference ref : refs) {
 			ServiceImplementation impl = lookup.getImplementationForReference(ref);
-			listeners.noteReference(ref.getId(), interfaceNamesOf(impl));
 			resolved.add(new ServiceLocatorImpl.Resolved(ref, impl));
 		}
 		return resolved;
 	}
 
 	private void track(ServiceLocatorImpl locator) {
-		locator.onRebound(this::rekey);
-		rekey(locator, null);
+		locators.bound(locator, locator.boundReferenceId(), null);
+		locator.onRebound(this::rebound);
 		// Interest in the interface keeps the event stream open and puts the
-		// interface into the reconnect snapshot: one internal listener per interface.
+		// interface into the reconnect snapshot: one internal listener per
+		// interface, for as long as the client lives.
 		if (locator.interfaceName() != null && trackedInterfaces.add(locator.interfaceName())) {
 			listeners.add(locator.interfaceName(), null, trackingListener);
 		}
 	}
 
-	private void rekey(ServiceLocatorImpl locator, String previousReferenceId) {
-		if (previousReferenceId != null) {
-			List<ServiceLocatorImpl> old = trackedByReference.get(previousReferenceId);
-			if (old != null) {
-				old.remove(locator);
-			}
-		}
+	/** Another reference is in use now, and claimed for it. */
+	private void rebound(ServiceLocatorImpl locator, String previousReferenceId) {
 		String id = locator.boundReferenceId();
-		if (id != null) {
-			trackedByReference.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>()).add(locator);
-		}
+		locators.bound(locator, id, previousReferenceId);
+		listeners.noteReference(id, interfaceNamesOf(locator.lastKnownImplementation()),
+				ServiceListenerRegistry.implementationOf(locator.reference()));
 	}
 
 	private void onTrackedEvent(ServiceEvent event) {
-		ServiceReference reference = event.getReference();
-		if (reference == null || reference.getId() == null) {
+		if (event.getReference() == null || event.getReference().getId() == null) {
 			return;
 		}
-		List<ServiceLocatorImpl> bound = trackedByReference.get(reference.getId());
-		if (bound == null) {
-			return;
-		}
-		for (ServiceLocatorImpl locator : bound) {
+		for (ServiceLocatorImpl locator : locators.boundTo(event.getReference().getId())) {
 			locator.onEvent(event, greedyRebind);
 		}
 	}
 
 	/** Test hook: number of locators currently tracked. */
 	int trackedLocatorCount() {
-		int n = 0;
-		for (List<ServiceLocatorImpl> list : trackedByReference.values()) {
-			n += list.size();
-		}
-		return n;
+		return locators.all().size();
 	}
 
 	private ConsumerCapability buildCapability(String interfaceName) {

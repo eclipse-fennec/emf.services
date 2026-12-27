@@ -44,27 +44,12 @@ public interface DdsrConsumer {
 	 * returned: a REST-only client gets only REST-flavored implementations.
 	 *
 	 * <p>Returns an empty list (never null) if nothing matches.
+	 *
+	 * <p>A locator follows its service for as long as somebody holds it
+	 * or a proxy made from it.
 	 */
 	List<ServiceLocator> find(String interfaceName, String filter);
 
-	/**
-	 * Convenience for "give me one if any" — returns the first locator
-	 * from {@link #find} or empty.
-	 */
-	/**
-	 * Subscribes to lifecycle events for {@code interfaceName}.
-	 * <p>
-	 * The stream is opened on the first listener and closed with the
-	 * last. Delivery needs an event transport to be installed
-	 * ({@link EventSource}); without one, registration is accepted but
-	 * nothing arrives — a client that cannot stream should not fail, it
-	 * should just not notify.
-	 *
-	 * @param interfaceName the {@code ServiceInterface.name} to watch
-	 * @param filter        reserved for an LDAP filter; not evaluated yet
-	 * @param listener      receives the events
-	 * @return a handle; closing it removes the listener
-	 */
 	/**
 	 * Says that this consumer no longer uses a reference.
 	 *
@@ -83,6 +68,21 @@ public interface DdsrConsumer {
 	 */
 	void release(String referenceId);
 
+	/**
+	 * Subscribes to lifecycle events for {@code interfaceName}.
+	 * <p>
+	 * The stream is opened on the first listener and closed with the
+	 * last; a lookup counts as one that stays, because the locators it
+	 * found follow their service. Delivery needs an event transport to be installed
+	 * ({@link EventSource}); without one, registration is accepted but
+	 * nothing arrives — a client that cannot stream should not fail, it
+	 * should just not notify.
+	 *
+	 * @param interfaceName the {@code ServiceInterface.name} to watch
+	 * @param filter        reserved for an LDAP filter; not evaluated yet
+	 * @param listener      receives the events
+	 * @return a handle; closing it removes the listener
+	 */
 	AutoCloseable addServiceListener(String interfaceName, String filter, DdsrServiceListener listener);
 
 	/**
@@ -102,6 +102,10 @@ public interface DdsrConsumer {
 	 */
 	Optional<ServiceLocator> findFirst(String interfaceName, String filter, FlavorKind servedOver);
 
+	/**
+	 * Convenience for "give me one if any" — returns the first locator
+	 * from {@link #find} or empty.
+	 */
 	default Optional<ServiceLocator> findFirst(String interfaceName, String filter) {
 		List<ServiceLocator> hits = find(interfaceName, filter);
 		return hits.isEmpty() ? Optional.empty() : Optional.of(hits.get(0));

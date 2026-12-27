@@ -13,21 +13,28 @@
 
 package org.eclipse.fennec.services.client.internal;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
+import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
 import org.eclipse.fennec.services.client.DdsrServiceListener;
 import org.eclipse.fennec.services.client.EventSource;
 
@@ -64,8 +71,34 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 
 	private final List<Entry> entries = new CopyOnWriteArrayList<>();
 
-	/** Reference id → interface names, learned from registrations and lookups. */
-	private final Map<String, Set<String>> interfacesByReference = new ConcurrentHashMap<>();
+	/**
+	 * What this consumer knows of a reference, from registrations and
+	 * lookups.
+	 *
+	 * @param implementation the fingerprint of the implementation it was
+	 *        last heard with, or {@code null} when nobody said
+	 * @param claimed whether it counts as acquired. A consumer that let go
+	 *        of a reference still knows it: it is no news with the next
+	 *        snapshot, and its withdrawal still goes to the right listeners
+	 */
+	private record Known(Set<String> interfaces, String implementation, boolean claimed) {
+	}
+
+	/** Guards what is known and what is still to be delivered; nobody's code runs under it. */
+	private final Object state = new Object();
+
+	private final Map<String, Known> known = new LinkedHashMap<>();
+
+	/** Moves with everything learned that is not from a snapshot. */
+	private long revision;
+
+	private record Delivery(ServiceEvent event, Set<String> affected) {
+	}
+
+	/** In the order the changes were taken in; one thread at a time hands them out. */
+	private final Queue<Delivery> pending = new ArrayDeque<>();
+
+	private boolean delivering;
 
 	/**
 	 * The reference ids this consumer currently knows from lookups —
@@ -73,7 +106,15 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 * (ACQUISITION.md §4: "der Client hat alles schon").
 	 */
 	public Set<String> knownReferenceIds() {
-		return Set.copyOf(interfacesByReference.keySet());
+		synchronized (state) {
+			Set<String> claimed = new LinkedHashSet<>();
+			known.forEach((id, what) -> {
+				if (what.claimed()) {
+					claimed.add(id);
+				}
+			});
+			return claimed;
+		}
 	}
 
 	private final EventSource eventSource;
@@ -81,6 +122,11 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	private final Runnable onStreamEstablished;
 
 	private AutoCloseable subscription;
+
+	private boolean closed;
+
+	/** Whether the source has a connection, as far as it says; asked for is not connected. */
+	private volatile boolean connected;
 
 	/**
 	 * @param eventSource          may be {@code null} — then listener
@@ -124,6 +170,12 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 * whose child frameworks come and go).
 	 */
 	synchronized void close() {
+		closed = true;
+		closeStream();
+	}
+
+	private void closeStream() {
+		connected = false;
 		if (subscription == null) {
 			return;
 		}
@@ -150,27 +202,97 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 * waiting for consumers to let go before it takes the service away.
 	 */
 	void forgetReference(String referenceId) {
-		if (referenceId != null) {
-			interfacesByReference.remove(referenceId);
+		synchronized (state) {
+			known.computeIfPresent(referenceId, (id, what) -> new Known(what.interfaces(), what.implementation(), false));
 		}
 	}
 
-	/** Remembers what interface a reference belongs to, e.g. from a lookup. */
-	void noteReference(String referenceId, Set<String> interfaceNames) {
-		if (referenceId != null && interfaceNames != null && !interfaceNames.isEmpty()) {
-			interfacesByReference.put(referenceId, Set.copyOf(interfaceNames));
+	/**
+	 * Remembers a reference this consumer looked up, and claims it. What was
+	 * known of its implementation stays: locators bound to the earlier one
+	 * still have to hear that it changed.
+	 */
+	void noteReference(String referenceId, Set<String> interfaceNames, String implementation) {
+		if (referenceId == null || interfaceNames == null || interfaceNames.isEmpty()) {
+			return;
 		}
-	}
-
-	/** The references this consumer currently knows for an interface. */
-	Set<String> referencesFor(String interfaceName) {
-		Set<String> ids = new LinkedHashSet<>();
-		interfacesByReference.forEach((id, names) -> {
-			if (names.contains(interfaceName)) {
-				ids.add(id);
+		synchronized (state) {
+			Known before = known.get(referenceId);
+			if (before == null) {
+				revision++;
 			}
-		});
-		return ids;
+			known.put(referenceId, new Known(Set.copyOf(interfaceNames),
+					before != null && before.implementation() != null ? before.implementation() : implementation, true));
+		}
+	}
+
+	/** One reference of a snapshot. */
+	record Listed(ServiceReference reference, Set<String> interfaces, String implementation) {
+	}
+
+	/** To be passed to {@link #applySnapshot} with what was looked up after asking. */
+	long revision() {
+		synchronized (state) {
+			return revision;
+		}
+	}
+
+	/**
+	 * Compares what the broker lists for an interface with what is known,
+	 * takes it over and delivers the difference (#271).
+	 *
+	 * @param asOf the {@link #revision()} before the lookup. If something was
+	 *        learned since, the list may be older than that, and nobody can
+	 *        tell which is right
+	 * @return how many changes were delivered, or -1 when the list was not
+	 *         used and has to be looked up again
+	 */
+	int applySnapshot(String interfaceName, List<Listed> listed, long asOf) {
+		int missed = 0;
+		synchronized (state) {
+			if (revision != asOf) {
+				return -1;
+			}
+			Set<String> ids = new LinkedHashSet<>();
+			for (Listed one : listed) {
+				String id = one.reference().getId();
+				ids.add(id);
+				Known before = known.get(id);
+				Set<String> interfaces = one.interfaces().isEmpty() ? Set.of(interfaceName) : one.interfaces();
+				known.put(id, new Known(interfaces,
+						one.implementation() != null || before == null ? one.implementation() : before.implementation(),
+						before == null || before.claimed()));
+				if (before == null) {
+					pending.add(new Delivery(event(ServiceEventType.REGISTERED, one.reference(), null), interfaces));
+					missed++;
+				} else if (one.implementation() != null && before.implementation() != null
+						&& !one.implementation().equals(before.implementation())) {
+					pending.add(new Delivery(event(ServiceEventType.MODIFIED, one.reference(), null), interfaces));
+					missed++;
+				}
+			}
+			for (Map.Entry<String, Known> before : List.copyOf(known.entrySet())) {
+				if (before.getValue().interfaces().contains(interfaceName) && !ids.contains(before.getKey())) {
+					known.remove(before.getKey());
+					ServiceReference gone = ServicesFactory.eINSTANCE.createServiceReference();
+					gone.setId(before.getKey());
+					pending.add(new Delivery(event(ServiceEventType.UNREGISTERING, gone, ServiceEventReasons.RESYNCED),
+							before.getValue().interfaces()));
+					missed++;
+				}
+			}
+		}
+		deliver();
+		return missed;
+	}
+
+	private static ServiceEvent event(ServiceEventType type, ServiceReference reference, String reason) {
+		ServiceEvent event = ServicesFactory.eINSTANCE.createServiceEvent();
+		event.setType(type);
+		event.setReference(reference);
+		event.setTimestamp(new Date());
+		event.setReasonCode(reason);
+		return event;
 	}
 
 	int listenerCount() {
@@ -178,11 +300,11 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	}
 
 	boolean isStreamOpen() {
-		return subscription != null;
+		return connected;
 	}
 
 	private void openIfNeeded() {
-		if (subscription == null && eventSource != null && !entries.isEmpty()) {
+		if (!closed && subscription == null && eventSource != null && !entries.isEmpty()) {
 			// A source may return null when its transport is not up yet.
 			// Leaving subscription null means the next registration tries
 			// again, rather than us holding a dead handle forever.
@@ -192,17 +314,13 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 
 	private void closeIfUnused() {
 		if (subscription != null && entries.isEmpty()) {
-			try {
-				subscription.close();
-			} catch (Exception closeFailure) {
-				LOG.warning("[DDSR-Client] closing the event stream failed: " + closeFailure);
-			}
-			subscription = null;
+			closeStream();
 		}
 	}
 
 	@Override
 	public void onStreamEstablished() {
+		connected = true;
 		if (onStreamEstablished != null) {
 			onStreamEstablished.run();
 		}
@@ -215,7 +333,13 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 */
 	@Override
 	public synchronized void onStreamEnded() {
+		connected = false;
 		subscription = null;
+	}
+
+	@Override
+	public void onStreamLost() {
+		connected = false;
 	}
 
 	@Override
@@ -223,7 +347,38 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 		if (event == null) {
 			return;
 		}
-		Set<String> affected = interfacesOf(event);
+		synchronized (state) {
+			revision++;
+			pending.add(new Delivery(event, interfacesOf(event)));
+		}
+		deliver();
+	}
+
+	/**
+	 * Hands out what is pending, outside every lock. While one thread does,
+	 * another one's events wait in the queue: a listener hears one at a time,
+	 * in the order they happened.
+	 */
+	private void deliver() {
+		while (true) {
+			Delivery next;
+			synchronized (state) {
+				if (delivering || (next = pending.poll()) == null) {
+					return;
+				}
+				delivering = true;
+			}
+			try {
+				deliver(next.event(), next.affected());
+			} finally {
+				synchronized (state) {
+					delivering = false;
+				}
+			}
+		}
+	}
+
+	private void deliver(ServiceEvent event, Set<String> affected) {
 		for (Entry entry : entries) {
 			if (!affected.isEmpty() && !affected.contains(entry.interfaceName())) {
 				continue;
@@ -252,7 +407,7 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 		// Read what we remember BEFORE forgetting it: for a withdrawal
 		// this map may be the only thing that can still name the
 		// interfaces, and the caller needs them to route the event.
-		Set<String> remembered = referenceId == null ? null : interfacesByReference.get(referenceId);
+		Known remembered = referenceId == null ? null : known.get(referenceId);
 
 		// The service is gone; stop remembering it — whether or not the
 		// document happened to carry its interfaces. Forgetting used to
@@ -264,16 +419,27 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 		// (#124).
 		if ((event.getType() == ServiceEventType.UNREGISTERING || event.getType() == ServiceEventType.RETIRED)
 				&& referenceId != null) {
-			interfacesByReference.remove(referenceId);
+			known.remove(referenceId);
 		}
 
 		if (!fromDocument.isEmpty()) {
 			if (event.getType() == ServiceEventType.REGISTERED || event.getType() == ServiceEventType.MODIFIED) {
-				noteReference(referenceId, fromDocument);
+				known.put(referenceId, new Known(fromDocument, implementationOf(reference),
+						remembered == null || remembered.claimed()));
 			}
 			return fromDocument;
 		}
-		return remembered != null ? remembered : Set.of();
+		return remembered != null ? remembered.interfaces() : Set.of();
+	}
+
+	/** The fingerprint of its implementation, as the broker writes it on a reference. */
+	static String implementationOf(ServiceReference reference) {
+		for (Property property : reference.getProperties()) {
+			if ("ddsr.impl.fingerprint".equals(property.getName()) && property instanceof StringProperty text) {
+				return text.getValue();
+			}
+		}
+		return null;
 	}
 
 	private static Set<String> fromDocument(ServiceReference reference) {

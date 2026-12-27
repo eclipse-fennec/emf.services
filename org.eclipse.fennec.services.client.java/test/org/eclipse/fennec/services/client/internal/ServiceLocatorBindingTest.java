@@ -55,9 +55,10 @@ class ServiceLocatorBindingTest {
 	void modifiedReplacesBothHalves() {
 		ServiceLocatorImpl locator = locator("ref-1", "payments-1");
 
-		locator.onEvent(modified("ref-2", "payments-2"), false);
+		locator.onEvent(modified("ref-1", "payments-2"), false);
 
-		assertThat(locator.reference().getId()).isEqualTo("ref-2");
+		assertThat(locator.reference().getProvider().getImplementations())
+				.containsExactly(locator.implementation());
 		assertThat(locator.implementation().getName())
 				.as("the implementation must come from the same event as the reference")
 				.isEqualTo("payments-2");
@@ -72,7 +73,7 @@ class ServiceLocatorBindingTest {
 		// No provider subtree: the event says something changed but not
 		// what. The locator may not take half of it.
 		ServiceReference bare = F.createServiceReference();
-		bare.setId("ref-2");
+		bare.setId("ref-1");
 		ServiceEvent event = F.createServiceEvent();
 		event.setType(ServiceEventType.MODIFIED);
 		event.setReference(bare);
@@ -92,13 +93,25 @@ class ServiceLocatorBindingTest {
 
 		ServiceEvent event = F.createServiceEvent();
 		event.setType(ServiceEventType.UNREGISTERING);
-		event.setReference(F.createServiceReference());
+		event.setReference(reference("ref-1"));
 		locator.onEvent(event, false);
 
 		assertThat(locator.state()).isEqualTo(State.REBIND);
 		assertThat(locator.reference().getId())
 				.as("a locator still names what it was bound to until it rebinds")
 				.isEqualTo("ref-1");
+	}
+
+	@Test
+	@DisplayName("an event about another registration changes nothing: the locator has moved on")
+	void anEventThatComesTooLateChangesNothing() {
+		ServiceLocatorImpl locator = locator("ref-1", "payments-1");
+
+		locator.onEvent(modified("ref-0", "payments-0"), false);
+
+		assertThat(locator.reference().getId()).isEqualTo("ref-1");
+		assertThat(locator.implementation().getName()).isEqualTo("payments-1");
+		assertThat(locator.state()).isEqualTo(State.LIVE);
 	}
 
 	@Test
@@ -127,7 +140,7 @@ class ServiceLocatorBindingTest {
 				"Payment", null);
 		ServiceEvent gone = F.createServiceEvent();
 		gone.setType(ServiceEventType.UNREGISTERING);
-		gone.setReference(F.createServiceReference());
+		gone.setReference(reference("ref-1"));
 		locator.onEvent(gone, false);
 
 		assertThat(locator.rebindFrom("ref-1")).isFalse();

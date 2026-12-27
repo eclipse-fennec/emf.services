@@ -196,7 +196,7 @@ final class ClientRuntimeImpl implements ClientRuntime {
 			dto.filter = locator.filter();
 			ServiceReference reference = locator.reference();
 			dto.referenceId = reference == null ? null : reference.getId();
-			dto.endpoint = addressOf(locator.implementation());
+			dto.endpoint = addressOf(locator.lastKnownImplementation());
 			dto.state = locator.state() == null ? null : locator.state().name();
 			all.add(dto);
 		}

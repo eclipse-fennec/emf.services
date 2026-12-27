@@ -17,6 +17,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.logging.Logger;
 
@@ -61,26 +62,27 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 	 * the one in use.
 	 *
 	 * <p>Kept together they can only be replaced together, so every
-	 * state a reader can observe is one that actually existed. Two
-	 * writers can still race, and the loser's update is simply lost —
-	 * which is harmless in both directions here: a rebind that overwrites
-	 * an event's REBIND has just resolved something fresh, and an event
-	 * that overwrites a rebind leaves the locator asking to rebind again
-	 * the next time it is used.
+	 * state a reader can observe is one that actually existed. An event
+	 * changes it only while it is about the reference bound to: one that
+	 * comes too late for a rebind changes nothing.
 	 */
-	private volatile Binding binding;
+	private final AtomicReference<Binding> binding;
 
 	private volatile BiConsumer<ServiceLocatorImpl, String> rebound;
 
 	/** The reference, its implementation and what we believe about them. */
 	private record Binding(ServiceReference reference, ServiceImplementation implementation, State state) {
 
+		String referenceId() {
+			return reference == null ? null : reference.getId();
+		}
+
 		Binding in(State newState) {
 			return new Binding(reference, implementation, newState);
 		}
 	}
 
-	/** Tracker callback: (locator, previous reference id) after a rebind changed the id. */
+	/** Tracker callback: (locator, previous reference id) after the locator was bound again, to whichever. */
 	void onRebound(BiConsumer<ServiceLocatorImpl, String> callback) {
 		this.rebound = callback;
 	}
@@ -92,7 +94,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	ServiceLocatorImpl(ServiceReference reference, ServiceImplementation implementation,
 			Rebinder rebinder, String interfaceName, String filter) {
-		this.binding = new Binding(reference, implementation, State.LIVE);
+		this.binding = new AtomicReference<>(new Binding(reference, implementation, State.LIVE));
 		this.rebinder = rebinder;
 		this.interfaceName = interfaceName;
 		this.filter = filter;
@@ -100,7 +102,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	@Override
 	public ServiceReference reference() {
-		return binding.reference();
+		return binding.get().reference();
 	}
 
 	@Override
@@ -110,7 +112,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	@Override
 	public State state() {
-		return binding.state();
+		return binding.get().state();
 	}
 
 	@Override
@@ -124,35 +126,36 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 	}
 
 	String boundReferenceId() {
-		ServiceReference current = binding.reference();
-		return current != null ? current.getId() : null;
+		return binding.get().referenceId();
+	}
+
+	/** What it is bound to as far as this node knows; {@link #implementation()} asks the broker if it has to. */
+	ServiceImplementation lastKnownImplementation() {
+		return binding.get().implementation();
 	}
 
 	/** Called by the consumer's tracker when an event names this locator's reference. */
 	void onEvent(ServiceEvent event, boolean greedy) {
-		ServiceEventType type = event.getType();
-		if (type == null) {
+		if (event.getType() == null || event.getReference() == null) {
 			return;
 		}
-		switch (type) {
+		binding.updateAndGet(now -> Objects.equals(now.referenceId(), event.getReference().getId())
+				? after(event, now, greedy) : now);
+	}
+
+	private static Binding after(ServiceEvent event, Binding now, boolean greedy) {
+		return switch (event.getType()) {
 		case MODIFIED -> {
 			ServiceImplementation fresh = selfContainedImplementation(event.getReference());
-			binding = fresh != null
-					? new Binding(event.getReference(), fresh, State.LIVE)
-					: binding.in(State.MODIFIED);
+			yield fresh != null ? new Binding(event.getReference(), fresh, State.LIVE) : now.in(State.MODIFIED);
 		}
-		case UNREGISTERING -> binding = binding.in(
+		case UNREGISTERING -> now.in(
 				ServiceEventReasons.COLDIFIED.equals(event.getReasonCode()) ? State.STALE : State.REBIND);
-		case RETIRED -> binding = binding.in(State.REBIND);
-		case UPGRADE_AVAILABLE -> {
-			if (greedy) {
-				binding = binding.in(State.REBIND);
-			}
-		}
-		default -> {
-			// REGISTERED / MODIFIED_ENDMATCH: nothing to do for a bound locator
-		}
-		}
+		case RETIRED -> now.in(State.REBIND);
+		case UPGRADE_AVAILABLE -> greedy ? now.in(State.REBIND) : now;
+		// REGISTERED / MODIFIED_ENDMATCH: nothing to do for a bound locator
+		default -> now;
+		};
 	}
 
 	private static ServiceImplementation selfContainedImplementation(ServiceReference reference) {
@@ -164,13 +167,13 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 	}
 
 	private Binding ensureBound() {
-		Binding now = binding;
+		Binding now = binding.get();
 		if (now.state() == State.LIVE || rebinder == null) {
 			return now;
 		}
 		synchronized (this) {
 			// Another caller may have bound it while this one waited.
-			now = binding;
+			now = binding.get();
 			if (now.state() == State.LIVE) {
 				return now;
 			}
@@ -178,7 +181,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 				throw new DdsrServiceUnavailableException(interfaceName, boundReferenceId(),
 						now.state() == State.STALE);
 			}
-			return binding;
+			return binding.get();
 		}
 	}
 
@@ -190,7 +193,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	@Override
 	public synchronized boolean rebindFrom(String failedReferenceId) {
-		Binding now = binding;
+		Binding now = binding.get();
 		if (rebinder == null) {
 			return false;
 		}
@@ -230,13 +233,13 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 			return false;
 		}
 		String fromId = currentId;
-		binding = new Binding(chosen.reference(), chosen.implementation(), State.LIVE);
+		binding.set(new Binding(chosen.reference(), chosen.implementation(), State.LIVE));
 		String toId = chosen.reference().getId();
 		if (fromId != null && !fromId.equals(toId)) {
 			LOG.info(() -> "[DDSR-Client] " + interfaceName + ": rebound " + fromId + " -> " + toId);
-			if (rebound != null) {
-				rebound.accept(this, fromId);
-			}
+		}
+		if (rebound != null) {
+			rebound.accept(this, fromId);
 		}
 		return true;
 	}

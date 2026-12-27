@@ -19,17 +19,23 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
 import org.eclipse.fennec.services.client.EventSource;
+import org.eclipse.fennec.services.client.ServiceLocator;
+import org.eclipse.fennec.services.client.TrackedServiceLocator;
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +57,16 @@ class ConsumerImplSnapshotTest {
 		private int lookupCalls;
 		private final Map<String, List<FlavorKind>> askedWith = new LinkedHashMap<>();
 
+		private volatile RuntimeException unavailable;
+
+		private volatile Runnable during = () -> {
+		};
+
 		void publish(String interfaceName, String refId) {
+			publish(interfaceName, refId, null);
+		}
+
+		void publish(String interfaceName, String refId, String fingerprint) {
 			ServiceInterface si = ServicesFactory.eINSTANCE.createServiceInterface();
 			si.setName(interfaceName);
 			ServiceImplementation impl = ServicesFactory.eINSTANCE.createServiceImplementation();
@@ -59,6 +74,12 @@ class ConsumerImplSnapshotTest {
 			impl.getServiceInterfaces().add(si);
 			ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
 			ref.setId(refId);
+			if (fingerprint != null) {
+				StringProperty im1 = ServicesFactory.eINSTANCE.createStringProperty();
+				im1.setName("ddsr.impl.fingerprint");
+				im1.setValue(fingerprint);
+				ref.getProperties().add(im1);
+			}
 			byInterface.computeIfAbsent(interfaceName, k -> new ArrayList<>()).add(ref);
 			implByRef.put(ref, impl);
 		}
@@ -73,7 +94,12 @@ class ConsumerImplSnapshotTest {
 				ConsumerCapability capability) {
 			lookupCalls++;
 			askedWith.put(interfaceName, List.copyOf(capability.getSupportedFlavors()));
-			return List.copyOf(byInterface.getOrDefault(interfaceName, List.of()));
+			List<ServiceReference> answer = List.copyOf(byInterface.getOrDefault(interfaceName, List.of()));
+			during.run();
+			if (unavailable != null) {
+				throw unavailable;
+			}
+			return answer;
 		}
 
 		@Override
@@ -321,5 +347,103 @@ class ConsumerImplSnapshotTest {
 		}
 
 		assertThat(consumer.trackedLocatorCount()).as("nobody holds what a snapshot reads").isZero();
+	}
+
+	@Test
+	void anImplementationThatChangedWhileTheStreamWasDownIsHeardAsModified() {
+		broker.publish("Payment", "ref-1", "im1:old");
+		ConsumerImpl consumer = consumer();
+		List<ServiceEvent> payment = new ArrayList<>();
+		consumer.addServiceListener("Payment", null, payment::add);
+		ServiceLocator locator = consumer.find("Payment", null).get(0);
+		ServiceImplementation before = locator.implementation();
+
+		broker.withdraw("Payment", "ref-1");
+		broker.publish("Payment", "ref-1", "im1:new");
+		source.handler.onStreamEstablished();
+		source.handler.onStreamEstablished();
+
+		assertThat(payment).extracting(ServiceEvent::getType).as("once").containsExactly(ServiceEventType.MODIFIED);
+		assertThat(locator.implementation()).as("and the locator does not call the old one").isNotSameAs(before);
+	}
+
+	@Test
+	void aSnapshotTheBrokerCouldNotAnswerIsTakenAgain() throws Exception {
+		ConsumerImpl consumer = consumer();
+		consumer.firstRetryMillis = 20;
+		CountDownLatch heard = new CountDownLatch(1);
+		consumer.addServiceListener("Payment", null, event -> heard.countDown());
+		broker.publish("Payment", "ref-1");
+		broker.unavailable = new IllegalStateException("503");
+		CountDownLatch askedAgain = new CountDownLatch(3);
+		broker.during = askedAgain::countDown;
+
+		source.handler.onStreamEstablished();
+		assertThat(askedAgain.await(5, TimeUnit.SECONDS)).isTrue();
+		assertThat(heard.getCount()).isEqualTo(1);
+		broker.unavailable = null;
+
+		assertThat(heard.await(5, TimeUnit.SECONDS)).as("without another connect").isTrue();
+		consumer.close();
+	}
+
+	@Test
+	void anEventDuringTheSnapshotIsNewerThanItsAnswer() {
+		ConsumerImpl consumer = consumer();
+		List<ServiceEventType> payment = new ArrayList<>();
+		consumer.addServiceListener("Payment", null, event -> payment.add(event.getType()));
+		broker.during = () -> {
+			// Published after the broker looked, and before its answer is here.
+			broker.during = () -> {
+			};
+			broker.publish("Payment", "ref-1");
+			ServiceEvent event = unregistering("ref-1");
+			event.setType(ServiceEventType.REGISTERED);
+			ServiceProvider provider = ServicesFactory.eINSTANCE.createServiceProvider();
+			provider.getImplementations().add(broker.implByRef.values().iterator().next());
+			event.getReference().setProvider(provider);
+			source.handler.onEvent(event);
+		};
+
+		source.handler.onStreamEstablished();
+
+		assertThat(payment).as("not taken for gone").containsExactly(ServiceEventType.REGISTERED);
+	}
+
+	@Test
+	void whatWasReleasedStaysReleasedAndIsNoNews() {
+		broker.publish("Payment", "ref-1");
+		ConsumerImpl consumer = consumer();
+		List<ServiceEvent> payment = new ArrayList<>();
+		consumer.addServiceListener("Payment", null, payment::add);
+		consumer.find("Payment", null);
+		consumer.release("ref-1");
+
+		source.handler.onStreamEstablished();
+
+		assertThat(consumer.knownReferenceIds()).isEmpty();
+		assertThat(payment).isEmpty();
+
+		consumer.find("Payment", null);
+		assertThat(consumer.knownReferenceIds()).as("looked up again").containsExactly("ref-1");
+	}
+
+	@Test
+	void aLocatorNobodyHoldsIsForgotten() throws Exception {
+		broker.publish("Payment", "ref-1");
+		ConsumerImpl consumer = consumer();
+		ServiceLocator held = consumer.find("Payment", null).get(0);
+		for (int i = 0; i < 1000; i++) {
+			consumer.find("Payment", null);
+		}
+
+		for (int i = 0; i < 100 && consumer.trackedLocatorCount() > 1; i++) {
+			System.gc();
+			Thread.sleep(10);
+		}
+
+		assertThat(consumer.trackedLocatorCount()).isEqualTo(1);
+		source.handler.onEvent(unregistering("ref-1"));
+		assertThat(((TrackedServiceLocator) held).state()).isEqualTo(TrackedServiceLocator.State.REBIND);
 	}
 }

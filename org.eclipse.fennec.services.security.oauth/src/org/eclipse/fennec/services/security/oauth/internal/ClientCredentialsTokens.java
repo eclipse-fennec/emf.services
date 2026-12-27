@@ -23,11 +23,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Hashtable;
 import java.util.Dictionary;
-import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.common.FennecNode;
@@ -45,8 +51,12 @@ import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 import jakarta.json.Json;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
+import jakarta.json.JsonString;
+import jakarta.json.JsonValue;
 
 /**
  * A node's bearer token, by the OAuth 2.0 client-credentials grant
@@ -90,7 +100,9 @@ public class ClientCredentialsTokens implements TokenSupplier {
 		String _client_secret() default "";
 
 		@AttributeDefinition(name = "Scope",
-				description = "Space-separated scopes to ask for; empty asks for the client's defaults.")
+				description = "Space-separated scopes to ask for; empty asks for the client's defaults. A "
+						+ "provider that announces one of them as its audience is not shown a token: it is "
+						+ "the broker's.")
 		String scope() default "";
 	}
 
@@ -113,9 +125,15 @@ public class ClientCredentialsTokens implements TokenSupplier {
 	private String scope;
 
 	/** One token per scope asked for — the configured one for the broker, one per provider audience. */
-	private final Map<String, Held> held = new HashMap<>();
+	private final Map<String, Held> held = new ConcurrentHashMap<>();
 
-	private record Held(String token, Instant renewAt) {
+	/** The requests on their way, one per scope; whoever needs the same token waits for it, nobody else does. */
+	private final Map<String, CompletableFuture<Held>> asked = new ConcurrentHashMap<>();
+
+	/** What the last token for the broker was good for, where no scope is configured to say it. */
+	private volatile Set<String> brokerAudiences = Set.of();
+
+	private record Held(String token, Instant renewAt, Instant expiresAt) {
 	}
 
 	private ServiceRegistration<TokenSupplier> registration;
@@ -166,8 +184,12 @@ public class ClientCredentialsTokens implements TokenSupplier {
 	}
 
 	@Override
-	public synchronized String token() {
-		return tokenFor(scope);
+	public String token() {
+		String token = tokenFor(scope);
+		if (scope.isEmpty()) {
+			brokerAudiences = audiencesOf(token);
+		}
+		return token;
 	}
 
 	/**
@@ -178,17 +200,114 @@ public class ClientCredentialsTokens implements TokenSupplier {
 	 * carries the other's audience.
 	 */
 	@Override
-	public synchronized String token(String audience) {
-		return tokenFor(audience == null || audience.isBlank() ? scope : audience.strip());
+	public String token(String audience) {
+		if (audience == null || audience.isBlank()) {
+			throw new IllegalStateException("no bearer token: a token for a provider is asked for by its audience, "
+					+ "and none was named");
+		}
+		return tokenFor(audience.strip());
 	}
 
-	private String tokenFor(String scope) {
-		Held current = held.get(scope);
-		if (current == null || !clock.instant().isBefore(current.renewAt())) {
-			current = fetch(scope);
-			held.put(scope, current);
+	/**
+	 * The configured scopes. Without any the identity provider decides what
+	 * the broker's token is good for, and the token says it.
+	 */
+	@Override
+	public Set<String> brokerAudiences() {
+		return scope.isEmpty() ? brokerAudiences : Set.copyOf(Arrays.asList(scope.split("\\s+")));
+	}
+
+	/** The {@code aud} of a JWT; none for a token this node cannot read. */
+	private static Set<String> audiencesOf(String token) {
+		String[] parts = token.split("\\.");
+		if (parts.length != 3) {
+			return Set.of();
 		}
-		return current.token();
+		String claims;
+		try {
+			claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+		} catch (IllegalArgumentException opaque) {
+			return Set.of();
+		}
+		try (JsonReader json = Json.createReader(new StringReader(claims))) {
+			JsonValue audience = json.readObject().get("aud");
+			Set<String> audiences = new HashSet<>();
+			for (JsonValue each : audience instanceof JsonArray several ? several : List.of(audience == null
+					? JsonValue.NULL : audience)) {
+				if (each instanceof JsonString name) {
+					audiences.add(name.getString());
+				}
+			}
+			return audiences;
+		} catch (JsonException opaque) {
+			return Set.of();
+		}
+	}
+
+	/**
+	 * The token held for a scope, or a new one. The identity provider is
+	 * asked without a lock: a slow answer for one scope holds up nobody who
+	 * needs another, nor anybody whose token is still good.
+	 */
+	private String tokenFor(String scope) {
+		while (true) {
+			Held current = held.get(scope);
+			if (current != null && clock.instant().isBefore(current.renewAt())) {
+				return current.token();
+			}
+			CompletableFuture<Held> mine = new CompletableFuture<>();
+			CompletableFuture<Held> running = asked.putIfAbsent(scope, mine);
+			if (running == null) {
+				return ask(scope, current, mine).token();
+			}
+			if (current != null && clock.instant().isBefore(current.expiresAt())) {
+				return current.token();
+			}
+			Held answered = await(running);
+			if (answered != null) {
+				return answered.token();
+			}
+		}
+	}
+
+	/** Asks, and tells whoever waits: the token, the failure, or nothing when this thread was interrupted. */
+	private Held ask(String scope, Held known, CompletableFuture<Held> waiting) {
+		try {
+			// Somebody else may have been done between the look and the turn.
+			Held latest = held.get(scope);
+			if (latest == null || latest == known) {
+				latest = fetch(scope);
+				Instant now = clock.instant();
+				held.values().removeIf(old -> !now.isBefore(old.expiresAt()));
+				held.put(scope, latest);
+			}
+			waiting.complete(latest);
+			return latest;
+		} catch (RuntimeException failed) {
+			if (Thread.currentThread().isInterrupted()) {
+				waiting.complete(null);
+			}
+			waiting.completeExceptionally(failed);
+			throw failed;
+		} finally {
+			asked.remove(scope, waiting);
+			// Whatever ended this without a word must not leave anybody waiting.
+			waiting.complete(null);
+		}
+	}
+
+	private Held await(CompletableFuture<Held> running) {
+		try {
+			return running.get();
+		} catch (ExecutionException failed) {
+			if (failed.getCause() instanceof RuntimeException reason) {
+				throw reason;
+			}
+			throw new IllegalStateException("no bearer token: " + failed.getCause(), failed.getCause());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("no bearer token: interrupted while waiting for " + tokenUri, e);
+		}
 	}
 
 	private Held fetch(String scope) {
@@ -236,7 +355,8 @@ public class ClientCredentialsTokens implements TokenSupplier {
 		// Renew RENEW_BEFORE ahead, or half-way for a short-lived token.
 		Duration margin = lifetime > 2 * RENEW_BEFORE.toSeconds() ? RENEW_BEFORE : Duration.ofSeconds(lifetime / 2);
 		LOG.fine(() -> "[DDSR] bearer token for '" + scope + "' renewed, valid for " + lifetime + " s");
-		return new Held(token, now.plusSeconds(lifetime).minus(margin));
+		Instant expiresAt = now.plusSeconds(lifetime);
+		return new Held(token, expiresAt.minus(margin), expiresAt);
 	}
 
 	private static String form(String value) {

@@ -35,7 +35,7 @@ export { BrokerHttp, normalizeDiagnostic, isError } from './internal/broker-http
 // flavor plugin needs the same origin token in both, and the token is
 // this function's answer rather than something to reassemble by hand.
 export { clientOrigin, ORIGIN_HEADER } from './internal/client-origin.js';
-export { clientCredentials, withBearer, RENEW_BEFORE_SECONDS } from './internal/bearer-token.js';
+export { clientCredentials, isUnderBroker, providerToken, withBearer, RENEW_BEFORE_SECONDS } from './internal/bearer-token.js';
 export { effectiveRequirement, demandsAuthentication, bearerScheme, mutualTlsScheme, apiKeyScheme } from './internal/security-requirements.js';
 export { checkCall, checkScopes } from './internal/call-guard.js';
 export type { CallRefusal } from './internal/call-guard.js';

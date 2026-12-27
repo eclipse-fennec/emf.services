@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import type { FlavorPlugin } from '@ddsr/client';
 import {
   CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, DdsrClientError, DdsrTransportError, asDeclared,
-  DdsrServiceError, bearerScheme, declaredByCode, demandsAuthentication, leavable, readStructured, toArray,
+  DdsrServiceError, declaredByCode, leavable, providerToken, readStructured, toArray,
 } from '@ddsr/client';
 import type { TokenSupplier } from '@ddsr/client';
 import type {
@@ -174,20 +174,12 @@ export class MqttFlavorPlugin implements FlavorPlugin {
    * MessagingServiceInvoker.bearerFor.
    */
   private async bearerFor(flavor: ServiceFlavor, operation: ServiceOperation): Promise<string | undefined> {
-    const scheme = bearerScheme(flavor);
     // A broadcast sends nothing: a receiver subscribes, and only the
     // messaging broker's ACL stands between it and the channel.
-    if (!scheme || String(operation.returnValue?.delivery ?? '') === 'BROADCAST') {
+    if (String(operation.returnValue?.delivery ?? '') === 'BROADCAST') {
       return undefined;
     }
-    const token = this.options.tokenSupplier
-      ? await this.options.tokenSupplier(toArray<string>(scheme.audiences)[0])
-      : undefined;
-    if (!token && demandsAuthentication(operation)) {
-      throw new DdsrClientError(`'${operation.name}' needs a bearer token of ${scheme.issuer}, and this node`
-        + ' has no token supplier for providers');
-    }
-    return token || undefined;
+    return providerToken(flavor, operation, this.options.tokenSupplier);
   }
 
   canHandle(flavor: ServiceFlavor): boolean {

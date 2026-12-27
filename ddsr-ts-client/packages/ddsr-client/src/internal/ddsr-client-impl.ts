@@ -151,6 +151,7 @@ export class DdsrClientImpl implements DdsrClient {
    * after construction has to be acted on, not merely stored.
    */
   flavorAvailable(plugin: FlavorPlugin): void {
+    plugin.callsBroker?.(this.brokerUrl, this.brokerTokens);
     this.consumer.flavorAvailable(plugin);
   }
 
@@ -176,6 +177,9 @@ export class DdsrClientImpl implements DdsrClient {
       : optionsOrUrl;
 
     const plugins = options.flavorPlugins ?? [];
+    for (const plugin of plugins) {
+      plugin.callsBroker?.(options.brokerUrl, options.tokenSupplier);
+    }
     const consumerId = options.consumerId?.trim() ? options.consumerId : `consumer-${newRuntimeId()}`;
     const broker = new BrokerHttp({
       brokerUrl: options.brokerUrl,
@@ -219,6 +223,7 @@ export class DdsrClientImpl implements DdsrClient {
     const catalog = new DdsrCatalogImpl(broker);
     const client = new DdsrClientImpl(options.brokerUrl, provider, consumer, catalog);
     client.broker = broker;
+    client.brokerTokens = options.tokenSupplier;
     client.consumerId = consumerId;
     const interval = options.sessionIntervalSeconds ?? 600;
     if (interval > 0) {
@@ -239,6 +244,7 @@ export class DdsrClientImpl implements DdsrClient {
   }
 
   private broker: BrokerHttp | undefined;
+  private brokerTokens: TokenSupplier | undefined;
   private consumerId: string | undefined;
   private sessionTimer: Repeating | undefined;
   private heartbeatTimer: Repeating | undefined;

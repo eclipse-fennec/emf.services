@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.RestFlavor;
@@ -57,6 +58,11 @@ class RestServiceInvokerBearerTest {
 			asked.add(audience);
 			return "token-for-" + audience;
 		}
+
+		@Override
+		public Set<String> brokerAudiences() {
+			return Set.of("ddsr-broker");
+		}
 	}
 
 	@Test
@@ -64,7 +70,7 @@ class RestServiceInvokerBearerTest {
 		Audiences tokens = new Audiences();
 		RestOperationFlavor op = operation(true);
 
-		String bearer = invoker(tokens).bearerFor(flavorWithScheme(op), op, "record");
+		String bearer = invoker(tokens).bearerFor(flavorWithScheme(op), op);
 
 		assertThat(bearer).isEqualTo("token-for-rsa-example");
 		assertThat(tokens.asked).as("never the broker's").containsExactly("rsa-example");
@@ -77,7 +83,7 @@ class RestServiceInvokerBearerTest {
 		RestFlavor open = F.createRestFlavor();
 		open.getOperationFlavors().add(op);
 
-		assertThat(invoker(tokens).bearerFor(open, op, "version")).isNull();
+		assertThat(invoker(tokens).bearerFor(open, op)).isNull();
 		assertThat(tokens.asked).isEmpty();
 	}
 
@@ -85,7 +91,7 @@ class RestServiceInvokerBearerTest {
 	void aGuardedOperationOnANodeWithoutTokensFailsSayingWhy() throws Exception {
 		RestOperationFlavor op = operation(true);
 
-		assertThatThrownBy(() -> invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op, "record"))
+		assertThatThrownBy(() -> invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op))
 				.isInstanceOf(DdsrException.class)
 				.hasMessageContaining("provider.tokens.target");
 	}
@@ -94,7 +100,20 @@ class RestServiceInvokerBearerTest {
 	void anOpenOperationOfAGuardedTargetNeedsNoToken() throws Exception {
 		RestOperationFlavor op = operation(false);
 
-		assertThat(invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op, "version")).isNull();
+		assertThat(invoker(NO_TOKENS).bearerFor(flavorWithScheme(op), op)).isNull();
+	}
+
+	@Test
+	void aProviderThatNamesTheBrokersAudienceIsNotCalled() throws Exception {
+		Audiences tokens = new Audiences();
+		RestOperationFlavor op = operation(true);
+		RestFlavor flavor = flavorWithScheme(op);
+		BearerTokenScheme scheme = (BearerTokenScheme) flavor.getSecuritySchemes().get(0);
+		scheme.getAudiences().set(0, "ddsr-broker");
+
+		assertThatThrownBy(() -> invoker(tokens).bearerFor(flavor, op)).isInstanceOf(DdsrException.class)
+				.hasMessageContaining("ddsr-broker").hasMessageContaining("audience of its own");
+		assertThat(tokens.asked).isEmpty();
 	}
 
 	private static RestServiceInvoker invoker(TokenSupplier tokens) throws Exception {

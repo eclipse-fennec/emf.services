@@ -29,7 +29,6 @@ import java.util.logging.Logger;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.ApiKeyLocation;
 import org.eclipse.fennec.services.ApiKeyScheme;
-import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
@@ -49,6 +48,8 @@ import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.ProviderTokens;
+import org.eclipse.fennec.services.common.ProviderTokens.NoTokenException;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.flavor.rest.RestErrors;
 import org.eclipse.fennec.services.flavor.rest.RestPlacement;
@@ -330,7 +331,9 @@ public final class RestServiceInvoker implements ServiceInvoker {
 		// `traceparent` rather than a ce- attribute: over HTTP that is
 		// the header every instrumented server already extracts.
 		Map<String, String> headers = new LinkedHashMap<>(CloudEventCodec.toHeaders(envelope));
-		String bearer = bearerFor(rf, op, operationName);
+		// What the broker serves itself gets the broker's token, from the
+		// transport, by address; everything else is a provider.
+		String bearer = tx.isBroker(url) ? null : bearerFor(rf, op);
 		ApiKey apiKey = null;
 		if (bearer != null) {
 			headers.put(HttpHeaders.AUTHORIZATION, "Bearer " + bearer);
@@ -395,27 +398,15 @@ public final class RestServiceInvoker implements ServiceInvoker {
 	/**
 	 * The token a call to this target carries: one of the audience its
 	 * flavor's bearer scheme names, or none when the flavor names no
-	 * scheme. A guarded operation on a node configured without tokens
-	 * fails here, saying why, rather than as a bare 401 from the provider.
+	 * scheme ({@link ProviderTokens}). A guarded operation there is no token
+	 * for fails here, saying why, rather than as a bare 401 from the provider.
 	 */
-	String bearerFor(RestFlavor flavor, RestOperationFlavor op, String operationName) {
-		BearerTokenScheme scheme = SecurityRequirements.bearerScheme(flavor);
-		if (scheme == null) {
-			return null;
+	String bearerFor(RestFlavor flavor, RestOperationFlavor op) {
+		try {
+			return tx.providerToken(flavor, op.getOperation());
+		} catch (NoTokenException refused) {
+			throw new DdsrException(refused.getMessage(), refused);
 		}
-		// Asked per call, for the audience the target's flavor names —
-		// never for the broker's: a provider must not receive a token it
-		// could replay against the broker. Which supplier answers is the
-		// transport's configuration (provider.tokens.target).
-		String audience = scheme.getAudiences().isEmpty() ? null : scheme.getAudiences().get(0);
-		String token = tx.providerToken(audience);
-		if (token == null && SecurityRequirements.demandsAuthentication(op.getOperation())
-				&& SecurityRequirements.apiKeyScheme(flavor) == null) {
-			throw new DdsrException("'" + operationName + "' needs a bearer token of " + scheme.getIssuer()
-					+ ", and this node is configured without tokens for providers — set "
-					+ "provider.tokens.target on its REST transport and configure its client credentials");
-		}
-		return token;
 	}
 
 	/**

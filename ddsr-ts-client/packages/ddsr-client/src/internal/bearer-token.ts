@@ -21,13 +21,87 @@
  * audience must not reach a provider, where it could be replayed.
  */
 
+import type { ServiceFlavor, ServiceOperation } from '@ddsr/model';
+import { DdsrClientError } from '../api/errors.js';
+import { toArray } from './emf-util.js';
+import { apiKeyScheme, bearerScheme, demandsAuthentication } from './security-requirements.js';
+
 /**
  * Where a node gets its tokens; called on every call. Without an
  * audience it answers the broker's token; with one, a token of that
  * target (SECURITY.md §1) — a provider must not receive a token it could
- * replay against the broker.
+ * replay against the broker. A supplier with one fixed token has the
+ * broker's: do not give it to a flavor plugin.
  */
-export type TokenSupplier = (audience?: string) => Promise<string>;
+export interface TokenSupplier {
+  (audience?: string): Promise<string>;
+  /**
+   * The audiences the token for the broker is asked for with, or carries:
+   * no provider is shown a token of one of them, whatever it announces
+   * (`providerToken`).
+   */
+  brokerAudiences?: () => readonly string[];
+}
+
+/**
+ * The token a call to a provider carries — the one rule every flavor
+ * plugin asks, the twin of the Java `ProviderTokens` (SECURITY.md §7b).
+ *
+ * What a provider announces is its own statement, so it does not decide
+ * alone what this node hands over: a token is asked for only for an
+ * audience the provider names, never for the one this node shows its
+ * broker. An audience is one name; one with white space in it would ask
+ * the identity provider for several scopes. A guarded operation there is
+ * no token for fails here, before anything is sent; an open one is called
+ * without a token.
+ */
+export async function providerToken(flavor: ServiceFlavor, operation: ServiceOperation,
+  tokens: TokenSupplier | undefined): Promise<string | undefined> {
+  const scheme = bearerScheme(flavor);
+  if (!scheme) {
+    return undefined;
+  }
+  // An API key is another way in, so no token is no failure there.
+  const demanded = demandsAuthentication(operation) && !apiKeyScheme(flavor);
+  const announced = toArray<string>(scheme.audiences).map(audience => audience?.trim()).filter(audience => audience);
+  const brokers = tokens?.brokerAudiences?.() ?? [];
+  const audience = announced.find(name => !/\s/.test(name) && !brokers.includes(name));
+  const token = tokens && audience ? await tokens(audience) : undefined;
+  if (token) {
+    return token;
+  }
+  if (!demanded) {
+    return undefined;
+  }
+  if (!tokens || audience) {
+    throw new DdsrClientError(`'${operation.name}' needs a bearer token of ${scheme.issuer}, and this node has no`
+      + ' token supplier for providers');
+  }
+  if (announced.length === 0) {
+    throw new DdsrClientError(`'${operation.name}' is not called: the provider announces a bearer scheme of`
+      + ` ${scheme.issuer} that names no audience, so no token can be asked for that is good only there — the`
+      + ' provider has to name the audience it verifies (audiences)');
+  }
+  throw new DdsrClientError(`'${operation.name}' is not called: the provider announces ${announced.join(', ')} as its`
+    + ` audience, and this node shows a token of ${brokers.join(', ')} to its own broker. The provider has to name`
+    + ' one audience of its own (audiences); a contract served beside the broker is called with the broker\'s token'
+    + ' when its address is under the client\'s brokerUrl');
+}
+
+/**
+ * Whether an address is the broker's: same origin and a path at or below
+ * the broker's own. `URL` has resolved `..` before this looks.
+ */
+export function isUnderBroker(target: string, brokerUrl: string): boolean {
+  try {
+    const url = new URL(target);
+    const broker = new URL(brokerUrl);
+    const base = broker.pathname.replace(/\/+$/, '');
+    return url.origin === broker.origin && (url.pathname === base || url.pathname.startsWith(`${base}/`));
+  } catch {
+    return false;
+  }
+}
 
 /** The token on every call through `inner`; without a supplier, `inner` itself. */
 export function withBearer(inner: typeof fetch, tokens?: TokenSupplier): typeof fetch {
@@ -57,6 +131,9 @@ export interface ClientCredentialsOptions {
 
 /** How long before its expiry a token is replaced — the Java supplier's margin. */
 export const RENEW_BEFORE_SECONDS = 30;
+
+/** How long the token endpoint may take — the Java supplier's limit. */
+const TOKEN_TIMEOUT_MILLIS = 10_000;
 
 /**
  * A node's token by the OAuth 2.0 client-credentials grant: fetched on
@@ -90,6 +167,7 @@ export function clientCredentials(options: ClientCredentialsOptions): TokenSuppl
           Accept: 'application/json',
         },
         body: body.toString(),
+        signal: AbortSignal.timeout(TOKEN_TIMEOUT_MILLIS),
       });
     } catch (error) {
       throw new Error(`no bearer token: ${options.tokenUri} is not reachable (${String(error)})`);
@@ -104,6 +182,10 @@ export function clientCredentials(options: ClientCredentialsOptions): TokenSuppl
     }
     const lifetime = typeof answer.expires_in === 'number' ? answer.expires_in : 60;
     const margin = lifetime > 2 * RENEW_BEFORE_SECONDS ? RENEW_BEFORE_SECONDS : lifetime / 2;
+    for (const [name, old] of held) {
+      // The broker's stays: it says which audiences are the broker's.
+      if (name && old.renewAt <= now()) held.delete(name);
+    }
     held.set(scope, { token: answer.access_token, renewAt: now() + (lifetime - margin) * 1000 });
     return answer.access_token;
   }
@@ -111,7 +193,7 @@ export function clientCredentials(options: ClientCredentialsOptions): TokenSuppl
   // A target's token asks for the scope of the audience's name, which the
   // identity provider maps to that audience (Keycloak: an optional client
   // scope with an audience mapper).
-  return (audience?: string) => {
+  const supplier: TokenSupplier = (audience?: string) => {
     const wanted = audience?.trim() || scope;
     const current = held.get(wanted);
     if (current !== undefined && now() < current.renewAt) {
@@ -124,4 +206,24 @@ export function clientCredentials(options: ClientCredentialsOptions): TokenSuppl
     }
     return request;
   };
+  // The configured scopes; without any the identity provider decides what
+  // the broker's token is good for, and the token says it.
+  supplier.brokerAudiences = () => {
+    if (scope) {
+      return scope.split(/\s+/);
+    }
+    const broker = held.get('');
+    return broker ? audiencesOf(broker.token) : [];
+  };
+  return supplier;
+}
+
+/** The `aud` of a JWT; none for a token this node cannot read. */
+function audiencesOf(token: string): string[] {
+  try {
+    const claims = JSON.parse(atob((token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/'))) as { aud?: unknown };
+    return [claims.aud].flat().filter((audience): audience is string => typeof audience === 'string');
+  } catch {
+    return [];
+  }
 }

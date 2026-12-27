@@ -12,6 +12,8 @@
  ********************************************************************/
 package org.eclipse.fennec.services.common;
 
+import java.util.Set;
+
 /**
  * Where a node gets the bearer token it shows the broker — the calling
  * half of {@link CallPrincipal} (SECURITY.md §4).
@@ -65,12 +67,24 @@ public interface TokenSupplier {
 	 * not travel to a provider — whoever holds it could replay it there —
 	 * so a provider call asks for a token of the provider's own audience.
 	 *
-	 * <p>The default answers {@link #token()}, which is right for a
-	 * supplier that only ever has one token to give, such as one mounted
-	 * into a container. The client-credentials supplier asks its identity
-	 * provider for the scope of that name, which maps to the audience.
+	 * <p>The default has none: a supplier that only ever has one token to
+	 * give, such as one mounted into a container, has the broker's. The
+	 * client-credentials supplier asks its identity provider for the scope
+	 * of that name, which maps to the audience.
+	 *
+	 * @param audience the audience, never {@code null} or blank
+	 * @return the token, or {@code null} when this supplier has none for it
 	 */
 	default String token(String audience) {
-		return token();
+		return null;
+	}
+
+	/**
+	 * The audiences the token for the broker is asked for with, or carries.
+	 * No provider is shown a token of one of them, whatever it announces
+	 * ({@link ProviderTokens}).
+	 */
+	default Set<String> brokerAudiences() {
+		return Set.of();
 	}
 }

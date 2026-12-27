@@ -148,11 +148,48 @@ class MessagingRouteTest {
 				"ddsr/rpc/res/payments/a/1");
 		CloudEvent without = MessagingRoute.request("/consumer/a", "charge", "application/xml", null);
 
-		assertThat(MessagingRoute.replyAddressOf(withAddress)).isEqualTo("ddsr/rpc/res/payments/a/1");
+		assertThat(withAddress.getExtensions().get(CloudEvents.EXTENSION_REPLY_TO)).isEqualTo("ddsr/rpc/res/payments/a/1");
 		assertThat(without.getExtensions().get(CloudEvents.EXTENSION_REPLY_TO)).isNull();
-		assertThatThrownBy(() -> MessagingRoute.replyAddressOf(without)).hasMessageContaining("reply address");
 		assertThat(without.getType()).isEqualTo(CloudEvents.TYPE_INVOKE);
 		assertThat(without.getSubject()).isEqualTo("charge");
+	}
+
+	@Test
+	void theRouteIsTheFirstOneThisNodeSpeaks() {
+		ServiceImplementation implementation = F.createServiceImplementation();
+		implementation.getFlavors().add(mqtt());
+		implementation.getFlavors().add(amqp());
+
+		assertThat(MessagingRoute.of(implementation).protocol()).isEqualTo("MQTT");
+		assertThat(MessagingRoute.of(implementation, flavor -> flavor.getKind() == FlavorKind.AMQP).protocol())
+				.isEqualTo("AMQP");
+		assertThat(MessagingRoute.of(implementation, flavor -> false).protocol())
+				.as("speaking neither, the failure names the first").isEqualTo("MQTT");
+	}
+
+	@Test
+	void aFlavorIsServedOnlyAsItIsMeant() {
+		MessagingRoute.of(mqtt()).requireServable();
+		MessagingRoute.of(amqp()).requireServable();
+
+		assertThatThrownBy(() -> MessagingRoute.of(flavor(FlavorKind.AMQP, "tcp://user:pw@a:1883", "x"))
+				.requireServable()).isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("pw");
+		for (String wild : new String[] { "ddsr/+", "#" }) {
+			assertThatThrownBy(() -> MessagingRoute.of(flavor(FlavorKind.MQTT, "tcp://a:1883", wild))
+					.requireServable()).as(wild).isInstanceOf(IllegalArgumentException.class);
+		}
+	}
+
+	@Test
+	void anAnswerGoesBelowTheReplyChannelAndNowhereElse() {
+		MessagingRoute route = MessagingRoute.of(mqtt());
+		MessagingRoute.Operation charge = route.operation("charge");
+
+		assertThat(route.mayAnswerOn(charge, "ddsr/rpc/res/payments/a/1")).isTrue();
+		assertThat(route.mayAnswerOn(charge, "ddsr/rpc/res/payments-of-others/1")).isFalse();
+		assertThat(route.mayAnswerOn(charge, "plant/valve7")).isFalse();
+		MessagingRoute open = MessagingRoute.of(amqp());
+		assertThat(open.mayAnswerOn(open.operation("charge"), "anything")).as("names no place").isTrue();
 	}
 
 	@Test

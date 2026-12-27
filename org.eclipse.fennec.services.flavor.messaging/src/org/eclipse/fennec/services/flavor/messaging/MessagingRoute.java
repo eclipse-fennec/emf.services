@@ -15,6 +15,8 @@ package org.eclipse.fennec.services.flavor.messaging;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Predicate;
 
 import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.MessagingOperationFlavor;
@@ -22,7 +24,6 @@ import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServiceOperationFlavor;
-import org.eclipse.fennec.services.cloudevents.CloudEventException;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
 
 import io.cloudevents.model.ce.CloudEvent;
@@ -107,18 +108,29 @@ public final class MessagingRoute {
 	}
 
 	/**
-	 * The route to an implementation: its first messaging flavor, in the
-	 * order it announces them, or null when it has none.
+	 * The route to an implementation: the first messaging flavor whose
+	 * protocol this node speaks, in the order it announces them — or simply
+	 * the first when it speaks none of them, for the failure to name it. Null
+	 * when the implementation has no messaging flavor.
 	 */
-	public static MessagingRoute of(ServiceImplementation implementation) {
+	public static MessagingRoute of(ServiceImplementation implementation, Predicate<MessagingFlavor> spoken) {
+		MessagingFlavor first = null;
 		if (implementation != null) {
 			for (ServiceFlavor candidate : implementation.getFlavors()) {
 				if (candidate instanceof MessagingFlavor messaging) {
-					return new MessagingRoute(messaging);
+					if (spoken.test(messaging)) {
+						return new MessagingRoute(messaging);
+					}
+					first = first == null ? messaging : first;
 				}
 			}
 		}
-		return null;
+		return first == null ? null : new MessagingRoute(first);
+	}
+
+	/** The route to an implementation: its first messaging flavor, or null when it has none. */
+	public static MessagingRoute of(ServiceImplementation implementation) {
+		return of(implementation, any -> true);
 	}
 
 	/** The flavor this route was read from. */
@@ -205,6 +217,40 @@ public final class MessagingRoute {
 		return MessagingFlavors.replyChannel(flavor, replyBaseOf(operation), consumer, requestId);
 	}
 
+	/**
+	 * Whether an answer to this operation may go to that channel: anywhere
+	 * when the flavor names no place for answers, and only below that place
+	 * when it does. A provider answers with its own rights on the broker, so
+	 * a caller does not get to choose any channel at all.
+	 */
+	public boolean mayAnswerOn(Operation operation, String channel) {
+		return operation.replyBase() == null
+				|| channel.startsWith(operation.replyBase() + MessagingFlavors.separator(flavor));
+	}
+
+	/**
+	 * Refuses a flavor that cannot be served as it is: a broker that speaks
+	 * another protocol than the flavor, whose channels would then be spelled
+	 * wrongly, and a channel with a wildcard, which would take the calls of
+	 * others.
+	 *
+	 * @throws IllegalArgumentException saying what is wrong
+	 */
+	public void requireServable() {
+		boolean amqp = MessagingFlavors.isAmqp(flavor);
+		String broker = broker();
+		if (broker != null && broker.toLowerCase(Locale.ROOT).startsWith("amqp") != amqp) {
+			throw new IllegalArgumentException("the flavor " + flavor.getName() + " speaks " + protocol()
+					+ ", and its broker does not: " + broker.replaceFirst("://.*@", "://"));
+		}
+		for (Operation operation : operations) {
+			if (operation.channel().contains("#") || operation.channel().contains(amqp ? "*" : "+")) {
+				throw new IllegalArgumentException("the channel of " + operation.name() + " holds a wildcard: "
+						+ operation.channel());
+			}
+		}
+	}
+
 	private static String replyBaseOf(Operation operation) {
 		if (operation.replyBase() == null) {
 			throw new IllegalStateException("the flavor names no place for answers to " + operation.name()
@@ -244,15 +290,6 @@ public final class MessagingRoute {
 			envelope.setSubject(request.getSubject());
 		}
 		return envelope;
-	}
-
-	/** The reply address a call's envelope names; refused when it names none. */
-	public static String replyAddressOf(CloudEvent request) {
-		String replyTo = request.getExtensions().get(CloudEvents.EXTENSION_REPLY_TO);
-		if (replyTo == null || replyTo.isBlank()) {
-			throw new CloudEventException("a call without a reply address cannot be answered");
-		}
-		return replyTo;
 	}
 
 	/** The call an answer's envelope names, or null. */

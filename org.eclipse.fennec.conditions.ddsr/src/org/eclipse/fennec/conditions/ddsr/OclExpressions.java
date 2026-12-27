@@ -15,13 +15,20 @@ package org.eclipse.fennec.conditions.ddsr;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.conditions.service.Expressions;
 import org.eclipse.fennec.conditions.service.InvalidConditionException;
 import org.eclipse.fennec.m2x.model.ocl.AnyType;
@@ -59,20 +66,30 @@ import org.osgi.service.component.annotations.Reference;
  *
  * <p>An expression is an administrator's, but it runs beside the broker:
  * it gets a time limit and small bounds, and its answer counts only when
- * it is {@code true}.
+ * it is {@code true}. The operations with a regular expression
+ * ({@code matches}, {@code match}, {@code replaceAll},
+ * {@code replaceFirst}) are this class's own, because the engine's do not
+ * end with the time limit.
  */
 @Component(service = Expressions.class)
 public final class OclExpressions implements Expressions {
+
+	private static final Logger LOG = Logger.getLogger(OclExpressions.class.getName());
 
 	private static final EClass ROOT = ServicesPackage.Literals.REMOTE_SERVICE_REGISTRY;
 
 	private static final Duration TIME_LIMIT = Duration.ofSeconds(1);
 
+	/** The operations of the engine that take a regular expression. */
+	private static final Set<String> WITH_PATTERN = Set.of("matches", "match", "replaceAll", "replaceFirst");
+
+	private static final String BOUNDED = "bounded_";
+
 	private static final int MAX_COLLECTION_SIZE = 100_000;
 
 	private final OclEngine engine;
 
-	private final OclEvaluationOptions options;
+	private final OclEvaluationOptions limits;
 
 	private final List<OclOperation> operations;
 
@@ -85,9 +102,47 @@ public final class OclExpressions implements Expressions {
 				operation("offers", primitive("Boolean"), Implementations::offers),
 				operation("prop", any, (implementation, name) -> Implementations.propertiesOf(implementation).get(name)),
 				operation("fulfils", primitive("Boolean"), OclExpressions::fulfils));
-		this.options = OclEvaluationOptions.lenient().withTimeout(TIME_LIMIT)
-				.withMaxCollectionSize(MAX_COLLECTION_SIZE).withMaxClosureIterations(MAX_COLLECTION_SIZE)
-				.withAdditionalProviders(List.of(() -> operations));
+		this.limits = OclEvaluationOptions.lenient().withTimeout(TIME_LIMIT)
+				.withMaxCollectionSize(MAX_COLLECTION_SIZE).withMaxClosureIterations(MAX_COLLECTION_SIZE);
+	}
+
+	/** What an evaluation that begins now may use, and for how long. */
+	private OclEvaluationOptions options() {
+		long end = System.nanoTime() + TIME_LIMIT.toNanos();
+		BooleanSupplier over = () -> System.nanoTime() - end > 0;
+		List<OclOperation> all = new ArrayList<>(operations);
+		all.add(onText(BOUNDED + "matches", 1, "Boolean", (text, with) -> BoundedText.matches(text, with[0], over)));
+		all.add(onText(BOUNDED + "match", 1, "Boolean", (text, with) -> BoundedText.matches(text, with[0], over)));
+		all.add(onText(BOUNDED + "replaceAll", 2, "String",
+				(text, with) -> BoundedText.replace(text, with[0], with[1], true, over)));
+		all.add(onText(BOUNDED + "replaceFirst", 2, "String",
+				(text, with) -> BoundedText.replace(text, with[0], with[1], false, over)));
+		return limits.withAdditionalProviders(List.of(() -> all));
+	}
+
+	/**
+	 * The expression with its regular expressions on this class's
+	 * operations. The engine asks its own library first, so they need names
+	 * the library does not have.
+	 */
+	private static OclExpression bounded(OclExpression parsed) {
+		OclExpression copy = EcoreUtil.copy(parsed);
+		bound(copy);
+		copy.eAllContents().forEachRemaining(OclExpressions::bound);
+		return copy;
+	}
+
+	private static void bound(EObject part) {
+		if (part instanceof OperationCallExp call && WITH_PATTERN.contains(call.getName())) {
+			call.setName(BOUNDED + call.getName());
+		}
+	}
+
+	private static OclOperation onText(String name, int arguments, String answer,
+			BiFunction<String, String[], Object> body) {
+		return new OclOperation(name, primitive("String"), Collections.nCopies(arguments, primitive("String")),
+				primitive(answer), (self, given) -> body.apply((String) self,
+						Arrays.stream(given).map(String::valueOf).toArray(String[]::new)));
 	}
 
 	@Override
@@ -147,8 +202,8 @@ public final class OclExpressions implements Expressions {
 	@Override
 	public Outcome evaluate(String expression, EObject model) {
 		try {
-			OclExpression parsed = engine.parse(expression, ROOT);
-			OclResult result = engine.evaluateWithDiagnostics(parsed, OclContext.of(model), options);
+			OclExpression parsed = bounded(engine.parse(expression, ROOT));
+			OclResult result = engine.evaluateWithDiagnostics(parsed, OclContext.of(model), options());
 			if (result.value() instanceof Boolean answer && result.isSuccess()) {
 				return new Outcome(answer, null);
 			}
@@ -158,6 +213,10 @@ public final class OclExpressions implements Expressions {
 			return new Outcome(false, reported.isEmpty() ? "answered " + result.value() + ", not true or false" : reported);
 		} catch (OclParseException | RuntimeException failure) {
 			return new Outcome(false, String.valueOf(failure.getMessage()));
+		} catch (Error failure) {
+			// An expression nested too deeply, say. It is this expression's problem and nobody else's.
+			LOG.log(Level.WARNING, "[Conditions] an expression ended with an error", failure);
+			return new Outcome(false, String.valueOf(failure));
 		}
 	}
 

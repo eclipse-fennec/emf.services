@@ -13,9 +13,9 @@
 
 package org.eclipse.fennec.conditions.ddsr;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.fennec.services.Property;
@@ -34,19 +34,22 @@ final class Implementations {
 
 	/** Its properties, and who provides it — the names a tag rule uses too. */
 	static Map<String, Object> propertiesOf(ServiceImplementation implementation) {
-		Map<String, Object> properties = new LinkedHashMap<>();
-		if (implementation.eContainer() instanceof ServiceProvider provider && provider.getName() != null) {
-			properties.put(PROVIDER_NAME, provider.getName());
-		}
-		if (implementation.getName() != null) {
-			properties.put(IMPLEMENTATION_NAME, implementation.getName());
-		}
-		for (Property property : List.copyOf(implementation.getProperties())) {
+		// A filter reads names without regard to case, so one name is one property here.
+		Map<String, Object> properties = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		for (Property property : implementation.getProperties()) {
 			EStructuralFeature feature = property.eClass().getEStructuralFeature("value");
 			Object value = feature == null ? null : property.eGet(feature);
 			if (property.getName() != null && value != null) {
 				properties.put(property.getName(), value);
 			}
+		}
+		// A property of the provider must not say who the provider is.
+		properties.keySet().removeAll(List.of(PROVIDER_NAME, IMPLEMENTATION_NAME));
+		if (implementation.eContainer() instanceof ServiceProvider provider && provider.getName() != null) {
+			properties.put(PROVIDER_NAME, provider.getName());
+		}
+		if (implementation.getName() != null) {
+			properties.put(IMPLEMENTATION_NAME, implementation.getName());
 		}
 		return properties;
 	}

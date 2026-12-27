@@ -57,8 +57,13 @@ and an implementation has three operations beside its features:
 | `fulfils('(region=eu)')` | whether an LDAP filter matches its properties |
 
 A misspelled feature, operation or variable is refused when the condition
-is registered. An expression has one second; one that takes longer, or
-fails, does not hold, and the state says why.
+is registered. An expression has one second, a regular expression in it
+included; one that takes longer, or fails, does not hold, and the state
+says why. A pattern has at most 1,000 characters.
+
+Expressions are evaluated again when a service comes, changes or goes. A
+change to the catalog alone, a contract that is deprecated say, is not
+such an event: an expression about `self.catalog` sees it with the next one.
 
 ### Conditions of conditions
 

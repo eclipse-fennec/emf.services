@@ -116,7 +116,7 @@ public final class SessionConditions {
 					LOG.fine(() -> "[Conditions] the session '" + owner + "' is gone, and its conditions with it");
 				}
 			}
-		} catch (RuntimeException failure) {
+		} catch (RuntimeException | Error failure) {
 			// A task that throws is never run again.
 			LOG.log(Level.WARNING, "[Conditions] the sessions could not be read, trying again", failure);
 		}

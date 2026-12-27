@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -557,5 +558,32 @@ class TagServiceTest {
 		tags.putTag(null, "iot", null, null, false);
 
 		assertThat(heard).isEmpty();
+	}
+
+	// ------------------------------------------------------------- damaged
+
+	@Test
+	void aDamagedFileIsKeptUnderAnotherNameAndTheServiceStarts(@TempDir Path dir) throws IOException {
+		Path file = dir.resolve("broker-tags.xmi");
+		Files.writeString(file, "<tags:TagRegistry xmi:ver");
+
+		TagServiceImpl restarted = new TagServiceImpl(new XmiTagStore(file));
+		restarted.putTag(null, "iot", null, null, false);
+
+		assertThat(new TagServiceImpl(new XmiTagStore(file)).tags()).extracting(Tag::getId).containsExactly("iot");
+		try (Stream<Path> files = Files.list(dir)) {
+			List<Path> aside = files.filter(f -> f.getFileName().toString().startsWith("broker-tags.xmi.unreadable-"))
+					.toList();
+			assertThat(aside).hasSize(1);
+			assertThat(aside.get(0)).hasContent("<tags:TagRegistry xmi:ver");
+		}
+	}
+
+	@Test
+	void aFileThatCannotBeOpenedStopsTheStart(@TempDir Path dir) throws IOException {
+		Path directoryInItsPlace = Files.createDirectory(dir.resolve("broker-tags.xmi"));
+
+		assertThatThrownBy(() -> new TagServiceImpl(new XmiTagStore(directoryInItsPlace)))
+				.isInstanceOf(TagStoreException.class);
 	}
 }

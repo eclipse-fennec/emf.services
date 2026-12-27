@@ -34,7 +34,10 @@ import { randomUUID } from 'node:crypto';
 import {
   CE_EXTENSION_CORRELATION_ID,
   newEnvelope,
+  DdsrTransportError,
+  leavable,
   readStructured,
+  stop,
   writeStructured,
 } from '@ddsr/client';
 import type { MqttRpcClientLike } from './mqtt-rpc.js';
@@ -227,8 +230,11 @@ export interface RequestedSession {
   timeoutMs: number;
   leaseMs?: number;
   buffer?: StreamBuffer;
-  /** Hands this session every message on the connection that carries its id. */
-  register: (sessionId: string, deliver: (payload: Uint8Array) => void) => void;
+  /**
+   * Hands this session every message on the connection that carries its
+   * id, and ends it with `fail` when the connection is closed.
+   */
+  register: (sessionId: string, deliver: (payload: Uint8Array) => void, fail: (error: Error) => void) => void;
   unregister: (sessionId: string) => void;
   /** What a caller is told, for the operation and where it was called. */
   describe: string;
@@ -238,9 +244,14 @@ export interface RequestedSession {
  * The requesting side of one session: the payload of every message the
  * responder sends in it, as they are asked for. Nothing is sent before
  * the first one is asked for. Leaving the iteration closes the session,
- * and the responder is told.
+ * also while a value is waited for, and the responder is told.
  */
-export async function* requestSession(session: RequestedSession): AsyncGenerator<Uint8Array> {
+export function requestSession(session: RequestedSession): AsyncIterableIterator<Uint8Array> {
+  const reader = { leave: (): void => undefined };
+  return leavable(sessionMessages(session, reader), () => reader.leave());
+}
+
+async function* sessionMessages(session: RequestedSession, reader: { leave: () => void }): AsyncGenerator<Uint8Array> {
   const { client, qos } = session;
   const id = randomUUID();
   const channel = session.replyChannel ?? sessionChannelFor(session.owner);
@@ -285,6 +296,7 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
     }
   };
 
+  reader.leave = () => end();
   session.register(id, payload => {
     let message: SessionMessage;
     try {
@@ -331,7 +343,8 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
           return;
         }
         sendChannel = message.channel;
-        if (message.lease) lease = message.lease;
+        // A longer one than the messaging library grants is no lease.
+        if (message.lease) lease = Math.min(MAX_LEASE_MS, message.lease);
         arrived.notify();
         return;
       case 'close':
@@ -348,21 +361,29 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
         // ping, or a kind this side does not need
         return;
     }
+  }, error => {
+    if (ended) return;
+    // Told here: whoever holds the iteration may never ask again.
+    sendControl('close');
+    closedByResponder = true;
+    end(error);
   });
   try {
-    await client.subscribeAsync(channel, { qos });
-    await client.publishAsync(session.requestTopic, session.open(id, channel, lease), { qos, retain: false });
-    lastSent = Date.now();
-
-    const acceptBy = Date.now() + session.timeoutMs;
-    while (!sendChannel && !ended) {
-      const left = acceptBy - Date.now();
-      if (left <= 0) {
-        throw new Error(`${session.describe}: the provider did not accept the session within ${session.timeoutMs}ms`);
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([arrived.wait(), new Promise<void>(resolve => { timer = setTimeout(resolve, left); })]);
-      clearTimeout(timer);
+    // One limit for all of it: a messaging broker that is away keeps the
+    // subscription and the call waiting as well.
+    const unaccepted = setTimeout(() => end(new DdsrTransportError(
+      `${session.describe}: the provider did not accept the session within ${session.timeoutMs}ms`)), session.timeoutMs);
+    try {
+      const opened = (async () => {
+        await client.subscribeAsync(channel, { qos });
+        if (ended) return;
+        await client.publishAsync(session.requestTopic, session.open(id, channel, lease), { qos, retain: false });
+        lastSent = Date.now();
+      })();
+      opened.catch(error => end(error instanceof Error ? error : new Error(String(error))));
+      while (!sendChannel && !ended) await arrived.wait();
+    } finally {
+      clearTimeout(unaccepted);
     }
     // Set by the listener, which the compiler cannot follow.
     const early = ended as { error?: Error } | undefined;
@@ -400,7 +421,8 @@ export async function* requestSession(session: RequestedSession): AsyncGenerator
     if (keeper) clearInterval(keeper);
     if (!closedByResponder) sendControl('close');
     session.unregister(id);
-    await client.unsubscribeAsync(channel).catch(() => undefined);
+    // Not waited for: with the broker away it would take until it is back.
+    client.unsubscribeAsync(channel).catch(() => undefined);
   }
 }
 
@@ -433,6 +455,8 @@ export interface RespondedSession {
   /** Where this side's channel is listened on; the server routes by it. */
   listen: (channel: string, deliver: (payload: Uint8Array) => void) => void;
   unlisten: (channel: string) => void;
+  /** This side stops: the requester is told that the stream broke off. */
+  stopped?: AbortSignal;
   log: (message: string) => void;
 }
 
@@ -477,16 +501,25 @@ export async function respondSession(session: RespondedSession): Promise<void> {
     if (ended) return;
     ended = true;
     if (keeper) clearInterval(keeper);
+    session.stopped?.removeEventListener('abort', broken);
     session.unlisten(channel);
-    await client.unsubscribeAsync(channel).catch(() => undefined);
-    if (tell) await control('close', { [SESSION_COUNT]: String(sent) });
+    client.unsubscribeAsync(channel).catch(() => undefined);
     // Stops the stream at its source; a pending next() returns first.
-    void iterator?.return?.().catch(() => undefined);
+    stop(iterator, session.log);
+    if (tell) await control('close', { [SESSION_COUNT]: String(sent) });
+  };
+
+  const broken = (): void => {
+    if (ended) return;
+    void publish(session.failure(new Error('the provider stopped'))).catch(() => undefined);
+    void end(false);
   };
 
   const run = async (): Promise<void> => {
     try {
       iterator = (await session.start())[Symbol.asyncIterator]();
+      // The requester may have left while the service was asked.
+      if (ended) stop(iterator, session.log);
       while (!ended) {
         if (credited) {
           // Holds the handler back while the requester is behind.
@@ -540,7 +573,14 @@ export async function respondSession(session: RespondedSession): Promise<void> {
     }
     // A message of the requester's own: a stream argument, not carried yet (#248).
   });
-  await client.subscribeAsync(channel, { qos });
+  session.stopped?.addEventListener('abort', broken);
+  try {
+    await client.subscribeAsync(channel, { qos });
+  } catch (error) {
+    await end(false);
+    throw error;
+  }
+  if (ended) return;
   const period = Math.max(1, Math.floor(lease / 3));
   keeper = setInterval(() => {
     const now = Date.now();

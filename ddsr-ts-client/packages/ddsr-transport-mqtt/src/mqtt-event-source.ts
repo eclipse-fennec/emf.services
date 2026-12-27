@@ -13,8 +13,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { tlsConnectOptions } from './mqtt-rpc.js';
-import { connectAmqp, isAmqpUrl } from './amqp-client.js';
+import { isAmqpUrl, openAmqp } from './amqp-client.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
+import { endConnection, settledWithin } from './limits.js';
 import type { TlsOptions } from '@ddsr/client';
 import type { ServiceEvent } from '@ddsr/model';
 import type { DdsrEventSource, EventSourceHandler, EventSubscription } from '@ddsr/client';
@@ -48,6 +49,8 @@ export interface MqttEventSourceOptions {
   password?: string;
   /** The node's certificate and the authorities it believes, for mqtts:// brokers. */
   tls?: TlsOptions;
+  /** How long until a refused subscription is tried again, in milliseconds; default 10000. */
+  resubscribeMs?: number;
   log?: (message: string) => void;
 }
 
@@ -110,60 +113,86 @@ export class MqttEventSource implements DdsrEventSource {
     // Serializes establish-then-deliver: messages arriving while the
     // snapshot refresh still runs are queued behind it.
     let pipeline: Promise<void> = Promise.resolve();
+    // Which connection a subscription is for: a retry must not outlive it.
+    let connection = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    const establish = (current: number): void => {
+      pipeline = pipeline.then(async () => {
+        if (closed || current !== connection) return;
+        try {
+          await client!.subscribeAsync(this.topicFilter(), { qos: this.options.qos ?? 0 });
+          if (!closed) await handler.onStreamEstablished();
+        } catch (error) {
+          if (closed || current !== connection) return;
+          const again = this.options.resubscribeMs ?? 10_000;
+          this.log(`subscribe failed, trying again in ${again}ms: ${String(error)}`);
+          retry = setTimeout(() => establish(current), again);
+        }
+      });
+    };
 
     const connect = async (): Promise<void> => {
       const factory = this.options.clientFactory ?? defaultFactory;
       // An id of this node's own: a broker takes the older of two
       // connections with one client id off the wire, so a fixed default
       // made two consumers throw each other out.
-      client = await factory(this.options.brokerUrl,
+      const made = await factory(this.options.brokerUrl,
         this.options.clientId ?? `ddsr-consumer-ts-${randomUUID().slice(0, 8)}`, this.options.tls,
         { username: this.options.username, password: this.options.password });
+      if (closed) {
+        await endConnection(made);
+        return;
+      }
+      client = made;
       client.on('error', (error) => {
         if (!closed) this.log(`mqtt error: ${String(error)}`);
       });
       // Every disconnect, including the one close() causes: the client
       // library reconnects on its own and says so with 'connect', which
       // is when the stream counts as established again.
-      client.on('close', () => handler.onStreamLost?.());
+      client.on('close', () => {
+        connection++;
+        clearTimeout(retry);
+        handler.onStreamLost?.();
+      });
       client.on('connect', () => {
         if (closed) return;
-        pipeline = pipeline.then(async () => {
-          try {
-            await client!.subscribeAsync(this.topicFilter(), { qos: this.options.qos ?? 0 });
-            await handler.onStreamEstablished();
-          } catch (error) {
-            this.log(`subscribe failed: ${String(error)}`);
-          }
-        });
+        clearTimeout(retry);
+        establish(++connection);
       });
       client.on('message', (topic, payload) => {
         if (closed) return;
         pipeline = pipeline.then(async () => {
+          if (closed) return;
           if (this.deliver(payload, handler) === 'end') {
             // The broker ended the broadcast: something was lost between
             // it and here, and there is no way to find out what - no
             // per-client history, no sequence numbers. Reading everything
             // again is the recovery, and it is what a reconnect does (#124).
             this.log('the broker lost an event — taking a fresh snapshot');
-            await handler.onStreamEstablished();
+            try {
+              await handler.onStreamEstablished();
+            } catch (error) {
+              this.log(`the snapshot failed: ${String(error)}`);
+            }
           }
         });
       });
     };
 
-    const connecting = connect().catch(error => {
+    connect().catch(error => {
       this.log(`mqtt connect failed: ${String(error)}`);
     });
 
     return {
       close: async () => {
         closed = true;
-        await connecting;
-        await pipeline.catch(() => undefined);
-        if (client) {
-          await client.endAsync().catch(() => undefined);
-        }
+        clearTimeout(retry);
+        // One still connecting ends itself once it is there; ending the
+        // client also settles what the pipeline waits for on it.
+        if (client) await endConnection(client);
+        await settledWithin(pipeline, 2_000);
       },
     };
   }
@@ -197,7 +226,7 @@ export class MqttEventSource implements DdsrEventSource {
 async function defaultFactory(
   url: string, clientId: string, tls?: TlsOptions, amqp: AmqpConnectOptions = {},
 ): Promise<MqttClientLike> {
-  if (isAmqpUrl(url)) return await connectAmqp(url, clientId, tls, amqp);
+  if (isAmqpUrl(url)) return await openAmqp(url, clientId, tls, amqp);
   const { connect } = await import('mqtt');
   return connect(url, { clientId, clean: true, ...tlsConnectOptions(tls) }) as unknown as MqttClientLike;
 }

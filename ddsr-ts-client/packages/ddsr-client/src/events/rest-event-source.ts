@@ -44,6 +44,14 @@ export interface RestEventSourceOptions {
    * It goes on broker calls only, never on service invocations.
    */
   tokenSupplier?: TokenSupplier;
+  /**
+   * How long the stream may be silent before it is opened again; 0 for no
+   * limit. Default 20: the broker sends a sign of life every five seconds,
+   * and a connection that died without a word says nothing.
+   */
+  idleSeconds?: number;
+  /** The largest event read, in characters; default 16 Mi. */
+  maxEventSize?: number;
   log?: (message: string) => void;
 }
 
@@ -58,6 +66,8 @@ export class RestEventSource implements DdsrEventSource {
   private readonly url: string;
   private readonly spoken: string[];
   private readonly reconnectMillis: number;
+  private readonly idleMillis: number;
+  private readonly maxEventSize: number | undefined;
   private readonly fetchFn: typeof fetch;
   private readonly log: (message: string) => void;
 
@@ -65,6 +75,8 @@ export class RestEventSource implements DdsrEventSource {
     this.spoken = (options.flavors ?? 'REST').split(',').filter(kind => kind.trim().length > 0);
     this.url = `${options.brokerUrl.replace(/\/+$/, '')}/events`;
     this.reconnectMillis = (options.reconnectSeconds ?? 3) * 1000;
+    this.idleMillis = (options.idleSeconds ?? 20) * 1000;
+    this.maxEventSize = options.maxEventSize;
     this.fetchFn = withOrigin(
       withBearer(options.fetchFn ?? globalThis.fetch.bind(globalThis), options.tokenSupplier),
       clientOrigin(options.originLabel));
@@ -83,10 +95,10 @@ export class RestEventSource implements DdsrEventSource {
         controller = new AbortController();
         let established = false;
         try {
-          const response = await this.fetchFn(this.url, {
+          const response = await this.within(controller, this.fetchFn(this.url, {
             headers: { Accept: 'text/event-stream' },
             signal: controller.signal,
-          });
+          }));
           if (response.status === 204) {
             // The server's way of saying "stop" (WHATWG EventSource), and
             // the only one it has: every other answer is reconnected to,
@@ -105,16 +117,19 @@ export class RestEventSource implements DdsrEventSource {
           // Snapshot before events — same ordering as the Java client.
           established = true;
           await handler.onStreamEstablished();
-          await this.pump(response.body, handler);
+          await this.pump(response.body, controller, handler);
           if (running) this.log('event stream closed by server, reconnecting');
         } catch (error) {
           if (running) this.log(`event stream error: ${String(error)}`);
+        } finally {
+          // Whatever is left of this connection, an unread refusal included.
+          controller.abort();
         }
         if (established) handler.onStreamLost?.();
         if (running) {
           await new Promise<void>((resolve) => {
-            wakeSleep = resolve;
-            setTimeout(resolve, this.reconnectMillis);
+            const timer = setTimeout(resolve, this.reconnectMillis);
+            wakeSleep = () => { clearTimeout(timer); resolve(); };
           });
           wakeSleep = undefined;
         }
@@ -132,20 +147,40 @@ export class RestEventSource implements DdsrEventSource {
     };
   }
 
-  private async pump(body: ReadableStream<Uint8Array>, handler: EventSourceHandler): Promise<void> {
-    const parser = new SseParser();
+  /** The work, or an error once nothing came for too long. */
+  private async within<T>(connection: AbortController, work: Promise<T>): Promise<T> {
+    if (!(this.idleMillis > 0)) return work;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silent = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`no sign of life from the broker within ${this.idleMillis / 1000}s (idleSeconds)`);
+        reject(error);
+        connection.abort(error);
+      }, this.idleMillis);
+    });
+    try {
+      return await Promise.race([work, silent]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async pump(
+    body: ReadableStream<Uint8Array>, connection: AbortController, handler: EventSourceHandler
+  ): Promise<void> {
+    const parser = new SseParser(this.maxEventSize);
     const decoder = new TextDecoder();
     const reader = body.getReader();
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await this.within(connection, reader.read());
         if (done) return;
         for (const payload of parser.feed(decoder.decode(value, { stream: true }))) {
           this.deliver(payload, handler);
         }
       }
     } finally {
-      reader.releaseLock();
+      await reader.cancel().catch(() => undefined);
     }
   }
 

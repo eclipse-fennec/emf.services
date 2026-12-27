@@ -297,4 +297,30 @@ describe('RestEventSource', () => {
     await subscription.close();
     expect(urls[0]).toBe('http://b.test/rest/events');
   });
+
+  it('opens the stream again when nothing comes for too long', async () => {
+    let connects = 0;
+    const silent = (async () => {
+      connects++;
+      return new Response(new ReadableStream<Uint8Array>({ start: () => undefined }));
+    }) as unknown as typeof fetch;
+    const said: string[] = [];
+    const subscription = new RestEventSource({
+      brokerUrl: 'http://broker.test/ddsr/rest', reconnectSeconds: 0, idleSeconds: 0.02, fetchFn: silent, log: m => said.push(m),
+    }).open({ onStreamEstablished: () => undefined, onEvent: () => undefined });
+    await until(() => connects >= 2);
+    await subscription.close();
+    expect(said[0]).toMatch(/no sign of life .*idleSeconds/);
+  });
+
+  it('gives up a connection whose event does not end, and names the setting', async () => {
+    const { fetchFn } = streamingFetch([['data: 0123456789', '0123456789']]);
+    const said: string[] = [];
+    const subscription = new RestEventSource({
+      brokerUrl: 'http://broker.test/ddsr/rest', reconnectSeconds: 10, maxEventSize: 20, fetchFn, log: m => said.push(m),
+    }).open({ onStreamEstablished: () => undefined, onEvent: () => undefined });
+    await until(() => said.length > 0);
+    await subscription.close();
+    expect(said[0]).toMatch(/maxEventSize/);
+  });
 });

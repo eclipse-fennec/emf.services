@@ -12,7 +12,7 @@
  ********************************************************************/
 
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tlsFetch } from '../src/tls/tls-fetch.js';
 
@@ -100,5 +100,18 @@ describe('tlsFetch', () => {
 
   it('ends the call when its signal aborts', async () => {
     await expect(fetchFn(`${base}/slow`, { signal: AbortSignal.timeout(100) })).rejects.toThrow();
+  });
+
+  it('refuses an answer that is no HTTP answer instead of ending the process', async () => {
+    const odd = createTcpServer(socket => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => socket.end('HTTP/1.1 999 Odd\r\nContent-Length: 0\r\n\r\n'));
+    });
+    await new Promise<void>(resolve => odd.listen(0, '127.0.0.1', resolve));
+    try {
+      await expect(fetchFn(`http://127.0.0.1:${(odd.address() as AddressInfo).port}/`)).rejects.toThrow(/no valid HTTP answer/);
+    } finally {
+      await new Promise(resolve => odd.close(resolve));
+    }
   });
 });

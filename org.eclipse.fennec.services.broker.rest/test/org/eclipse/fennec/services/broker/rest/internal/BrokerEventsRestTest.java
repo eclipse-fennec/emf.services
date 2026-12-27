@@ -21,11 +21,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Flow;
 
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.junit.jupiter.api.Test;
 
 /** The broker's events, as the source of a broadcast (#252). */
@@ -132,5 +134,29 @@ class BrokerEventsRestTest {
 
 		events.joined("events", Map.of());
 		assertThat(sessionCalls).as("a receiver that names no consumer is just a receiver").hasSize(2);
+	}
+
+	@Test
+	void aReceiverSpeaksForItsOwnConsumerOnly() {
+		BrokerEventsRest events = events();
+		Map<String, String> orders = Map.of(BrokerEventsRest.CONSUMER_ID, "orders");
+		Principal billing = ServicesFactory.eINSTANCE.createPrincipal();
+		billing.setSubject("billing");
+
+		events.joined("events", orders);
+		CallPrincipal.set(billing);
+		try {
+			events.joined("events", orders);
+			events.left("events", orders);
+			events.left("events", orders);
+			assertThat(sessionCalls).containsExactly("consumerConnected orders");
+
+			events.joined("events", Map.of(BrokerEventsRest.CONSUMER_ID, "billing"));
+			assertThat(sessionCalls).last().isEqualTo("consumerConnected billing");
+		} finally {
+			CallPrincipal.clear();
+		}
+		events.left("events", orders);
+		assertThat(sessionCalls).last().isEqualTo("consumerDisconnected orders");
 	}
 }

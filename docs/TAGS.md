@@ -244,7 +244,8 @@ BROKER_URL=http://broker:8887/ddsr/rest/scoped/payment        # a TypeScript con
   of them; a registration tagged after it was announced is found by the
   next lookup, not heard.
 - **Sessions** are the consumer's, not a tag's: `/consumers` is handed
-  through.
+  through, and like at the broker a consumer reads and changes only its
+  own.
 - **Read only**: the catalog offers listing and reading one entry, the
   lookup no heartbeat. Publishing and curating stay on the broker's own
   API.

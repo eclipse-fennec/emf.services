@@ -26,6 +26,9 @@ import java.util.Map;
  * belongs to. A transport that does not know its receivers (a messaging
  * broker fans out on its own) tells nothing.
  *
+ * <p>What a receiver says about itself is its word. Where it was verified,
+ * {@code CallPrincipal} names it during both calls.
+ *
  * <p>Called on the thread that serves the receiver; it must not block.
  */
 public interface BroadcastReceivers {

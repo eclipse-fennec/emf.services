@@ -22,6 +22,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Flow;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.SubmissionPublisher;
@@ -35,13 +37,17 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.common.CallGuard;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
+import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.ServiceObjects;
@@ -193,6 +199,45 @@ class RestDispatcherStreamTest {
 		public Flow.Publisher<Double> broken() {
 			return Flows.failed(new IllegalStateException("the sensor is gone"));
 		}
+	}
+
+	/** A broadcast that notes who each receiver is, as verified. */
+	public static class Beats implements BroadcastReceivers {
+
+		final List<String> receivers = new CopyOnWriteArrayList<>();
+
+		public Flow.Publisher<Double> beats() {
+			return Flows.failed(new IllegalStateException("over at once"));
+		}
+
+		@Override
+		public void joined(String operation, Map<String, String> parameters) {
+			receivers.add("joined " + CallPrincipal.subject());
+		}
+
+		@Override
+		public void left(String operation, Map<String, String> parameters) {
+			receivers.add("left " + CallPrincipal.subject());
+		}
+	}
+
+	@Test
+	void aBroadcastersServiceLearnsWhoReceives() throws Exception {
+		RestFlavor flavor = flavor("beats");
+		flavor.getOperationFlavors().get(0).getOperation().getReturnValue().setDelivery(Delivery.BROADCAST);
+		Beats beats = new Beats();
+		Counted service = new Counted(beats);
+		RestDispatcher dispatcher = new RestDispatcher(flavor, () -> service, "Sensor", new ResourceSetObjects());
+		Principal caller = F.createPrincipal();
+		caller.setSubject("orders");
+
+		Response response = CallGuard.as(caller,
+				() -> dispatcher.dispatch("GET", "/beats", name -> List.of(), name -> null, null));
+		// Written elsewhere, as StreamAnswers does: nobody is bound there.
+		((StreamingOutput) response.getEntity()).write(new ByteArrayOutputStream());
+
+		assertThat(beats.receivers).containsExactly("joined orders", "left orders");
+		assertThat(CallPrincipal.current()).isNull();
 	}
 
 	private static RestFlavor flavor(String operationName) {

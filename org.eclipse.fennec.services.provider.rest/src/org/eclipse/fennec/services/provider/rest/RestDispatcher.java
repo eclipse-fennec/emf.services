@@ -43,6 +43,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RestExceptionBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
@@ -507,9 +508,12 @@ public class RestDispatcher {
 			// says about itself, for a service that wants to know.
 			Map<String, String> receiver = queryValues instanceof QueryParameters query ? query.firstValues()
 					: Map.of();
+			// The answer is written on another thread, and who receives it is
+			// known on this one.
+			Principal caller = CallPrincipal.current();
 			return Response.ok(broadcastOf(operationFlavor, operation).receiver(
-					() -> toReceivers(receivers -> receivers.joined(operation.getName(), receiver)),
-					() -> toReceivers(receivers -> receivers.left(operation.getName(), receiver))),
+					() -> toReceivers(caller, receivers -> receivers.joined(operation.getName(), receiver)),
+					() -> toReceivers(caller, receivers -> receivers.left(operation.getName(), receiver))),
 					RestStreams.MEDIA_TYPE).build();
 		}
 		ServiceObjects<Object> serviceObjects = implementations.get();
@@ -619,7 +623,7 @@ public class RestDispatcher {
 	}
 
 	/** Tells the service about a receiver, where it wants to know — and never fails a receiver for it. */
-	private void toReceivers(Consumer<BroadcastReceivers> tell) {
+	private void toReceivers(Principal caller, Consumer<BroadcastReceivers> tell) {
 		ServiceObjects<Object> serviceObjects = implementations.get();
 		Object service = serviceObjects == null ? null : serviceObjects.getService();
 		if (service == null) {
@@ -627,7 +631,10 @@ public class RestDispatcher {
 		}
 		try {
 			if (service instanceof BroadcastReceivers receivers) {
-				tell.accept(receivers);
+				CallGuard.as(caller, () -> {
+					tell.accept(receivers);
+					return null;
+				});
 			}
 		} catch (RuntimeException failed) {
 			LOG.log(Level.WARNING, "[DDSR] the implementation of " + contract + " failed on a receiver", failed);

@@ -25,6 +25,7 @@ import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
@@ -130,6 +131,9 @@ public class ConsumersResource {
 		Response refused = BrokerRoles.refusal(BrokerRoles.CONSUMER);
 		if (refused != null) {
 			return refused;
+		}
+		if (!CallPrincipal.mayActAs(consumerId)) {
+			return Response.status(403).entity("a session is read by the consumer it is named after").build();
 		}
 		return sessions.getSession(consumerId)
 				.map(snapshot -> {

@@ -26,6 +26,7 @@ import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
@@ -85,6 +86,9 @@ final class ScopedSessions {
 	}
 
 	Response get(String consumerId) {
+		if (!CallPrincipal.mayActAs(consumerId)) {
+			return Response.status(403).entity("a session is read by the consumer it is named after").build();
+		}
 		return sessions.getSession(consumerId).map(snapshot -> {
 			List<EObject> roots = new ArrayList<>();
 			roots.add(snapshot.session());

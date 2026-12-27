@@ -121,6 +121,8 @@ there is no second image:
 docker run -d --name ddsr-broker \
   -p 8887:8887 \
   -e DDSR_PUBLIC_URL=http://broker.example.com:8887/ddsr/rest \
+  -e DDSR_JWT_ISSUER=https://idp.example.com/realms/fennec \
+  -e DDSR_JWT_JWKS_URI=https://idp.example.com/realms/fennec/protocol/openid-connect/certs \
   -e DDSR_MQTT_URL=tcp://mosquitto:1883 \
   docker.io/eclipsefennec/emf.services:broker-snapshot
 ```
@@ -128,7 +130,7 @@ docker run -d --name ddsr-broker \
 | Variable | Default | Meaning |
 |---|---|---|
 | `DDSR_MQTT_URL` | *(empty)* | Where lifecycle events are published. **Empty means no MQTT at all**: the transport registers no sink, logs one line saying so, and the broker serves its events over SSE alone. |
-| `DDSR_MQTT_TOPIC_PREFIX` | `ddsr/events` | The one topic all events go to. A frozen wire name until #4 — change it only if both sides of your deployment agree. |
+| `DDSR_MQTT_TOPIC_PREFIX` | `ddsr/events` | The one channel all events go to. A frozen wire name until #4 — change it only if both sides of your deployment agree. |
 | `DDSR_MQTT_CLIENT_ID` | *(empty)* | MQTT client identifier. Empty means `ddsr-broker-` plus the first eight characters of the framework's UUID — new with every start, and never the same for two brokers, which would otherwise disconnect each other. Name one only if your MQTT broker's access rules are written against client ids. |
 | `DDSR_MQTT_EVENT_SOURCE` | `/fennec/services/broker` | The CloudEvents `source` of every event this broker sends — what a reader uses to tell two brokers apart. |
 | `DDSR_MQTT_VERSION` | `3` | Which MQTT the broker speaks to the MQTT broker: `3` (3.1.1) or `5`. Subscribers need not speak the same. |
@@ -138,7 +140,7 @@ docker run -d --name ddsr-broker \
 | `DDSR_MQTT_TLS_KEYSTORE` / `_PASSWORD` | *(empty)* | PKCS12 key store with the certificate the broker shows the MQTT broker — for a messaging broker that demands client certificates ([Security](SECURITY.md) §7d). Used only with an `ssl://` URL. |
 | `DDSR_MQTT_TLS_TRUSTSTORE` / `_PASSWORD` | *(empty)* | PKCS12 trust store with the authorities the broker believes for the MQTT broker's certificate; empty means the JVM's. |
 | `DDSR_MQTT_USERNAME` / `_PASSWORD` | *(empty)* | For an MQTT broker that asks for a name and a password. |
-| `DDSR_AMQP_URL` | *(empty)* | The same events over AMQP 0-9-1, e.g. `amqp://rabbit:5672` — published to the topic exchange `amq.topic` under the routing key `ddsr.events.<interface>`. Empty means no AMQP. Independent of `DDSR_MQTT_URL`: a broker publishes on every messaging broker it is given. |
+| `DDSR_AMQP_URL` | *(empty)* | The same events over AMQP 0-9-1, e.g. `amqp://rabbit:5672` — published to the topic exchange `amq.topic` under the routing key `ddsr.events`. Empty means no AMQP. Independent of `DDSR_MQTT_URL`: a broker publishes on every messaging broker it is given. |
 | `DDSR_AMQP_TOPIC_PREFIX`, `_CLIENT_ID`, `_EVENT_SOURCE`, `_QOS`, `_RECONNECT_*`, `_USERNAME`, `_PASSWORD`, `_TLS_*` | as their `DDSR_MQTT_` twins | The prefix is written the MQTT way (`ddsr/events`) and spelled as a routing key by the transport. The TLS stores are used with an `amqps://` URL. |
 
 Both transports run side by side: a consumer that subscribes over SSE
@@ -159,17 +161,24 @@ its scope comes from the environment, and models placed in a seed
 folder under `scopes/<scope>/` land on stage `release`:
 
 ```bash
-podman run -d --name atlas -p 8080:8080 \
+podman network create fennec
+
+podman run -d --name atlas --network fennec -p 8080:8080 \
   -e MODEL_ATLAS_SCOPE=fennec -e INITIAL_MODELS_FOLDER=/initial-models \
   -v ./initial-models:/initial-models:ro,Z \
   docker.io/eclipsefennec/model.atlas:file-snapshot
 
-podman run -d --name broker -p 8887:8887 \
+podman run -d --name broker --network fennec -p 8887:8887 \
   -e DDSR_MODELS=atlas \
   -e DDSR_MODELS_ATLAS_URI=http://atlas:8080/atlas/rest \
   -e DDSR_MODELS_ATLAS_SCOPE=fennec \
-  ... ddsr/broker
+  -e DDSR_JWT_ISSUER=… -e DDSR_JWT_JWKS_URI=… \
+  docker.io/eclipsefennec/emf.services:broker-snapshot
 ```
+
+How long the broker waits for the atlas is in the configuration
+`org.eclipse.fennec.services.models.atlas`: `connect.timeout.ms` (5000) and
+`read.timeout.ms` (10000).
 
 The broker reads through the atlas's client library and computes the
 fingerprint of every answer itself. It starts only once the atlas
@@ -295,6 +304,8 @@ a CI build read the same `Dockerfile` with the same context.
 
 ```
 push to snapshot / main
+  ├─ harness           main only: both harnesses and the RSA TCK; the
+  │                    release waits for them as well
   └─ verify            (reusable-verify, eclipse-fennec/.github)
       └─ release       (reusable-release) — build + testOSGi + export.broker + publish
           │              uploads broker.jar and the broker.rest bundle jar as "release-jars"
@@ -320,7 +331,7 @@ release keeps all of it, signed. Every file is a request, and since
 `uploads` job reads the release job's log and fails the run, naming
 every bundle that did not reach Central.
 
-All jobs but `uploads` are central workflows owned by `eclipse-fennec/.github`
+All jobs but `harness` and `uploads` are central workflows owned by `eclipse-fennec/.github`
 and pinned here by commit. This repository states only what is its own:
 the image name, the variant prefix, the build context and the two jar
 names. The tags that come out are `broker-<label>` and
@@ -343,6 +354,23 @@ Prerequisites on the repository:
 - secrets `DOCKER_USERNAME` and `DOCKER_API_TOKEN` (Docker Hub); GHCR
   uses the run's `GITHUB_TOKEN`, which is why the calling workflows
   raise `packages: write`.
+
+### What blocks a release
+
+- **Snapshots among what our bundles need at runtime**
+  (`cnf/ext/central.mvn`): Gecko Messaging 2.0.0, EMF OSGi 1.1.0
+  (`eobject.registry`), Fennec protobuf 0.1.0 and the Model Atlas client
+  0.1.0. A released bundle must not name them.
+- **OSGi Technology REST 1.3.0** is a build of our own in
+  `cnf/osgitech-local/`, which nobody outside can resolve. The step to
+  SJRWS ([#425](https://github.com/eclipse-fennec/emf.services/issues/425))
+  removes this one.
+- **Snapshots among what builds this workspace:** the bnd libraries of
+  Fennec (codec, m2x, persistence and others in `cnf/ext/central.mvn`)
+  and bnd itself with its update plugin (`gradle.properties`). A release
+  built with them cannot be built again.
+- **Dependencies without an IP review** by Eclipse:
+  `tools/restricted-dependencies.txt` has to be empty.
 
 To add a second variant, add a `docker/<variant>/` context with its
 `Dockerfile` and `prepareDocker` task, then add a second `container-*`

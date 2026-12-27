@@ -17,7 +17,7 @@ daemon; the first build downloads the BND/Maven world once.
 ```bash
 ./gradlew clean build          # Java: all bundles + unit tests
 cd ddsr-ts-client
-pnpm install && pnpm build && pnpm test
+pnpm install && pnpm build && pnpm exec vitest run
 cd ..
 ```
 
@@ -43,7 +43,7 @@ The launch already carries the MQTT event transport, asleep. Set
 `DDSR_MQTT_URL=tcp://localhost:1883` and the broker publishes its
 lifecycle events there as well as over SSE; leave it empty and the
 bundles sit idle. There is no second launch and no second image —
-[DEPLOYMENT.md](DEPLOYMENT.md) lists the five variables.
+[DEPLOYMENT.md](DEPLOYMENT.md) lists the variables.
 
 Port, bind address and the URL the broker advertises for itself are
 environment variables, so nothing has to be rebuilt to move the broker
@@ -146,7 +146,7 @@ SERVICE_URL=http://localhost:9090/payments \
 MQTT_URL=mqtt://localhost:1883 \
   pnpm exec tsx provider.ts
 
-# Java consumer
+# Java consumer, from the root of the repository
 ./gradlew :org.eclipse.fennec.services.client.java:export.client
 java -Dgosh.args=--nointeractive \
   -jar org.eclipse.fennec.services.client.java/generated/distributions/executable/client.jar

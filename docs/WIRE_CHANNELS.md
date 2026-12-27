@@ -335,7 +335,7 @@ Before the stream paths are implemented concretely, the team use case workshop c
 
 ## 12. Contract import (OpenAPI / AsyncAPI) and stub-free consumption in the v2 model
 
-Two connected ideas that the v2 channel model picks up directly. On the requirements side: `REQUIREMENTS.md` §5 (FR-Rev-OpenAPI / FR-Rev-AsyncAPI / FR-Rev-Contract-*, "dynamic (stub-free) consumption" / FR-Dynamic-*) and §8 deferred; backlog: [OPEN_ISSUES.md](OPEN_ISSUES.md) A7 (ingestion) and A8 (the dynamic consumer).
+Two connected ideas that the v2 channel model picks up directly. On the requirements side: `REQUIREMENTS.md` §5 (FR-Rev-OpenAPI / FR-Rev-AsyncAPI / FR-Rev-Contract-*, "dynamic (stub-free) consumption" / FR-Dynamic-*) and §8 deferred; backlog: the former issue list, A7 (ingestion) and A8 (the dynamic consumer).
 
 **Important:** OpenAPI and AsyncAPI are *import and description formats*, **not** a new flavor. The derived transport is an ordinary `RestFlavor` or `MessagingFlavor` — no new flavor subclass appears.
 
@@ -372,6 +372,4 @@ An imported contract is thereby immediately usable in the capability/requirement
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — where v1 stands today, especially §2.5 (the reflective proxy and the ServiceInvoker)
 - [UPDATE_POLICY.md](UPDATE_POLICY.md) — the update policy uses the stream termination from §8, and the heartbeat protocol
-- [OPEN_ISSUES.md](OPEN_ISSUES.md) — A1 (SSE/event stream), W3 (mixed body arguments), A2 (MQTT flavor), A7 (OpenAPI/AsyncAPI ingestion, → §12), A8 (the dynamic stub-free consumer, → §12)
-- [REQUIREMENTS.md](REQUIREMENTS.md) — the cross-language demo flow, the hook architecture, FR-Rev-OpenAPI/AsyncAPI and FR-Dynamic-* (→ §12)
 - OSGi Core Spec, chapter "Provide-Capability / Require-Capability" — the model for §6

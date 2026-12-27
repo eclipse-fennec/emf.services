@@ -265,7 +265,7 @@ provider builds its own:
    same client invokes providers, and a token for the broker's audience
    must not be replayable there. A provider gets a token of its own
    audience (§7b). See
-   [Client framework](CLIENT_FRAMEWORK_GUIDE.md) §5.4a.
+   [Client framework](CLIENT_FRAMEWORK_GUIDE.md#talking-to-a-secured-broker).
 
 A call to a service the caller's own framework serves skips the wire,
 not the check (#340): the client's LOCAL flavor holds the operation's

@@ -25,7 +25,7 @@ stays — a broker-as-gateway would be a different system.
 The consequence, named honestly: **acquisition is a cooperative
 protocol, not enforcement.** A consumer that has the connection
 information once can call past the broker. The acquisition stage buys
-drain semantics (`DEPRECATE_AND_DRAIN`), stale cleanup (OPEN_ISSUES C3)
+drain semantics (`DEPRECATE_AND_DRAIN`), stale cleanup
 and usage telemetry — not access control. Enforcement would be the
 provider side's business, or the hook architecture's (A3), and is
 deliberately out of scope here.
@@ -60,7 +60,7 @@ consumer that is not one.
 `ServiceReference.usingProviders` is doubly unfortunate on top of that:
 the wrong place (see above) **and the wrong type** — a consumer is not
 necessarily a `ServiceProvider`. The feature is deprecated and replaced
-by what follows (OPEN_ISSUES M5).
+by what follows.
 
 ### 3.2 Why not as a counter on the `ServiceRegistration`
 

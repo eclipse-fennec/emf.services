@@ -1,4 +1,4 @@
-Bundle-Name: Gecko DDSR Example — Java Payment Provider
+Bundle-Name: Fennec Services Example — Java Payment Provider
 Bundle-Description: \
 	A throwaway Java Payment service implementation, mirroring the \
 	TS colleague's contract: a JAX-RS resource serving the charge \

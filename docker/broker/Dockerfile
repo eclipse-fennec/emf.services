@@ -112,10 +112,8 @@ COPY --from=builder --chown=65532:65532 ${TMPDIR} ${TMPDIR}
 EXPOSE 8887 8443
 
 # The broker persists its registry as ./broker-state.xmi relative to the
-# working directory, so the working directory IS the data volume. This is
-# deliberately not a configuration: a configuration for the broker core PID
-# would re-activate the component after the catalog has already been seeded,
-# and the broker would lose its own self-publication.
+# working directory, so the working directory IS the data volume. The
+# configuration for the broker core PID that the broker needs is in the jar.
 VOLUME ["/opt/services/data"]
 WORKDIR ${DATA_DIR}
 

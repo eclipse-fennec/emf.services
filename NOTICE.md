@@ -1,4 +1,4 @@
-# Notices for Eclipse Fennec — emf.util
+# Notices for Eclipse Fennec — emf.services
 
 This content is produced and maintained by the Eclipse Fennec project.
 
@@ -27,7 +27,7 @@ SPDX-License-Identifier: EPL-2.0
 
 The project maintains the following source code repository:
 
-* https://github.com/eclipse-fennec/emf.util
+* https://github.com/eclipse-fennec/emf.services
 
 ## Third-party Content
 

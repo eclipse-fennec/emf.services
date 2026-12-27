@@ -1,4 +1,4 @@
-# Contributing to Eclipse Fennec — EMF OSGi
+# Contributing to Eclipse Fennec — Services
 
 Thank you for your interest in this project. Eclipse Fennec is an open-source
 project hosted by the [Eclipse Foundation](https://www.eclipse.org) and
@@ -67,8 +67,8 @@ We use a fork-and-pull-request workflow:
 6. **Push** to your fork and open a Pull Request against the `snapshot`
    branch. Link the PR to an existing issue when possible.
 7. **Wait for CI.** All status checks (build matrix, license header check,
-   ECA verification) must be green before review. See
-   [docs/ci.md](docs/ci.md) for what each workflow does.
+   ECA verification) must be green before review. What
+   they do is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#the-ci-pipeline).
 
 ### Sign your work
 
@@ -125,20 +125,15 @@ docker run --rm -v $(pwd):/github/workspace ghcr.io/apache/skywalking-eyes/licen
 
 Adding a new third-party library requires Eclipse IP clearance:
 
-1. Run the Eclipse Dash License Tool over the project's dependencies. From
-   the project root:
+1. Run the Eclipse Dash License Tool from the project root. It writes the
+   [`DEPENDENCIES`](DEPENDENCIES) file, which is committed:
    ```bash
-   # Generate the current dependency list
-   ./gradlew dependencies > /tmp/deps.txt
-   # Run the dash license tool
-   curl -L https://repo.eclipse.org/.../dash-licenses-cli.jar -o dash.jar
-   java -jar dash.jar /tmp/deps.txt
+   tools/dash-licenses.sh
    ```
-2. Add any newly cleared dependencies to the [`DEPENDENCIES`](DEPENDENCIES)
-   file at the repository root.
-3. For dependencies that Dash marks as "restricted", file a
-   [Contribution Questionnaire (CQ)](https://gitlab.eclipse.org/eclipsefdn/emo-team/iplab/-/issues/new)
-   with the Eclipse IP team before merging the PR.
+2. A dependency that Dash marks as "restricted" needs an IP review by
+   Eclipse; `tools/dash-licenses.sh --review` asks for it (a committer has
+   the token). Until it is approved it is listed in
+   `tools/restricted-dependencies.txt`. The check fails for one that is not.
 
 ## Coding style
 

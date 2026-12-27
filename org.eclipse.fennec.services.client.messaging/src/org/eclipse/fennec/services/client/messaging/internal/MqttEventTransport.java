@@ -176,27 +176,35 @@ public final class MqttEventTransport implements EventSource {
 		if (node != null) {
 			properties.put(FennecNode.PROPERTY, node);
 		}
-		this.registration = context.registerService(EventSource.class, this, properties);
-		LOG.info("[DDSR-MQTT] client transport connecting to " + config.broker_url()
+		ServiceRegistration<EventSource> offered = context.registerService(EventSource.class, this, properties);
+		synchronized (this) {
+			registration = offered;
+		}
+		LOG.info("[DDSR-MQTT] client transport connecting to " + link.url()
 				+ " — events over " + channels.protocol());
 		// Gave up on the broker (#297): this source hears nothing any more.
 		// It goes, and a client bound to it with it — unsatisfied, which
 		// the component runtime shows, rather than half-working.
 		link.onGivenUp(cause -> {
-			LOG.severe("[DDSR-MQTT] client transport to " + config.broker_url()
+			LOG.severe("[DDSR-MQTT] client transport to " + link.url()
 					+ " withdrawn: its connection gave up (" + cause + ")");
 			withdraw();
 		});
 	}
 
-	private synchronized void withdraw() {
-		if (registration != null) {
+	/** Unregisters without the lock: whoever is bound to this source closes what it opened then. */
+	private void withdraw() {
+		ServiceRegistration<EventSource> offered;
+		synchronized (this) {
+			offered = registration;
+			registration = null;
+		}
+		if (offered != null) {
 			try {
-				registration.unregister();
+				offered.unregister();
 			} catch (IllegalStateException alreadyGone) {
 				// The framework got there first.
 			}
-			registration = null;
 		}
 	}
 

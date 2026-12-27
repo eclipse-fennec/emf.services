@@ -565,7 +565,7 @@ reconnect the listeners hear what they missed (`REGISTERED`, or
 fingerprint; `removeEntry` returns the refusal (code 200) while
 something still implements the contract.
 
-Use `ecore.ts` for the EMF POJOs (they should be generated from the same `ddsr.ecore` we already use in Java). HTTP: `fetch` (Node 18+ / browser). XMI parsing: piggy-back on `ecore.ts` if it exposes a resource loader, otherwise a small DOM parser + factory dispatch.
+Use `ecore.ts` for the EMF POJOs (they should be generated from the same `ddsr.ecore` we already use in Java). HTTP: `fetch` (Node only: the client uses `node:crypto` and `node:https`). XMI parsing: piggy-back on `ecore.ts` if it exposes a resource loader, otherwise a small DOM parser + factory dispatch.
 
 For the TSM integration: register the `DdsrClient` as a TSM service so consumer modules can `@inject` it.
 

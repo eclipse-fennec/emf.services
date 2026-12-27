@@ -187,6 +187,12 @@ module that injects it. From a binding it also takes:
 | `typeMappings` | what a language-neutral type name is here, asked before the standard set: `instant` as `Date`, or `money.Money` as `@acme/money#Money` — the module in front of the name where it has to be imported |
 | `typeMappings` with `generated` | a class per declared error; the generated proxy throws it, so a caller catches it by `instanceof` |
 
+The text of a catalog stays text: a description cannot leave its
+comment, and an operation whose name is no TypeScript identifier is a
+quoted member (`'get-state'()`), so it is still called by its name. Two
+versions of one contract would be the same file; the generator then
+stops, and a binding names the one that is meant.
+
 The same slot must mean the same type in both languages, and the
 mapping now lives twice — `java-types.mtl` and `@ddsr/codegen`. So
 `packages/ddsr-example-stubs/binding/example-ts.xmi` renders the same

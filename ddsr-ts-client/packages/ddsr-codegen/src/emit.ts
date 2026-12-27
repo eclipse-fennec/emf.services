@@ -39,7 +39,7 @@ const HEADER = `/*
  */
 export function header(binding: Binding): string {
   if (binding.fileHeader.length === 0) return HEADER;
-  const lines = binding.fileHeader.map(line => (line === '' ? ' *' : ` * ${line}`));
+  const lines = binding.fileHeader.map(line => (line === '' ? ' *' : ` * ${inComment(line)}`));
   return ['/*', ...lines, ' */', '', HEADER].join('\n');
 }
 
@@ -151,7 +151,7 @@ export function emitConsumer(serviceInterface: ServiceInterface, binding: Bindin
   const raisedClasses = new Map<string, string>();
 
   const methods = operations.map(operation => {
-    const method = identifier(operation.name, 'operation');
+    const method = memberName(operation.name);
     const returned = slotType(operation.returnValue, binding);
     imports.add(returned);
 
@@ -265,7 +265,7 @@ export function emitModule(serviceInterface: ServiceInterface, binding: Binding 
     `import { ${name}Fingerprint, ${name}InterfaceName } from './${name}.js';`,
     `import type { ${name} as ${name}Contract } from './${name}.js';`,
     ``,
-    `/** The id ${serviceInterface.name ?? name} is injected under. */`,
+    `/** The id ${inComment(serviceInterface.name ?? name)} is injected under. */`,
     `export const ${name} = serviceId<${name}Contract>(remoteServiceId(${name}InterfaceName));`,
     ``,
     `let mirror: RemoteMirror | undefined;`,
@@ -315,7 +315,7 @@ export function emitProvider(serviceInterface: ServiceInterface, binding: Bindin
   imports.name('@ddsr/model', 'ServiceInterface');
 
   const methods = operations.map(operation => {
-    const method = identifier(operation.name, 'operation');
+    const method = memberName(operation.name);
     const returned = slotType(operation.returnValue, binding);
     imports.add(returned);
     const parameters = sortedParameters(operation).map((parameter, at, all) => {
@@ -595,7 +595,7 @@ function doc(description: string | undefined, indent: string, extra: string[] = 
   const text = (description ?? '').trim();
   if (text === '' && extra.length === 0) return '';
   const lines = [...(text === '' ? [] : wrap(text, 68)), ...extra];
-  return `${indent}/**\n${lines.map(line => `${indent} * ${line}`).join('\n')}\n${indent} */\n`;
+  return `${indent}/**\n${lines.map(line => `${indent} * ${inComment(line)}`).join('\n')}\n${indent} */\n`;
 }
 
 function wrap(text: string, width: number): string[] {
@@ -613,8 +613,25 @@ function wrap(text: string, width: number): string[] {
   return lines;
 }
 
+/**
+ * Text of the catalog inside a block comment. Whoever publishes a
+ * contract writes it, and it must not end the comment.
+ */
+function inComment(text: string): string {
+  return text.replace(/\*\//g, '*\\/').replace(/[\r\n\u2028\u2029]+/g, ' ');
+}
+
+/**
+ * An operation as a member. A call goes out under the name of the member,
+ * so one that is no identifier is quoted and not changed.
+ */
+function memberName(name: string | undefined): string {
+  if (!name) return 'operation';
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : quote(name);
+}
+
 function quote(text: string): string {
-  return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+  return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
 }
 
 /**

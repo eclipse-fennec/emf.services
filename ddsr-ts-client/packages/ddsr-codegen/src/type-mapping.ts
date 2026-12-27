@@ -130,7 +130,8 @@ export function mapEType(
   if (nsURI === ECORE_NS_URI) return { text: ECORE_DATA_TYPES[name] ?? 'unknown' };
   if (nsURI === SERVICES_NS_URI && MODEL_TYPES.has(name)) return { text: name, modelImport: name };
   const mapped = packageMappings.find(mapping => mapping.nsURI === nsURI);
-  if (mapped) return { text: name, modelImport: name, module: mapped.target };
+  // The name comes from the catalog and becomes part of an import.
+  if (mapped && name === identifier(name, '')) return { text: name, modelImport: name, module: mapped.target };
   return { text: 'unknown' };
 }
 

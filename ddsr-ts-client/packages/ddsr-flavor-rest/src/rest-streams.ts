@@ -13,9 +13,9 @@
 
 import type { ServiceOperation } from '@ddsr/model';
 import {
-  CE_TYPE_BROADCAST, CE_TYPE_INVOKE_REPLY, DdsrClientError, DdsrServiceError, DdsrTransportError, dataAsText,
-  declaredByCode, declaredCode, declaredRaisedBy, decodeResult, encodeFailure, encodeResult, newEnvelope,
-  readStructured, writeStructured,
+  CE_TYPE_BROADCAST, CE_TYPE_INVOKE_REPLY, DdsrClientError, DdsrServiceError, DdsrTransportError, asDeclared,
+  dataAsText, declaredByCode, declaredCode, declaredRaisedBy, decodeResult, encodeFailure, encodeResult, leavable,
+  newEnvelope, readStructured, stop, writeStructured,
 } from '@ddsr/client';
 
 /**
@@ -37,6 +37,8 @@ export const STREAM_MEDIA_TYPE = 'text/event-stream';
 export const EVENT_VALUE = 'value';
 export const EVENT_ERROR = 'error';
 export const EVENT_END = 'end';
+/** The largest event read where nothing else is said, in characters. */
+export const DEFAULT_MAX_EVENT_SIZE = 16 * 1024 * 1024;
 
 /** Whether an operation answers with a stream - of its own or a shared one. */
 export function streams(operation: ServiceOperation | undefined): boolean {
@@ -61,19 +63,28 @@ export interface StreamEvent {
  * The events of an SSE body, as they are asked for: the next chunk is
  * read only when the next event is wanted, so a slow reader leaves the
  * rest in the connection. Mirror of the Java `SseFrames.pumpEvents`.
+ *
+ * @throws DdsrClientError for an event larger than `maxEventSize`
+ *   characters, which would otherwise be held for as long as it grows
  */
-export async function* eventsOf(body: AsyncIterable<Uint8Array>): AsyncGenerator<StreamEvent> {
+export async function* eventsOf(
+  body: AsyncIterable<Uint8Array>, maxEventSize = DEFAULT_MAX_EVENT_SIZE,
+): AsyncGenerator<StreamEvent> {
   const decoder = new TextDecoder();
   let pending = '';
+  let size = 0;
   let data: string[] = [];
   let event: string | undefined;
   let dataSeen = false;
   for await (const chunk of body) {
+    // What is pending holds no line end, so only what came is searched.
+    let from = pending.length;
     pending += decoder.decode(chunk, { stream: true });
+    let start = 0;
     let newline: number;
-    while ((newline = pending.indexOf('\n')) >= 0) {
-      let line = pending.slice(0, newline);
-      pending = pending.slice(newline + 1);
+    while ((newline = pending.indexOf('\n', from)) >= 0) {
+      let line = pending.slice(start, newline);
+      start = from = newline + 1;
       if (line.endsWith('\r')) line = line.slice(0, -1);
       if (line === '') {
         if (dataSeen || event !== undefined) {
@@ -82,16 +93,26 @@ export async function* eventsOf(body: AsyncIterable<Uint8Array>): AsyncGenerator
         data = [];
         event = undefined;
         dataSeen = false;
+        size = 0;
       } else if (line.startsWith('event:')) {
         event = line.slice('event:'.length).trim();
       } else if (line.startsWith('data:')) {
         let value = line.slice('data:'.length);
         if (value.startsWith(' ')) value = value.slice(1);
         data.push(value);
+        size += value.length;
         dataSeen = true;
       }
+      if (size > maxEventSize) throw tooLarge(maxEventSize);
     }
+    pending = pending.slice(start);
+    if (size + pending.length > maxEventSize) throw tooLarge(maxEventSize);
   }
+}
+
+function tooLarge(maxEventSize: number): Error {
+  return new DdsrClientError(`the stream brought an event of more than ${maxEventSize} characters; the option`
+    + ' maxEventSize of the REST plugin allows larger ones');
 }
 
 /**
@@ -113,7 +134,7 @@ export async function* valuesOf(
       if (event === EVENT_ERROR) {
         throw new DdsrClientError(`the stream of ${operation.name} failed without saying why`);
       }
-      yield result.value;
+      yield asDeclared(result.value, operation.returnValue?.type);
     } else if (event === EVENT_END) {
       return;
     }
@@ -124,22 +145,38 @@ export async function* valuesOf(
 
 /**
  * A stream written as SSE events: one per value, `end` when it is over,
- * `error` with the Diagnostic when it failed. Leaving the loop over the
- * events (the caller went away) returns the stream it reads, which is
- * how the service learns that nobody listens any more.
+ * `error` with the Diagnostic when it failed. Leaving the events (the
+ * caller went away) returns the stream they are read from at once, also
+ * while a value is awaited, which is how the service learns that nobody
+ * listens any more.
  */
-export async function* framesOf(
-  operation: ServiceOperation | undefined, values: AsyncIterable<unknown>,
+export function framesOf(
+  operation: ServiceOperation | undefined, values: AsyncIterable<unknown>, log?: (message: string) => void,
+): AsyncIterableIterator<string> {
+  const source = values[Symbol.asyncIterator]();
+  return leavable(frames(operation, source, log), () => stop(source, log));
+}
+
+async function* frames(
+  operation: ServiceOperation | undefined, source: AsyncIterator<unknown>, log?: (message: string) => void,
 ): AsyncGenerator<string> {
-  try {
-    for await (const value of values) {
-      yield frame(EVENT_VALUE, message(CE_TYPE_INVOKE_REPLY, encodeResult(value)));
+  for (;;) {
+    let written: string;
+    let over = false;
+    try {
+      const next = await source.next();
+      over = next.done === true;
+      written = over ? frame(EVENT_END)
+        : frame(EVENT_VALUE, message(CE_TYPE_INVOKE_REPLY, encodeResult(next.value, operation?.returnValue?.type)));
+    } catch (failure) {
+      // A value that cannot be written leaves the source open.
+      stop(source, log);
+      written = failureFrame(operation, failure, CE_TYPE_INVOKE_REPLY);
+      over = true;
     }
-  } catch (failure) {
-    yield failureFrame(operation, failure, CE_TYPE_INVOKE_REPLY);
-    return;
+    yield written;
+    if (over) return;
   }
-  yield frame(EVENT_END);
 }
 
 /** Whether a value is a stream to be sent value by value. */
@@ -169,11 +206,20 @@ export class RestBroadcast {
     private readonly source: () => Promise<AsyncIterable<unknown>>,
     private readonly policy: string,
     private readonly size = 256,
+    private readonly log?: (message: string) => void,
   ) {}
 
-  /** One more receiver: the events of its answer. */
-  async *receiver(): AsyncGenerator<string> {
+  /**
+   * One more receiver: the events of its answer. It joins with the first
+   * event it asks for, and is gone as soon as it leaves, whether or not
+   * another value comes.
+   */
+  receiver(): AsyncIterableIterator<string> {
     const receiver = new Receiver(this.size, this.policy, this.operation);
+    return leavable(this.eventsFor(receiver), () => receiver.gone());
+  }
+
+  private async *eventsFor(receiver: Receiver): AsyncGenerator<string> {
     this.receivers.add(receiver);
     if (!this.active) {
       this.active = true;
@@ -191,7 +237,7 @@ export class RestBroadcast {
         const running = this.running;
         this.running = undefined;
         this.active = false;
-        void running?.return?.(undefined);
+        stop(running, this.log);
       }
     }
   }
@@ -205,19 +251,22 @@ export class RestBroadcast {
       return;
     }
     if (!this.active) {
-      void iterator.return?.(undefined);
+      stop(iterator, this.log);
       return;
     }
     this.running = iterator;
     try {
       for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
         if (this.running !== iterator) return;
-        const frame_ = frame(EVENT_VALUE, message(CE_TYPE_BROADCAST, encodeResult(next.value)));
+        const frame_ = frame(EVENT_VALUE, message(CE_TYPE_BROADCAST, encodeResult(next.value, this.operation?.returnValue?.type)));
         for (const receiver of this.receivers) await receiver.offer(frame_);
       }
       if (this.running === iterator) this.over(frame(EVENT_END));
     } catch (failure) {
-      if (this.running === iterator) this.over(failureFrame(this.operation, failure, CE_TYPE_BROADCAST));
+      if (this.running === iterator) {
+        stop(iterator, this.log); // a value that cannot be written leaves it open
+        this.over(failureFrame(this.operation, failure, CE_TYPE_BROADCAST));
+      }
     }
   }
 
@@ -277,11 +326,12 @@ class Receiver {
     this.notify();
   }
 
-  /** The next event to write, waiting for one; undefined once the last was taken. */
+  /** The next event to write, waiting for one; undefined once the last was taken or the receiver left. */
   async take(): Promise<string | undefined> {
-    while (this.buffer.length === 0 && this.final === undefined) {
+    while (this.buffer.length === 0 && this.final === undefined && !this.left) {
       await new Promise<void>(resolve => { this.wake = resolve; });
     }
+    if (this.left) return undefined;
     const room = this.room;
     this.room = undefined;
     room?.();
@@ -296,6 +346,7 @@ class Receiver {
     const room = this.room;
     this.room = undefined;
     room?.();
+    this.notify();
   }
 
   private notify(): void {

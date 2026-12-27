@@ -11,28 +11,51 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import type { EObject } from '@emfts/core';
-import { deserializeFromXmi } from './xmi-support.js';
+import type { ServiceOperation } from '@ddsr/model';
+import {
+  DdsrClientError, asDeclared, decodeResult, deserializeFromXmi, isEObject, resultValues,
+} from '@ddsr/client';
+import { manyValued } from './placement.js';
+import { readable } from './request-builder.js';
 
 /**
- * Parses a fetch Response into a usable result.
+ * The answer of a call as the value its contract declares.
  *
- * - application/xml → XMI deserialization → EObject(s)
- * - application/json → JSON.parse
- * - otherwise → raw text
+ * No content is no value - an empty list where the contract declares
+ * several. XML is a document: a model object, several of them in order,
+ * or a `ServiceInvocationResult` that carries several plain values. Text
+ * becomes the declared type, as it does over messaging.
+ *
+ * @param text the body, already read
  */
-export async function parseResponse(response: Response): Promise<unknown> {
-  const contentType = response.headers.get('Content-Type') ?? '';
-
+export function parseResponse(contentType: string, text: string, operation?: ServiceOperation): unknown {
+  const returned = operation?.returnValue;
+  const many = manyValued(returned);
+  if (text.trim() === '') {
+    if (many) return [];
+    // An empty text is an answer only where a text is declared.
+    return text !== '' || contentType.startsWith('text/') && returned?.type === 'string' ? text : undefined;
+  }
+  if (!readable(contentType)) {
+    throw new DdsrClientError(`${operation?.name ?? 'the call'} was answered in ${contentType}, which this client`
+      + ' cannot read; it reads XML, JSON and text');
+  }
   if (contentType.includes('xml')) {
-    const text = await response.text();
-    if (!text.trim()) return undefined;
-    return deserializeFromXmi(text);
+    const read = deserializeFromXmi(text);
+    const roots = Array.isArray(read) ? read : [read];
+    if (roots[0].eClass().getName() === 'ServiceInvocationResult' && !isTypedAsResult(returned?.eType)) {
+      const result = decodeResult(text);
+      if (result.error !== undefined) throw new DdsrClientError(`${operation?.name} failed: ${result.error}`);
+      return asDeclared(result.value, returned?.type);
+    }
+    // Many values (#302): every root of the return type, in order.
+    return many ? resultValues(roots, returned?.eType) : read;
   }
+  if (contentType.includes('json')) return JSON.parse(text);
+  return many ? text : asDeclared(text, returned?.type);
+}
 
-  if (contentType.includes('json')) {
-    return response.json();
-  }
-
-  return response.text();
+function isTypedAsResult(eType: unknown): boolean {
+  return isEObject(eType)
+    && (eType as unknown as { getName?: () => string | null }).getName?.() === 'ServiceInvocationResult';
 }

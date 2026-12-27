@@ -104,7 +104,8 @@ export function literalOf(value: unknown, declaredType: string | undefined): str
     case 'fraction':
       return String(typeof value === 'number' ? value : parsedAs(String(value), declaredType));
     case 'truth':
-      return String(value === true || value === 'true');
+      if (!/^(true|false)$/.test(String(value))) throw new DdsrClientError(`'${String(value)}' is not a ${declaredType}`);
+      return String(value);
     default:
       return String(value);
   }

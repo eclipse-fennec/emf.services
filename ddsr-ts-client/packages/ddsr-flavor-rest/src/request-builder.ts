@@ -11,11 +11,11 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import type { ServiceOperation, RestFlavor, RestOperationFlavor, RestParameterBinding } from '@ddsr/model';
+import type { Parameter, RestFlavor, RestOperationFlavor, RestParameterBinding, ServiceOperation } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import type { EObject } from '@emfts/core';
-import { encodeInvocation } from '@ddsr/client';
-import { serializeToXmi } from './xmi-support.js';
+import { DdsrClientError, encodeInvocation, isEObject, literalOf, serializeToXmi, toArray } from '@ddsr/client';
+import { bodyIsAnInvocation, boundParameter, wireNameOf } from './placement.js';
 
 export interface RestRequest {
   url: string;
@@ -38,6 +38,9 @@ export interface RestRequest {
  * query parameter. The model names BODY as the default, but there is no
  * encoding for several primitive arguments in one payload, so an
  * undeclared parameter travels the way it always has.
+ *
+ * @throws DdsrClientError for an argument the flavor has no way to carry:
+ *   nothing is left out or changed without a word
  */
 export function buildRequest(
   operation: ServiceOperation,
@@ -47,71 +50,89 @@ export function buildRequest(
 ): RestRequest {
   const base = (flavor.host ?? '') + flavor.basePath;
   const method = httpMethodString(opFlavor.method);
+  const placed = place(params, operation, opFlavor);
+  const rest = { ...placed.rest };
 
-  const placed = place(params, opFlavor);
-  params = placed.rest;
-
-  // Substitute {name}-style path templates: from the PATH bindings first,
-  // then from any remaining argument of the same name, so a flavor that
-  // declares nothing keeps working. Used arguments are consumed and do not
-  // additionally appear in the query string.
-  const usedInPath = new Set<string>();
-  const path = (opFlavor.path ?? '').replace(/\{([^}]+)\}/g, (match, key: string) => {
-    const value = placed.path[key] ?? params[key];
-    if (value === undefined || value === null) return match;
-    usedInPath.add(key);
-    return encodeURIComponent(String(value));
+  // {name}-style path templates: from the PATH bindings first, then from
+  // any undeclared argument of the same name, so a flavor that declares
+  // nothing keeps working. An argument used here is not in the query too.
+  const path = (opFlavor.path ?? '').replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = placed.path[key] ?? rest[key];
+    delete rest[key];
+    return pathSegment(operation, key, value);
   });
-  if (usedInPath.size > 0) {
-    params = Object.fromEntries(Object.entries(params).filter(([k]) => !usedInPath.has(k)));
+
+  const headers: Record<string, string> = { 'Accept': acceptOf(opFlavor) };
+  for (const [name, value] of Object.entries(placed.header)) {
+    if (value !== undefined && value !== null) headers[name] = String(value);
   }
 
-  // Use the produces hint from the OperationFlavor if available,
-  // falling back to application/xml (broker APIs use XMI).
-  const produces = opFlavor.produces;
-  const producesList = produces && typeof (produces as any).size === 'function'
-    ? Array.from({ length: (produces as any).size() }, (_, i) => (produces as any).get(i))
-    : Array.isArray(produces) ? produces : [];
-  const accept = producesList.length > 0 ? producesList[0] : 'application/xml';
-
-  const headers: Record<string, string> = {
-    'Accept': accept,
-    ...Object.fromEntries(Object.entries(placed.header).map(([k, v]) => [k, String(v)])),
-  };
-
-  // Several arguments bound to BODY are one ServiceInvocation document
-  // (#365), the shape a call has over messaging - the same rule as Java's
-  // RestPlacement.bodyIsAnInvocation.
-  if (bodyIsAnInvocation(opFlavor)) {
+  // The body: one ServiceInvocation document where several arguments are
+  // in it, the declared BODY argument, or an undeclared model object.
+  if (bodyIsAnInvocation(opFlavor, operation)) {
+    const url = appendQueryParams(operation, base + path, { ...placed.query, ...rest });
     headers['Content-Type'] = 'application/xml';
-    const body = encodeInvocation(operationOf(operation, opFlavor), placed.bodyByName);
-    const url = appendQueryParams(base + path, { ...placed.query, ...params });
-    return { url, init: { method, headers, body } };
+    requireXml(operation, opFlavor);
+    return { url, init: { method, headers, body: encodeInvocation(operationOf(operation, opFlavor), placed.body) } };
   }
-
-  // A declared BODY argument wins; otherwise an undeclared EObject is the
-  // body, as it always was.
-  const bodyObj = findEObject(placed.body) ?? findEObject(params);
-
-  if (bodyObj) {
-    headers['Content-Type'] = 'application/xml';
-    const body = serializeToXmi(bodyObj);
-    const url = appendQueryParams(base + path, { ...placed.query, ...withoutEObjects(params) });
-    return { url, init: { method, headers, body }, body: bodyObj };
+  let body: EObject | undefined;
+  for (const [name, value] of Object.entries(placed.body)) {
+    if (value === undefined || value === null) continue;
+    if (!isEObject(value)) {
+      throw new DdsrClientError(`'${name}' of ${operation.name} is bound to the body, and only a model object can`
+        + ' travel there alone; bind it to QUERY, HEADER or PATH');
+    }
+    body = value;
   }
-
-  const url = appendQueryParams(base + path, { ...placed.query, ...params });
-  return { url, init: { method, headers } };
+  const undeclared = Object.keys(rest).filter(name => isEObject(rest[name]));
+  if (undeclared.length > (body ? 0 : 1)) {
+    throw new DdsrClientError(`${operation.name} got ${undeclared.length} model objects its flavor binds to no place`
+      + ` (${undeclared.join(', ')}); a request has one body`);
+  }
+  if (undeclared.length === 1) {
+    body = rest[undeclared[0]] as EObject;
+    delete rest[undeclared[0]];
+  }
+  const url = appendQueryParams(operation, base + path, { ...placed.query, ...rest });
+  if (!body) return { url, init: { method, headers } };
+  requireXml(operation, opFlavor);
+  headers['Content-Type'] = 'application/xml';
+  return { url, init: { method, headers, body: serializeToXmi(body) }, body };
 }
 
 /**
- * Whether the body of this operation is a ServiceInvocation (#365): it is
- * when the flavor binds more than one parameter to BODY.
+ * One value as a segment of the path. `.` and `..` cannot be written as
+ * one: whatever parses the URL takes them out, and the call would go to
+ * another path.
  */
-export function bodyIsAnInvocation(opFlavor: RestOperationFlavor): boolean {
-  return toArray<RestParameterBinding>(opFlavor.parameterBindings)
-    .filter(b => b.binding === undefined || b.binding === null || b.binding === ParameterBinding.BODY)
-    .length > 1;
+function pathSegment(operation: ServiceOperation, name: string, value: unknown): string {
+  if (value === undefined || value === null || value === '') {
+    throw new DdsrClientError(`${operation.name} needs a value for '${name}', which is part of its path`);
+  }
+  const text = String(value);
+  if (text === '.' || text === '..') {
+    throw new DdsrClientError(`'${text}' cannot be the '${name}' of ${operation.name}: it is part of the path`);
+  }
+  return encodeURIComponent(text);
+}
+
+/** The first encoding the provider writes that this side reads; XML where the flavor names none. */
+function acceptOf(opFlavor: RestOperationFlavor): string {
+  const produces = toArray<string>(opFlavor.produces);
+  return produces.find(readable) ?? produces[0] ?? 'application/xml';
+}
+
+/** Whether this side can read an answer of a content type; one that names none is text. */
+export function readable(contentType: string): boolean {
+  return contentType === '' || /xml|json|^text\/|^\*/i.test(contentType);
+}
+
+/** A body is written as XML here; an operation that takes other encodings only is refused. */
+function requireXml(operation: ServiceOperation, opFlavor: RestOperationFlavor): void {
+  const consumes = toArray<string>(opFlavor.consumes);
+  if (consumes.length > 0 && !consumes.some(type => /xml|\*/i.test(type))) {
+    throw new DdsrClientError(`${operation.name} takes ${consumes.join(', ')}, and this client writes XML only`);
+  }
 }
 
 /** The operation a call names: the one given, else one of the flavor's name. */
@@ -126,76 +147,47 @@ interface Placed {
   path: Record<string, unknown>;
   query: Record<string, unknown>;
   header: Record<string, unknown>;
+  /** By parameter name; the others by their name on the wire. */
   body: Record<string, unknown>;
-  /** The BODY arguments by parameter name, for a body that is a ServiceInvocation. */
-  bodyByName: Record<string, unknown>;
   /** Arguments whose parameter carries no binding. */
   rest: Record<string, unknown>;
 }
 
 /** Sort the arguments into the places the flavor declares for them. */
-function place(params: Record<string, unknown>, opFlavor: RestOperationFlavor): Placed {
-  const placed: Placed = { path: {}, query: {}, header: {}, body: {}, bodyByName: {}, rest: {} };
-  const bindings = toArray<RestParameterBinding>(opFlavor.parameterBindings);
-
-  const operationParameters = toArray<{ name?: string }>(
-    (opFlavor.operation as { parameters?: unknown } | undefined)?.parameters
-  );
+function place(params: Record<string, unknown>, operation: ServiceOperation, opFlavor: RestOperationFlavor): Placed {
+  const placed: Placed = { path: {}, query: {}, header: {}, body: {}, rest: {} };
+  const contract = operationOf(operation, opFlavor);
+  const declared = toArray<Parameter>(contract.parameters);
+  const bindings = toArray<RestParameterBinding>(opFlavor.parameterBindings)
+    .map(binding => ({ binding, name: boundParameter(binding, contract)?.name }));
 
   for (const [name, value] of Object.entries(params)) {
-    const binding = bindings.find(b => boundParameterName(b, operationParameters) === name);
+    const type = declared.find(p => p.name === name)?.type;
+    const binding = bindings.find(b => b.name === name)?.binding;
     if (!binding) {
-      placed.rest[name] = value;
+      placed.rest[name] = isEObject(value) ? value : asText(value, type);
       continue;
     }
-    const wireName = binding.wireName && binding.wireName.trim().length > 0 ? binding.wireName : name;
+    const wireName = wireNameOf(binding, name);
     switch (binding.binding) {
-      case ParameterBinding.PATH: placed.path[wireName] = value; break;
-      case ParameterBinding.QUERY: placed.query[wireName] = value; break;
-      case ParameterBinding.HEADER: placed.header[wireName] = value; break;
-      default:
-        placed.body[wireName] = value;
-        placed.bodyByName[name] = value;
-        break;
+      case ParameterBinding.PATH: placed.path[wireName] = asText(value, type); break;
+      case ParameterBinding.QUERY: placed.query[wireName] = asText(value, type); break;
+      case ParameterBinding.HEADER: placed.header[wireName] = asText(value, type); break;
+      default: placed.body[name] = value; break;
     }
   }
   return placed;
 }
 
-/**
- * The name of the parameter a binding refers to. It reaches a consumer as
- * an unresolved proxy: the flavor travels in the lookup envelope while the
- * contract stays behind its catalog URL, so the reference is a
- * cross-document one and its fragment is positional
- * (`…#//@operations.N/@parameters.M`). Resolving it by position against
- * the operation the flavor already points at keeps the binding readable
- * without fetching the contract — the same positional rule the rest of
- * this wire format uses, and the mirror of the Java side.
- */
-function boundParameterName(
-  binding: RestParameterBinding,
-  operationParameters: { name?: string }[]
-): string | undefined {
-  const bound = binding.parameter as
-    { name?: string; eProxyURI?: () => { toString(): string } | null } | undefined;
-  if (bound?.name) return bound.name;
-
-  const proxyURI = bound?.eProxyURI?.();
-  if (!proxyURI) return undefined;
-  const match = /@parameters\.(\d+)$/.exec(proxyURI.toString());
-  if (!match) return undefined;
-  return operationParameters[Number(match[1])]?.name;
-}
-
-/** Convert an EList or array-like to a plain array. */
-function toArray<T>(list: unknown): T[] {
-  if (!list) return [];
-  if (Array.isArray(list)) return list;
-  if (typeof (list as any).size === 'function') {
-    const size = (list as any).size();
-    return Array.from({ length: size }, (_, i) => (list as any).get(i) as T);
+/** A plain argument in the text of its declared type, each value of several. */
+function asText(value: unknown, type: string | undefined): unknown {
+  if (value === undefined || value === null) return undefined;
+  if (value instanceof Uint8Array) return Array.from(value, one => String((one << 24) >> 24));
+  if (Array.isArray(value)) return value.map(one => (one === undefined || one === null ? one : asText(one, type)));
+  if (isEObject(value)) {
+    throw new DdsrClientError('a model object travels in the body of a request, not in its path, query or headers');
   }
-  return [];
+  return literalOf(value, type ?? (typeof value === 'bigint' ? 'long' : undefined));
 }
 
 function httpMethodString(method: HttpMethod): string {
@@ -209,33 +201,18 @@ function httpMethodString(method: HttpMethod): string {
   }
 }
 
-function appendQueryParams(url: string, params: Record<string, unknown>): string {
+function appendQueryParams(operation: ServiceOperation, url: string, params: Record<string, unknown>): string {
   const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null);
   if (entries.length === 0) return url;
   // Several values are the parameter repeated, one value each (#361) —
   // what the dispatchers read as a list.
   const qs = entries
-    .flatMap(([k, v]) => (Array.isArray(v) ? v : [v])
-      .map(one => `${encodeURIComponent(k)}=${encodeURIComponent(String(one))}`))
+    .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map(one => {
+      if (one === undefined || one === null) {
+        throw new DdsrClientError(`'${k}' of ${operation.name} holds an empty value, which a query cannot say`);
+      }
+      return `${encodeURIComponent(k)}=${encodeURIComponent(String(one))}`;
+    }))
     .join('&');
   return url + (url.includes('?') ? '&' : '?') + qs;
-}
-
-function withoutEObjects(params: Record<string, unknown>): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(params)) {
-    if (!(v && typeof v === 'object' && 'eClass' in v)) {
-      result[k] = v;
-    }
-  }
-  return result;
-}
-
-function findEObject(params: Record<string, unknown>): EObject | undefined {
-  for (const value of Object.values(params)) {
-    if (value && typeof value === 'object' && 'eClass' in value && typeof (value as EObject).eClass === 'function') {
-      return value as EObject;
-    }
-  }
-  return undefined;
 }

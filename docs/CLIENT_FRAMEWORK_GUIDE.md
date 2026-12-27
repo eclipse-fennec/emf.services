@@ -693,7 +693,9 @@ const payments = {
 // REST: the flavor says where each argument travels, and this reads it
 // back with the same statements a consumer writes a request by.
 const dispatch = restDispatcher(restFlavor, payments, { basePath });
-createServer((request, response) => { /* hand the four fields over */ });
+// Hand the four fields over and write the answer. Catch what dispatch()
+// rejects with: in Node an unhandled rejection ends the process.
+createServer((request, response) => { /* dispatch(…).then(…).catch(…) */ });
 
 // MQTT: the contract says what the operations are called and in which
 // order their arguments come.
@@ -702,7 +704,8 @@ new MqttOperationServer(mqttFlavor, operationHandlers(contract, payments));
 
 `restDispatcher` answers `undefined` when no operation of the flavor
 matches, so a host keeps its own routes. A missing required argument is
-a 400, a failing implementation a 500, no result a 204 — the same
+a 400, and so is one that is not of its declared type; one left out gets
+the default the contract declares. A failing implementation is a 500, no result a 204 — the same
 answers the Java dispatcher gives, because they are HTTP's and not a
 language's.
 

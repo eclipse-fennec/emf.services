@@ -55,7 +55,10 @@ final class Liveness {
 
 	private final SupervisedProviders supervised;
 
-	Liveness(BrokerState state, Announcements announcements, Retirement retirement) {
+	private final BrokerLimits limits;
+
+	Liveness(BrokerState state, Announcements announcements, Retirement retirement, BrokerLimits limits) {
+		this.limits = limits;
 		this.state = state;
 		this.announcements = announcements;
 		this.retirement = retirement;
@@ -64,8 +67,8 @@ final class Liveness {
 
 	/**
 	 * Provider liveness (#52): the last heartbeat per registration and
-	 * the interval the provider promised. Opt-in — only registrations
-	 * that heartbeat are in here. Runtime state like the sessions; after
+	 * the interval the provider promised, with its publish or its first
+	 * heartbeat. Opt-in — only registrations that heartbeat are in here. Runtime state like the sessions; after
 	 * a broker restart {@link #resume} arms what was supervised before.
 	 */
 	private final Map<ServiceRegistration, ProviderLease> providerLeases = new IdentityHashMap<>();
@@ -90,7 +93,8 @@ final class Liveness {
 			for (ServiceRegistration registration : state.registrations()) {
 				Long interval = supervised.intervalOf(registration);
 				if (interval != null) {
-					providerLeases.put(registration, new ProviderLease(now, interval));
+					providerLeases.put(registration, new ProviderLease(now,
+							Math.min(interval, limits.heartbeatIntervalSeconds())));
 				}
 			}
 			if (!providerLeases.isEmpty()) {
@@ -108,14 +112,39 @@ final class Liveness {
 		supervised.keep(intervals);
 	}
 
+	/** Why a provider cannot be supervised by this interval, or {@code null}. */
+	Diagnostic intervalRefusal(long intervalSeconds) {
+		if (intervalSeconds <= 0) {
+			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_HEARTBEAT_INVALID,
+					"the heartbeat interval must be positive, got " + intervalSeconds);
+		}
+		if (intervalSeconds > limits.heartbeatIntervalSeconds()) {
+			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_HEARTBEAT_INVALID,
+					"a heartbeat interval of " + intervalSeconds + " s is longer than this broker takes, "
+							+ limits.heartbeatIntervalSeconds() + " s (" + BrokerLimits.HEARTBEAT_INTERVAL + ")");
+		}
+		return null;
+	}
+
+	/**
+	 * Supervises a registration from its publish on, for a provider that
+	 * said its interval with it: one that stops before its first heartbeat
+	 * is lost like any other.
+	 */
+	void arm(ServiceRegistration registration, long intervalSeconds, Change change) {
+		providerLeases.put(registration, new ProviderLease(state.clock().now(), intervalSeconds));
+		change.undo(() -> providerLeases.remove(registration));
+		change.onceSaved(this::keepSupervised);
+	}
+
 	Diagnostic heartbeat(String referenceId, long intervalSeconds) {
 		if (referenceId == null || referenceId.isBlank()) {
 			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_NOT_PUBLISHED,
 					"referenceId must not be null or blank");
 		}
-		if (intervalSeconds <= 0) {
-			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_HEARTBEAT_INVALID,
-					"intervalSeconds must be positive, got " + intervalSeconds);
+		Diagnostic invalid = intervalRefusal(intervalSeconds);
+		if (invalid != null) {
+			return invalid;
 		}
 		state.writeLock().lock();
 		try {
@@ -133,14 +162,16 @@ final class Liveness {
 			if (refused != null) {
 				return refused;
 			}
-			boolean armed = providerLeases.containsKey(registration);
-			providerLeases.put(registration, new ProviderLease(state.clock().now(), intervalSeconds));
-			if (!armed) {
+			ProviderLease before = providerLeases.put(registration,
+					new ProviderLease(state.clock().now(), intervalSeconds));
+			if (before == null) {
 				LOG.info("[DDSR] provider liveness armed for " + BrokerState.identityOf(registration)
 						+ " — lost after " + (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
 			}
 			// No persist of the registry and no event; the promise is written once.
-			keepSupervised();
+			if (before == null || before.intervalSeconds() != intervalSeconds) {
+				keepSupervised();
+			}
 			return DdsrDiagnostics.ok("heartbeat accepted, lost after "
 					+ (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
 		} finally {

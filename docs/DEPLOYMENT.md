@@ -78,6 +78,7 @@ interpolation plugin. The defaults are the ones
 | `DDSR_MODELS_ATLAS_URI` | *(empty)* | Base URI of the Model Atlas REST API, e.g. `http://atlas:8080/atlas/rest`. Empty means no atlas source, without an error; with `DDSR_MODELS=atlas` the broker then waits for one. |
 | `DDSR_MODELS_ATLAS_SCOPE` | *(empty)* | The atlas scope the payload models are read from. Required with a URI. |
 | `DDSR_MODELS_ATLAS_STAGE` | `release` | The stage a model must have reached in the atlas before a contract may pin it. |
+| `DDSR_HEARTBEAT_INTERVAL_MAX_SECONDS` | `86400` | The longest interval a provider may promise its heartbeats in; one that promises a longer one is refused with `400`. `0` sets no limit. |
 | `DDSR_DOMAIN` | *(empty)* | The one domain this broker serves — a tenant, a topology (see [Security](SECURITY.md) §3). Which callers belong to it is the verifier's issuer and audience below; the name is written onto every registration and session. Empty is the single default domain. |
 | `DDSR_AUTH_MODE` | `bearer` | `bearer`, `mtls` or `none`. Bearer needs the verifier below, `mtls` HTTPS with client certificates (the `DDSR_HTTPS_*` and `DDSR_MTLS_*` rows); `none` is an open broker, meant for development. See [Security](SECURITY.md) §7a and §7d. |
 | `DDSR_JWT_ISSUER` | *(empty)* | The token issuer the broker trusts (`iss`), e.g. a Keycloak realm URL. Empty means no verifier — and in bearer mode a broker that serves nothing. |

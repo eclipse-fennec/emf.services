@@ -50,10 +50,18 @@ class ProviderImplHeartbeatTest {
 		final List<String> heartbeats = new ArrayList<>();
 		final List<Long> intervals = new ArrayList<>();
 		final Deque<Diagnostic> heartbeatAnswers = new ArrayDeque<>();
+		final List<Integer> promised = new ArrayList<>();
 		int publishCalls;
 		/** What the broker lists after a publish: the lookup fake mirrors it. */
 		FakeLookup lookup;
 		String assignOnPublish = "ref-1";
+
+		@Override
+		public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+				int heartbeatIntervalSeconds) {
+			promised.add(heartbeatIntervalSeconds);
+			return publishImplementation(provider, implementation);
+		}
 
 		@Override
 		public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
@@ -139,6 +147,18 @@ class ProviderImplHeartbeatTest {
 		assertThat(owner.heartbeatAll(30)).isEqualTo(1);
 		assertThat(broker.heartbeats).containsExactly("ref-1");
 		assertThat(broker.intervals).containsExactly(30L);
+	}
+
+	@Test
+	void thePublishSaysHowOftenTheProviderWillHeartbeat() {
+		ServiceProvider provider = provider("payments-java");
+		FakeImplementations broker = new FakeImplementations();
+		FakeLookup lookup = new FakeLookup(provider);
+		broker.lookup = lookup;
+
+		new ProviderImpl(broker, lookup, 30).publish(provider, implementation(provider));
+
+		assertThat(broker.promised).containsExactly(30);
 	}
 
 	/** Holds every implementation it was sent, each under a reference of its own. */

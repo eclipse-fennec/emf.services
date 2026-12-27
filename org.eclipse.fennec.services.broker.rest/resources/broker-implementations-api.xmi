@@ -15,10 +15,12 @@
             method="POST" path="/" returnCodes="200" produces="application/xml" consumes="application/xml"
             operation="/1/@operations.0">
           <parameterBindings parameter="/1/@operations.0/@parameters.0" binding="BODY"/>
+          <parameterBindings parameter="/1/@operations.0/@parameters.1" binding="QUERY"/>
           <exceptionBindings exception="/1/@exceptions.0" status="422"/>
           <exceptionBindings exception="/1/@exceptions.1" status="403"/>
           <exceptionBindings exception="/1/@exceptions.3" status="409"/>
           <exceptionBindings exception="/1/@exceptions.4" status="503"/>
+          <exceptionBindings exception="/1/@exceptions.5" status="400"/>
         </operationFlavors>
         <operationFlavors xsi:type="services:RestOperationFlavor" name="modifyImplementation"
             method="PUT" path="/" returnCodes="200" produces="application/xml" consumes="application/xml"
@@ -56,12 +58,14 @@
   <services:ServiceInterface name="BrokerImplementations" version="1.0.0"
       description="What a provider does with the broker: announce an implementation, change it in place, take it back. Every one of them carries the provider document itself — the broker reads the single implementation inside it.">
     <security authenticated="true" scopes="service-provider"/>
-    <operations name="publishImplementation" exceptions="/1/@exceptions.0 /1/@exceptions.1 /1/@exceptions.3 /1/@exceptions.4"
+    <operations name="publishImplementation" exceptions="/1/@exceptions.0 /1/@exceptions.1 /1/@exceptions.3 /1/@exceptions.4 /1/@exceptions.5"
         description="Announce one implementation of a contract that is in the catalog. Announcing the identical implementation again is the same registration, not a second one.">
       <parameters name="provider" index="0"
           description="The provider document, carrying exactly one implementation. Contracts it references may travel as sibling roots.">
         <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/services/1.0#//ServiceProvider"/>
       </parameters>
+      <parameters name="heartbeatIntervalSeconds" index="1" type="int" optional="true"
+          description="How often the provider will send a heartbeat. The broker supervises it from this call on and declares it lost after two missed intervals. Absent: supervised from its first heartbeat, or never."/>
       <returnValue name="result" description="What the broker made of it.">
         <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/services/1.0#//Diagnostic"/>
       </returnValue>
@@ -106,6 +110,10 @@
     <exceptions name="PersistenceFailed" type="PersistenceFailed"
         description="The broker could not write its registry; nothing was changed.">
       <properties xsi:type="services:IntProperty" name="code" value="500"/>
+    </exceptions>
+    <exceptions name="HeartbeatInvalid" type="HeartbeatInvalid"
+        description="The interval is not one the broker accepts.">
+      <properties xsi:type="services:IntProperty" name="code" value="215"/>
     </exceptions>
   </services:ServiceInterface>
 </xmi:XMI>

@@ -26,6 +26,7 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -63,8 +64,17 @@ public final class ImplementationsHttpProxy implements BrokerImplementations {
 
 	@Override
 	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
+		return publishImplementation(provider, implementation, 0);
+	}
+
+	@Override
+	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds) {
+		WebTarget implementations = tx.target().path("implementations");
+		WebTarget target = heartbeatIntervalSeconds <= 0 ? implementations
+				: implementations.queryParam("heartbeatIntervalSeconds", heartbeatIntervalSeconds);
 		Response r = tx.send("BrokerImplementations/publishImplementation",
-				tx.target().path("implementations").request(MediaType.APPLICATION_XML),
+				target.request(MediaType.APPLICATION_XML),
 				request -> request.post(bodyFor(provider, implementation)));
 		return CatalogHttpProxy.readDiagnostic(r);
 	}

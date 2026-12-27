@@ -113,7 +113,7 @@ For the manual build the table below is the source of truth. **If the broker's s
 
 | Method | Path | Request body | Response body | Status codes |
 |---|---|---|---|---|
-| POST | `/implementations` | `<services:ServiceProvider>` containing **exactly one** `<implementations>` child | `Diagnostic` | 200 / 200+WARNING (deprecated iface) / 403 (ownership) / 422 (iface not in catalog) |
+| POST | `/implementations?heartbeatIntervalSeconds=N` (optional) | `<services:ServiceProvider>` containing **exactly one** `<implementations>` child | `Diagnostic` | 200 / 200+WARNING (deprecated iface) / 403 (ownership) / 422 (iface not in catalog) |
 | DELETE | `/implementations` | same shape: provider with the impl to withdraw | `Diagnostic` | 200 / 403 / 404 |
 | PUT | `/references/{referenceId}/heartbeat?intervalSeconds=N` | none | `Diagnostic` | 200 / 404 (broker lost the registration → publish again) / 400 (bad interval) — provider liveness (#52), sent by the SDKs on a timer |
 
@@ -212,7 +212,8 @@ Internally `publish(...)` does:
 
 **Provider liveness (#52).** Every live `Registration` is heartbeated on a
 timer (`provider_heartbeat_seconds`, PID `org.eclipse.fennec.services.client`,
-default 30; TS: `providerHeartbeatSeconds`). The broker retires a
+default 30; TS: `providerHeartbeatSeconds`). The interval goes with the
+publish, so the broker counts from there. It retires a
 registration after two missed heartbeats with `PROVIDER_LOST`, so a
 provider that dies without its shutdown hook disappears from lookups
 within roughly `2 × interval` plus the broker's sweep. A registration the

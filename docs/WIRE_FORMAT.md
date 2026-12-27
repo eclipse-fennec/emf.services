@@ -26,7 +26,7 @@ Base URL: `http://<host>:8887/ddsr/rest` — everything speaks
 | `POST /catalog` | add a catalog entry | idempotent for identical content; a different contract under the same name **coexists**; the OK diagnostic returns the broker-computed sd1 |
 | `PUT /catalog/{name}/deprecate` | soft-deprecate | optional body with `deprecationReason`/`replacedBy`; optional `?fingerprint=` |
 | `DELETE /catalog/{name}` | remove an entry | strict-reject while live (or cold-cached) implementations reference it; optional `?fingerprint=` |
-| `POST /implementations` | publish an implementation | body: `ServiceProvider` (with exactly one implementation) + contract siblings; response: `Diagnostic` |
+| `POST /implementations?heartbeatIntervalSeconds=N` | publish an implementation | the parameter is optional: a provider that will send heartbeats says how often, and is supervised from this call on; body: `ServiceProvider` (with exactly one implementation) + contract siblings; response: `Diagnostic` |
 | `PUT /implementations` | **modify in place** | same body as publish; the broker keeps the reference id and every lease and emits `MODIFIED` — consumers refresh, they do not rebind. The implemented contracts must be the same catalog entries: a changed contract answers **409** (code 214), that is a publish |
 | `POST /implementations/withdraw` | **canonical withdraw** | a POST, not a body-carrying DELETE — Jersey's client refuses DELETE-with-entity, which silently broke the DELETE variant for the Java client |
 | `DELETE /implementations` | legacy withdraw | kept for wire compatibility; do not use from Jersey clients |

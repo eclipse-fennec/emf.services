@@ -195,6 +195,11 @@ public final class Derivation {
 		// By certificate the broker is shown the supplier that has none.
 		rest.put("broker.tokens.target", tokens(identity.callsWithToken() && !identity.brokerByCertificate()));
 		rest.put("provider.tokens.target", tokens(identity.callsWithToken()));
+		// Only where it allows more: a node that takes small calls still has
+		// to read what the broker answers.
+		if (settings.maxBodyBytes() > DEFAULT_BODY_BYTES) {
+			rest.put(MAX_BODY_BYTES, String.valueOf(settings.maxBodyBytes()));
+		}
 		plan.add(DerivedConfiguration.of(CLIENT_REST_PID, Map.copyOf(rest)));
 		Map<String, Object> client = new LinkedHashMap<>();
 		client.put("provider.heartbeat.seconds", String.valueOf(settings.heartbeatSeconds()));
@@ -462,6 +467,9 @@ public final class Derivation {
 
 	/** The largest body a node takes — the same key on every part that reads one. */
 	static final String MAX_BODY_BYTES = "max.body.bytes";
+
+	/** What every part reads of a document when nobody names a limit. */
+	private static final long DEFAULT_BODY_BYTES = 1024 * 1024;
 
 	/**
 	 * The target that selects a token supplier by what it says it is

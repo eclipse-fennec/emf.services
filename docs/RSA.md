@@ -517,8 +517,8 @@ back to XMI. Scenario S of the harness is that call.
 above it (413 over REST). A node that takes larger models says so on
 its role: `"max.body.bytes": 33554432` on the provider raises what its
 exports read — over REST the request body, over a messaging broker the
-call's document and what the connection carries; on the consumer it
-raises what an answer over a messaging broker may be. Zero, the
+call's document and what the connection carries. On either role it
+raises what an answer may be that this node reads. Zero, the
 default, leaves the megabyte
 ([Transports](TRANSPORTS.md#how-large-a-body-may-be)).
 

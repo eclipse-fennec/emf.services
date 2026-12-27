@@ -186,7 +186,13 @@ public final class XmiCodec {
 	/** Reads one root in the encoding the content type names; {@code null} is XMI. */
 	public static EObject read(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects, String contentType)
 			throws IOException {
-		return readGuarded(in, rsObjects, contentType, res -> {
+		return read(in, rsObjects, contentType, WireBody.MAX_BYTES);
+	}
+
+	/** The same, with the limit the caller is prepared to hold (#219). */
+	public static EObject read(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects, String contentType,
+			long maxBytes) throws IOException {
+		return readGuarded(in, rsObjects, contentType, maxBytes, res -> {
 			if (res.getContents().isEmpty()) {
 				throw new XmiCodecException(XmiCodecException.Reason.EMPTY, "XMI body is empty");
 			}
@@ -259,11 +265,6 @@ public final class XmiCodec {
 	 * {@code EcoreUtil.resolveAll} free to fetch whatever the document
 	 * points at.
 	 */
-	private static <T> T readGuarded(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects,
-			String contentType, ResourceReader<T> reader) throws IOException {
-		return readGuarded(in, rsObjects, contentType, WireBody.MAX_BYTES, reader);
-	}
-
 	private static <T> T readGuarded(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects,
 			String contentType, long maxBytes, ResourceReader<T> reader) throws IOException {
 		ResourceSet rs = rsObjects.getService();

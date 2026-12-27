@@ -20,6 +20,7 @@ import java.lang.reflect.Type;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.eclipse.fennec.services.xmi.codec.XmiCodecException;
 import org.osgi.service.component.ComponentServiceObjects;
@@ -51,8 +52,16 @@ public class XmiMessageBodyReader implements MessageBodyReader<EObject> {
 
 	private final ComponentServiceObjects<ResourceSet> rsObjects;
 
+	private final long maxBytes;
+
 	public XmiMessageBodyReader(ComponentServiceObjects<ResourceSet> rsObjects) {
+		this(rsObjects, 0);
+	}
+
+	/** @param maxBytes the largest document read; not positive is the default ({@link WireBody#MAX_BYTES}) */
+	public XmiMessageBodyReader(ComponentServiceObjects<ResourceSet> rsObjects, long maxBytes) {
 		this.rsObjects = rsObjects;
+		this.maxBytes = maxBytes;
 	}
 
 	@Override
@@ -66,7 +75,7 @@ public class XmiMessageBodyReader implements MessageBodyReader<EObject> {
 			throws IOException, WebApplicationException {
 		EObject root;
 		try {
-			root = XmiCodec.read(entityStream, rsObjects, contentTypeOf(mediaType));
+			root = XmiCodec.read(entityStream, rsObjects, contentTypeOf(mediaType), maxBytes);
 		} catch (XmiCodecException refusal) {
 			throw XmiHttpErrors.toHttp(refusal);
 		}

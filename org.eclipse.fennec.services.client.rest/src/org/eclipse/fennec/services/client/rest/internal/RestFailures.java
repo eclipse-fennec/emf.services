@@ -42,6 +42,11 @@ final class RestFailures {
 				: DdsrException.unanswered(message, failure, repeatable(method));
 	}
 
+	/** An answer began and did not come completely: the call was carried out, or is being. */
+	static DdsrException brokenOff(RuntimeException failure, HttpMethod method) {
+		return DdsrException.unanswered(failure.getMessage(), failure, method == null || repeatable(method));
+	}
+
 	/** The methods that mean the same carried out twice (RFC 9110 §9.2.2). */
 	static boolean repeatable(HttpMethod method) {
 		return method == HttpMethod.GET || method == HttpMethod.HEAD || method == HttpMethod.PUT

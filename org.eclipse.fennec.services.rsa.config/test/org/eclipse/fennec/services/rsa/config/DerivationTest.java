@@ -371,6 +371,12 @@ class DerivationTest {
 				.as("nobody named a limit, so the default of the part applies").doesNotContainKey("max.body.bytes");
 		assertThat(byLabel(Derivation.forProvider(provider().withMaxBodyBytes(8_000_000)),
 				Derivation.DISTRIBUTION_PID).properties()).containsEntry("max.body.bytes", "8000000");
+		assertThat(byLabel(Derivation.forProvider(provider().withMaxBodyBytes(8_000_000)),
+				Derivation.CLIENT_REST_PID).properties())
+				.as("and what this node reads of an answer over REST").containsEntry("max.body.bytes", "8000000");
+		assertThat(byLabel(Derivation.forProvider(provider().withMaxBodyBytes(1000)),
+				Derivation.CLIENT_REST_PID).properties())
+				.as("small calls do not make the broker's answers small").doesNotContainKey("max.body.bytes");
 
 		List<DerivedConfiguration> overMqtt = Derivation.forProvider(mqttProvider().withMaxBodyBytes(8_000_000));
 		assertThat(byLabel(overMqtt, Derivation.CONNECTION_MESSAGING_PID).properties())

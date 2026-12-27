@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.emf.common.util.BasicEList;
+import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -152,6 +155,50 @@ public final class XmiCodec {
 		}
 	}
 
+	/**
+	 * The document being written. It lists its roots without becoming
+	 * their resource, so that an object handed over to be written is not
+	 * changed by it: it can be written again, and by several threads at
+	 * once.
+	 */
+	private static final class WrittenResource extends WireResource {
+
+		private final EList<EObject> roots;
+
+		private final Map<EObject, Integer> positions = new IdentityHashMap<>();
+
+		WrittenResource(URI uri, Collection<? extends EObject> roots) {
+			super(uri);
+			this.roots = new BasicEList<>(roots);
+			for (int i = 0; i < this.roots.size(); i++) {
+				positions.putIfAbsent(this.roots.get(i), i);
+			}
+		}
+
+		@Override
+		public EList<EObject> getContents() {
+			// asked by the constructor of the superclass as well
+			return roots == null ? super.getContents() : roots;
+		}
+
+		@Override
+		public String getURIFragment(EObject eObject) {
+			InternalEObject at = (InternalEObject) eObject;
+			StringBuilder path = new StringBuilder();
+			Integer position = positions.get(at);
+			while (position == null) {
+				InternalEObject container = at.eInternalContainer();
+				if (container == null) {
+					return "/-1";
+				}
+				path.insert(0, "/" + container.eURIFragmentSegment(at.eContainingFeature(), at));
+				at = container;
+				position = positions.get(at);
+			}
+			return "/" + (roots.size() > 1 ? position.toString() : "") + path;
+		}
+	}
+
 	public static void write(OutputStream out, ComponentServiceObjects<ResourceSet> rsObjects, EObject... roots)
 			throws IOException {
 		write(out, rsObjects, Arrays.asList(roots));
@@ -165,6 +212,11 @@ public final class XmiCodec {
 	/**
 	 * Writes the roots in the encoding the content type names.
 	 *
+	 * <p>What is handed over is never changed. Roots that belong to nobody
+	 * are written as they are; as soon as one of them has a resource or a
+	 * container, all are written from one set of copies, so that they still
+	 * refer to each other inside the document.
+	 *
 	 * @param contentType the encoding to write, or {@code null} for XMI
 	 * @throws XmiCodecException when nothing is registered for that
 	 *         content type — better than quietly writing XMI under
@@ -172,21 +224,39 @@ public final class XmiCodec {
 	 */
 	public static void write(OutputStream out, ComponentServiceObjects<ResourceSet> rsObjects,
 			String contentType, Collection<? extends EObject> roots) throws IOException {
+		boolean xml = contentType == null || contentType.isBlank() || isXml(contentType);
+		// Another encoding asks each object for its resource, so it needs
+		// one of its own; XMI can be written without.
+		Collection<? extends EObject> written = !xml || roots.stream().anyMatch(XmiCodec::belongsToSomebody)
+				? copiesOf(roots)
+				: roots;
 		ResourceSet rs = rsObjects.getService();
 		try {
-			Resource res = wireResource(rs, contentType);
-			rs.getResources().add(res);
-			for (EObject eo : roots) {
-				// Containment is exclusive — if the caller hands us a live
-				// object we copy it so we don't steal it out of its
-				// resource. Free-floating roots (e.g. Copier output) are
-				// added directly.
-				res.getContents().add(eo.eResource() == null ? eo : EcoreUtil.copy(eo));
+			if (xml) {
+				Resource res = new WrittenResource(WIRE_URI, written);
+				rs.getResources().add(res);
+				res.save(out, Map.of(XMIResource.OPTION_ENCODING, "UTF-8"));
+			} else {
+				Resource res = wireResource(rs, contentType);
+				rs.getResources().add(res);
+				res.getContents().addAll(written);
+				res.save(out, Map.of());
 			}
-			res.save(out, res instanceof XMIResource ? Map.of(XMIResource.OPTION_ENCODING, "UTF-8") : Map.of());
 		} finally {
 			rsObjects.ungetService(rs);
 		}
+	}
+
+	private static boolean belongsToSomebody(EObject root) {
+		return root.eResource() != null || root.eContainer() != null;
+	}
+
+	/** One copier for all of them, and no reference is resolved on the way. */
+	private static Collection<EObject> copiesOf(Collection<? extends EObject> roots) {
+		EcoreUtil.Copier copier = new EcoreUtil.Copier(false);
+		Collection<EObject> copies = copier.copyAll(roots);
+		copier.copyReferences();
+		return copies;
 	}
 
 	public static EObject read(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects) throws IOException {

@@ -29,19 +29,23 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.impl.EFactoryImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
@@ -231,6 +235,61 @@ class GuardedDocumentTest {
 				+ "</eAnnotations></eClassifiers>")).hasMessageContaining("never read");
 	}
 
+	/** What EMF generates for a package with a data type of {@code byte[]}: the conversion it inherits deserialises. */
+	private static final class GeneratedLike extends EFactoryImpl {
+
+		@Override
+		public Object createFromString(EDataType type, String literal) {
+			return type.getInstanceClass().isArray() ? createFromString(literal) : super.createFromString(type, literal);
+		}
+
+		@Override
+		public String convertToString(EDataType type, Object value) {
+			return type.getInstanceClass().isArray() ? convertToString(value) : super.convertToString(type, value);
+		}
+	}
+
+	private EPackage withOctets() {
+		EDataType octets = EcoreFactory.eINSTANCE.createEDataType();
+		octets.setName("Octets");
+		octets.setInstanceClass(byte[].class);
+		EAttribute a = EcoreFactory.eINSTANCE.createEAttribute();
+		a.setName("a");
+		a.setEType(octets);
+		EClass c = EcoreFactory.eINSTANCE.createEClass();
+		c.setName("C");
+		c.getEStructuralFeatures().add(a);
+		EPackage model = EcoreFactory.eINSTANCE.createEPackage();
+		model.setName("m");
+		model.setNsPrefix("m");
+		model.setNsURI("urn:octets");
+		model.getEClassifiers().addAll(List.of(octets, c));
+		model.setEFactoryInstance(new GeneratedLike());
+		return model;
+	}
+
+	@Test
+	void anArrayOfAGeneratedTypeIsReadAndNothingElseInItsPlace() throws IOException {
+		EPackage model = withOctets();
+		EPackage.Registry.INSTANCE.put("urn:octets", model);
+		try {
+			EObject written = EcoreUtil.create((EClass) model.getEClassifier("C"));
+			written.eSet(written.eClass().getEStructuralFeature("a"), new byte[] { 0, -84, -19, 127 });
+
+			EObject arrived = read(write(written)).get(0);
+
+			assertThat((byte[]) arrived.eGet(arrived.eClass().getEStructuralFeature("a")))
+					.containsExactly(0, -84, -19, 127);
+			for (String other : List.of(serialised(), serialised().toUpperCase(Locale.ROOT))) {
+				assertThatThrownBy(() -> read(HEAD + "<m:C xmlns:m=\"urn:octets\" a=\"" + other + "\"/></xmi:XMI>"))
+						.isInstanceOf(XmiCodecException.class);
+			}
+		} finally {
+			EPackage.Registry.INSTANCE.remove("urn:octets");
+		}
+		assertThat(DESERIALISED).hasValue(0);
+	}
+
 	// ---- cost ----------------------------------------------------------
 
 	@Test
@@ -340,5 +399,42 @@ class GuardedDocumentTest {
 
 		assertThatThrownBy(() -> EcoreDocuments.read(document.getBytes(StandardCharsets.UTF_8), URI.createURI("urn:m"),
 				new ConfinedResourceSet())).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	// ---- writing -------------------------------------------------------
+
+	private String write(EObject... roots) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		XmiCodec.write(out, sets, roots);
+		return out.toString(StandardCharsets.UTF_8);
+	}
+
+	@Test
+	void writingAnObjectLeavesItInItsContainer() throws IOException {
+		ServiceProvider owner = ServicesFactory.eINSTANCE.createServiceProvider();
+		ServiceImplementation part = ServicesFactory.eINSTANCE.createServiceImplementation();
+		part.setName("part");
+		owner.getImplementations().add(part);
+
+		assertThat(write(part)).contains("part");
+
+		assertThat(owner.getImplementations()).containsExactly(part);
+		assertThat(part.eResource()).isNull();
+	}
+
+	@Test
+	void theSameObjectsAreWrittenTheSameAgain() throws IOException {
+		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
+		ServiceInterface contract = ServicesFactory.eINSTANCE.createServiceInterface();
+		implementation.getServiceInterfaces().add(contract);
+
+		String first = write(implementation, contract);
+
+		assertThat(first).contains("serviceInterfaces=\"/1\"");
+		assertThat(write(implementation, contract)).isEqualTo(first);
+		new ConfinedResourceSet().createResource(URI.createURI("own.xmi")).getContents()
+				.addAll(List.of(implementation, contract));
+		assertThat(write(implementation, contract)).as("and when they belong to somebody").isEqualTo(first);
+		assertThat(contract.eResource().getURI()).isEqualTo(URI.createURI("own.xmi"));
 	}
 }

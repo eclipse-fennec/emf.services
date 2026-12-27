@@ -59,9 +59,9 @@ public interface ServiceModels {
 	 *
 	 * <p>If the provider brought a model for it, that one — a hand-written
 	 * contract says more than any derivation can, and overruling it would
-	 * make the document decorative. Otherwise the interface is read, and
-	 * the result is kept, so the same service exported twice is the same
-	 * contract both times.
+	 * make the document decorative. Otherwise the interface is read, each
+	 * time: reading it twice gives the same contract, and a bundle that was
+	 * updated gives its new one.
 	 *
 	 * @param serviceInterface the interface to export as
 	 * @param properties       the service's properties; a native provider

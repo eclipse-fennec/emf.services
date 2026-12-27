@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
+import org.osgi.service.metatype.annotations.Option;
 
 /**
  * What this topology manager does on its own.
@@ -38,8 +39,8 @@ public @interface TopologyPolicy {
 
 	@AttributeDefinition(name = "Policy",
 			description = "promiscuous: export what asks, import what is waited for. manual: do nothing on your own.",
-			options = { @org.osgi.service.metatype.annotations.Option(label = "promiscuous", value = PROMISCUOUS),
-					@org.osgi.service.metatype.annotations.Option(label = "manual", value = MANUAL) })
+			options = { @Option(label = "promiscuous", value = PROMISCUOUS),
+					@Option(label = "manual", value = MANUAL) })
 	String policy() default PROMISCUOUS;
 
 	/**
@@ -54,7 +55,7 @@ public @interface TopologyPolicy {
 	@AttributeDefinition(name = "Import policy",
 			description = "promiscuous: import every endpoint a discovery reports. manual: import nothing "
 					+ "on your own.",
-			options = { @org.osgi.service.metatype.annotations.Option(label = "promiscuous", value = PROMISCUOUS),
-					@org.osgi.service.metatype.annotations.Option(label = "manual", value = MANUAL) })
+			options = { @Option(label = "promiscuous", value = PROMISCUOUS),
+					@Option(label = "manual", value = MANUAL) })
 	String import_policy() default PROMISCUOUS;
 }

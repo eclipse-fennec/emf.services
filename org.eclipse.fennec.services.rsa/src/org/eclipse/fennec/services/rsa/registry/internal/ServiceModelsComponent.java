@@ -13,13 +13,16 @@
 
 package org.eclipse.fennec.services.rsa.registry.internal;
 
+import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.emf.osgi.eobject.registry.EObjectRegistry;
-import org.eclipse.fennec.emf.osgi.eobject.registry.EObjectRegistryWriter;
 import org.eclipse.fennec.services.LocalServiceRegistry;
 import org.eclipse.fennec.services.RegistryKind;
 import org.eclipse.fennec.services.ServiceImplementation;
@@ -60,9 +63,6 @@ public class ServiceModelsComponent implements ServiceModels {
 
 	private static final Logger LOG = Logger.getLogger(ServiceModelsComponent.class.getName());
 
-	/** What this component calls itself when it writes a derived contract. */
-	static final String DERIVED = "derived";
-
 	@ObjectClassDefinition(name = "Fennec Services Local Registry",
 			description = "The local view of what this framework provides and knows.")
 	public @interface Config {
@@ -78,9 +78,6 @@ public class ServiceModelsComponent implements ServiceModels {
 
 	@Reference(name = "contracts", target = "(emf.eobject.registry.name=ddsr.contracts)")
 	private EObjectRegistry contracts;
-
-	@Reference(name = "writer", target = "(emf.eobject.registry.name=ddsr.contracts)")
-	private EObjectRegistryWriter writer;
 
 	private LocalServiceRegistry registry;
 	private Config config;
@@ -128,8 +125,10 @@ public class ServiceModelsComponent implements ServiceModels {
 
 	@Override
 	public ServiceInterface contractFor(Class<?> serviceInterface, Map<String, ?> properties) {
-		String name = contractName(serviceInterface, properties);
-		Optional<ServiceInterface> known = contract(name);
+		Optional<String> stated = statedContract(properties);
+		String name = stated.orElseGet(serviceInterface::getSimpleName);
+		Optional<ServiceInterface> known = contract(name)
+				.filter(brought -> stated.isPresent() || describes(brought, serviceInterface));
 		if (known.isPresent()) {
 			// The provider brought a model. It says more than any
 			// derivation can — overruling it would make the document
@@ -141,7 +140,6 @@ public class ServiceModelsComponent implements ServiceModels {
 		// Pinned now (#359), from the packages registered here: its
 		// address is then the same before and after it is published.
 		ContractPins.pin(derived, ContractPins.registered(context));
-		writer.put(DERIVED, name, derived, Map.of("interface", serviceInterface.getName()));
 		LOG.info("[DDSR] derived a contract for " + serviceInterface.getName() + " as " + name);
 		return derived;
 	}
@@ -151,24 +149,40 @@ public class ServiceModelsComponent implements ServiceModels {
 		ServiceProvider provider = implementation.eContainer() instanceof ServiceProvider owner
 				? owner
 				: wrap(implementation);
-		if (!registry.getProviders().contains(provider)) {
-			registry.getProviders().add(provider);
+		// The list belongs to EMF, which does not expect several threads,
+		// and exports come and go on several.
+		synchronized (registry) {
+			if (!registry.getProviders().contains(provider)) {
+				registry.getProviders().add(provider);
+			}
 		}
-		return () -> registry.getProviders().remove(provider);
+		return () -> {
+			synchronized (registry) {
+				registry.getProviders().remove(provider);
+			}
+		};
 	}
 
 	/**
-	 * The name of the contract a service implements: what it says, or
-	 * what its interface is called. A native provider states it in
-	 * {@code ddsr.contract} — the same property the generic REST
+	 * The contract a service says it implements. A native provider states it
+	 * in {@code ddsr.contract} — the same property the generic REST
 	 * distribution looks it up by — so it says it once and everything
-	 * finds it.
+	 * finds it. Otherwise it is what its interface is called.
 	 */
-	private static String contractName(Class<?> serviceInterface, Map<String, ?> properties) {
+	private static Optional<String> statedContract(Map<String, ?> properties) {
 		Object stated = properties == null ? null : properties.get(ServiceModelCapability.CONTRACT_PROPERTY);
-		return stated == null || stated.toString().isBlank()
-				? serviceInterface.getSimpleName()
-				: stated.toString();
+		return Optional.ofNullable(stated).map(Object::toString).filter(name -> !name.isBlank());
+	}
+
+	/**
+	 * Whether a contract that has only the simple name in common with an
+	 * interface can be the one it stands for: the interface has a method for
+	 * every operation.
+	 */
+	private static boolean describes(ServiceInterface contract, Class<?> serviceInterface) {
+		Set<String> methods = Arrays.stream(serviceInterface.getMethods()).map(Method::getName)
+				.collect(Collectors.toSet());
+		return contract.getOperations().stream().allMatch(operation -> methods.contains(operation.getName()));
 	}
 
 	private String version(Map<String, ?> properties) {

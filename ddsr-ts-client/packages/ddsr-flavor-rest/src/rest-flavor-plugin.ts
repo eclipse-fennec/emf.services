@@ -14,8 +14,8 @@
 import type { FlavorPlugin, TokenSupplier } from '@ddsr/client';
 import {
   CE_EXTENSION_CORRELATION_ID, CE_HEADER_PREFIX, CE_TYPE_INVOKE, DdsrClientError, DdsrServiceError,
-  DdsrTransportError, apiKeyScheme, bearerScheme, demandsAuthentication, describing, isEObject, newEnvelope,
-  resultValues, toArray, toHeaders,
+  DdsrTransportError, apiKeyScheme, bearerScheme, demandsAuthentication, describing, leavable, newEnvelope,
+  toArray, toHeaders,
 } from '@ddsr/client';
 import type {
   ServiceFlavor,
@@ -25,11 +25,11 @@ import type {
   RestFlavor,
   RestOperationFlavor,
 } from '@ddsr/model';
-import { FlavorKind, HttpMethod } from '@ddsr/model';
+import { FlavorKind } from '@ddsr/model';
 import { buildRequest } from './request-builder.js';
 import { parseResponse } from './response-parser.js';
-import { NO_TRACER, carrierOver, type CallTracer } from '@ddsr/telemetry';
-import { STREAM_MEDIA_TYPE, eventsOf, streams, valuesOf } from './rest-streams.js';
+import { NO_TRACER, carrierOver, type CallSpan, type CallTracer } from '@ddsr/telemetry';
+import { DEFAULT_MAX_EVENT_SIZE, STREAM_MEDIA_TYPE, eventsOf, streams, valuesOf } from './rest-streams.js';
 
 /**
  * REST FlavorPlugin — translates ServiceOperation invocations into
@@ -43,10 +43,17 @@ export interface RestFlavorPluginOptions {
   /**
    * Per-invocation timeout in milliseconds (#59). A registered provider
    * that no longer answers surfaces as a DdsrTransportError instead of
-   * a hang, and the tracked locator rebinds and retries once. 0 = none.
-   * Default 10000.
+   * a hang, and the tracked locator rebinds. 0 = none. Default 10000. For
+   * a stream it is how long the first answer may take, and how long the
+   * connection may be silent afterwards - at least 15 seconds there,
+   * because a provider with nothing to say sends a sign every five.
    */
   timeoutMillis?: number;
+  /**
+   * The largest event of a stream this side reads, in characters; default
+   * 16 Mi. A stream that brings a larger one fails.
+   */
+  maxEventSize?: number;
   /**
    * Which system this is, for the CloudEvents `source` of every call
    * (#101). The same identity the origin header carries, worn twice
@@ -100,6 +107,7 @@ export class RestFlavorPlugin implements FlavorPlugin {
   readonly carriesStreams = true;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMillis: number;
+  private readonly maxEventSize: number;
   private readonly source: string;
   private readonly log: (message: string) => void;
   private readonly tracer: CallTracer;
@@ -112,6 +120,7 @@ export class RestFlavorPlugin implements FlavorPlugin {
       typeof fetchFnOrOptions === 'function' ? { fetchFn: fetchFnOrOptions } : (fetchFnOrOptions ?? {});
     this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.timeoutMillis = options.timeoutMillis ?? 10_000;
+    this.maxEventSize = options.maxEventSize ?? DEFAULT_MAX_EVENT_SIZE;
     this.source = `/consumer/${options.originLabel ?? 'ts'}`;
     this.log = options.log ?? ((m) => console.error(`[ddsr-rest] ${m}`));
     this.tracer = options.tracer ?? NO_TRACER;
@@ -170,8 +179,9 @@ export class RestFlavorPlugin implements FlavorPlugin {
   private streamOf(operation: ServiceOperation, restOpFlavor: RestOperationFlavor, url: string,
     init: RequestInit): AsyncIterable<unknown> {
     const connection = new AbortController();
-    return leavable(connection,
-      streamValues(this.fetchFn, this.timeoutMillis, operation, restOpFlavor, url, init, connection));
+    return leavable(
+      streamValues(this.fetchFn, this.timeoutMillis, this.maxEventSize, operation, restOpFlavor, url, init, connection),
+      () => connection.abort());
   }
 
   canHandle(flavor: ServiceFlavor): boolean {
@@ -222,6 +232,9 @@ export class RestFlavorPlugin implements FlavorPlugin {
       .attribute('fennec.origin', this.origin);
     const init: RequestInit = {
       ...request.init,
+      // Never followed: the arguments and the key of this call are for
+      // this provider, not for wherever it points to.
+      redirect: 'manual',
       headers: {
         ...toHeaders(envelope),
         ...(this.origin ? { 'X-DDSR-Origin': this.origin } : {}),
@@ -237,63 +250,85 @@ export class RestFlavorPlugin implements FlavorPlugin {
       span.end();
       return this.streamOf(operation, restOpFlavor, request.url, init);
     }
-    let response: Response;
     try {
-      response = await this.fetchFn(request.url, init);
-      span.attribute('http.response.status_code', String(response.status));
+      return await this.answerTo(operation, restOpFlavor, request.url, init, envelope.id, span);
     } catch (error) {
-      span.failed(error);
+      span.failed(error instanceof DdsrTransportError ? error.cause ?? error : error);
+      throw error;
+    } finally {
       span.end();
+    }
+  }
+
+  private async answerTo(operation: ServiceOperation, restOpFlavor: RestOperationFlavor, url: string,
+    init: RequestInit, callId: string, span: CallSpan): Promise<unknown> {
+    let response: Response;
+    let body: string;
+    try {
+      response = await this.fetchFn(url, init);
+      span.attribute('http.response.status_code', String(response.status));
+      // The time limit covers the body too: a provider that begins to
+      // answer and goes silent is as gone as one that never did.
+      body = await response.text();
+    } catch (error) {
       // fetch rejects (TypeError) when the peer is unreachable, and with an
       // AbortError/TimeoutError when the signal fires: the provider is
       // registered but not answering (#59).
-      throw new DdsrTransportError(
-        `invoking ${operation.name} at ${request.url} failed: ${describe(error)}`, error);
+      throw unanswered(operation, url, init, error);
     }
 
     // An answer says which call it answers. Over HTTP the connection
     // already said it, so a mismatch cannot normally happen — which is
     // why it is worth a line if it ever does.
     const correlation = response.headers.get(`${CE_HEADER_PREFIX}${CE_EXTENSION_CORRELATION_ID}`);
-    if (correlation && correlation !== envelope.id) {
+    if (correlation && correlation !== callId) {
       this.log(`the answer to ${operation.name} correlates with ${correlation},`
-        + ` not with the request ${envelope.id}`);
+        + ` not with the request ${callId}`);
     }
 
-    if (!response.ok) {
-      const body = await response.text();
-      // A status the flavor binds to a declared error is that error: the
-      // provider side answers a raised ServiceException with exactly this
-      // status (RestDispatcher.failed), and the body is its message.
-      const declared = toArray<RestExceptionBinding>(restOpFlavor?.exceptionBindings)
-        .find(binding => Number(binding.status) === response.status && binding.exception);
-      const failed = declared
-        ? new DdsrServiceError(body || `${declared.exception.name} (${response.status})`,
-          declared.exception, response.status)
-        : new Error(`REST call failed: ${response.status} ${response.statusText} — ${request.url}\n${body}`);
-      span.failed(failed);
-      span.end();
-      throw failed;
-    }
-
-    try {
-      const answered = await parseResponse(response);
-      const returned = operation.returnValue as { upperBound?: unknown; eType?: unknown } | undefined;
-      if (returned && manyValued(returned.upperBound) && (answered === undefined || answered === null)) {
-        // No content for many values is none of them (#351): an empty
-        // list, as over MQTT and locally - the provider answers one with 204.
-        return [];
-      }
-      if (returned && manyValued(returned.upperBound)
-        && (isEObject(answered) || (Array.isArray(answered) && answered.every(isEObject)))) {
-        // Many values (#302): every root of the return type, in order.
-        return resultValues(Array.isArray(answered) ? answered : [answered], returned.eType);
-      }
-      return answered;
-    } finally {
-      span.end();
-    }
+    if (!response.ok) throw refusedCall(operation, restOpFlavor, url, response, body);
+    return parseResponse(response.headers.get('Content-Type') ?? '', body, operation);
   }
+}
+
+/** A stream may be silent for three of the provider's signs of life before it counts as dead. */
+const LEAST_IDLE_MILLIS = 15_000;
+
+/**
+ * What a status other than 2xx means. One the flavor binds to a declared
+ * error is that error: the provider side answers a raised
+ * ServiceException with exactly this status (RestDispatcher.failed), and
+ * the body is its message.
+ */
+function refusedCall(operation: ServiceOperation, restOpFlavor: RestOperationFlavor, url: string,
+  response: Response, body: string): Error {
+  const declared = toArray<RestExceptionBinding>(restOpFlavor?.exceptionBindings)
+    .find(binding => Number(binding.status) === response.status && binding.exception);
+  if (declared) {
+    return new DdsrServiceError(body || `${declared.exception.name} (${response.status})`,
+      declared.exception, response.status);
+  }
+  if (response.type === 'opaqueredirect' || (response.headers.has('Location') && response.status >= 300
+      && response.status < 400)) {
+    return new DdsrClientError(`${operation.name} at ${url} was answered with a redirect, and a call does not`
+      + ' follow one: the address the provider announces has to be the one it answers at');
+  }
+  return new Error(`REST call failed: ${response.status} ${response.statusText} — ${url}\n${body}`);
+}
+
+/** A call without an answer, and whether it may simply be made again. */
+function unanswered(operation: ServiceOperation, url: string, init: RequestInit, error: unknown): DdsrTransportError {
+  return new DdsrTransportError(`invoking ${operation.name} at ${url} failed: ${describe(error)}`, error,
+    { repeatable: neverSent(error) || /^(GET|HEAD|PUT|DELETE)$/.test(init.method ?? 'GET') });
+}
+
+/** Whether the connection itself could not be made, so that the provider got nothing. */
+function neverSent(error: unknown): boolean {
+  const failure = ((error as Error | undefined)?.cause ?? error) as
+    { code?: string; syscall?: string; errors?: unknown[] } | undefined;
+  if (Array.isArray(failure?.errors) && failure.errors.length > 0) return failure.errors.every(neverSent);
+  return failure?.code === 'UND_ERR_CONNECT_TIMEOUT' || failure?.code === 'ECONNREFUSED'
+    || failure?.syscall === 'connect' || failure?.syscall === 'getaddrinfo';
 }
 
 /**
@@ -302,70 +337,57 @@ export class RestFlavorPlugin implements FlavorPlugin {
  * closes the connection - the provider's sign that nobody listens.
  */
 async function* streamValues(
-  fetchFn: typeof fetch, timeoutMillis: number, operation: ServiceOperation, restOpFlavor: RestOperationFlavor,
-  url: string, init: RequestInit, connection: AbortController,
+  fetchFn: typeof fetch, timeoutMillis: number, maxEventSize: number, operation: ServiceOperation,
+  restOpFlavor: RestOperationFlavor, url: string, init: RequestInit, connection: AbortController,
 ): AsyncGenerator<unknown> {
-  const waiting = timeoutMillis > 0
-    ? setTimeout(() => connection.abort(new Error(`no answer within ${timeoutMillis}ms`)), timeoutMillis)
-    : undefined;
+  /** Ends the connection when the work takes longer than allowed. */
+  const within = async <T>(millis: number, what: string, work: Promise<T>): Promise<T> => {
+    const timer = timeoutMillis > 0
+      ? setTimeout(() => connection.abort(new Error(`${what} within ${millis}ms`)), millis) : undefined;
+    try {
+      return await work;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   let response: Response;
+  let refusal: string | undefined;
   try {
-    response = await fetchFn(url, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string>), Accept: STREAM_MEDIA_TYPE },
-      signal: connection.signal,
-    });
+    [response, refusal] = await within(timeoutMillis, 'no answer', (async () => {
+      const answer = await fetchFn(url, {
+        ...init,
+        headers: { ...(init.headers as Record<string, string>), Accept: STREAM_MEDIA_TYPE },
+        signal: connection.signal,
+      });
+      return [answer, answer.ok ? undefined : await answer.text()] as [Response, string | undefined];
+    })());
   } catch (error) {
-    throw new DdsrTransportError(`invoking ${operation.name} at ${url} failed: ${describe(error)}`, error);
-  } finally {
-    clearTimeout(waiting);
+    throw unanswered(operation, url, init, error);
   }
   try {
-    if (!response.ok) {
-      const body = await response.text();
-      const declared = toArray<RestExceptionBinding>(restOpFlavor?.exceptionBindings)
-        .find(binding => Number(binding.status) === response.status && binding.exception);
-      throw declared
-        ? new DdsrServiceError(body || `${declared.exception.name} (${response.status})`,
-          declared.exception, response.status)
-        : new Error(`REST call failed: ${response.status} ${response.statusText} — ${url}\n${body}`);
-    }
+    if (refusal !== undefined) throw refusedCall(operation, restOpFlavor, url, response, refusal);
     if (!response.body) {
       throw new DdsrTransportError(`the stream of ${operation.name} came without a body`);
     }
-    yield* valuesOf(operation, eventsOf(response.body as unknown as AsyncIterable<Uint8Array>));
+    const idle = Math.max(timeoutMillis, LEAST_IDLE_MILLIS);
+    const chunks = async function* (body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+      const reader = body[Symbol.asyncIterator]();
+      try {
+        for (;;) {
+          const next = await within(idle, 'no sign of life', reader.next());
+          if (next.done) return;
+          yield next.value;
+        }
+      } catch (error) {
+        throw new DdsrTransportError(`the stream of ${operation.name} broke off: ${describe(error)}`, error);
+      } finally {
+        connection.abort();
+      }
+    };
+    yield* valuesOf(operation, eventsOf(chunks(response.body as unknown as AsyncIterable<Uint8Array>), maxEventSize));
   } finally {
     connection.abort();
   }
-}
-
-/**
- * A generator that can be left while it waits: `return()` of a plain one
- * is queued behind the pending `next()`, so a stream on which nothing
- * happens would stay open for good. Here it closes the connection first,
- * and whoever still waits is told the iteration is over.
- */
-function leavable(connection: AbortController, values: AsyncGenerator<unknown>): AsyncIterable<unknown> {
-  const over: IteratorReturnResult<undefined> = { done: true, value: undefined };
-  let left = false;
-  let leave!: () => void;
-  const gone = new Promise<typeof over>(resolve => { leave = () => resolve(over); });
-  const iterator: AsyncIterator<unknown> = {
-    async next() {
-      if (left) return over;
-      const next = values.next();
-      next.catch(() => undefined); // left: nobody asks any more why it broke off
-      return Promise.race([next, gone]);
-    },
-    async return() {
-      left = true;
-      leave();
-      connection.abort();
-      values.return(undefined).catch(() => undefined);
-      return over;
-    },
-  };
-  return { [Symbol.asyncIterator]: () => iterator };
 }
 
 /**
@@ -385,11 +407,4 @@ function describe(error: unknown): string {
     ? `timeout after the configured limit (${error.name})`
     : `${error.name}: ${error.message}`;
   return String(error);
-}
-
-/** Whether a declared upper bound says more than one value. */
-function manyValued(raw: unknown): boolean {
-  if (raw === undefined || raw === null || raw === '') return false;
-  const bound = typeof raw === 'number' ? raw : Number.parseInt(String(raw), 10);
-  return Number.isFinite(bound) && bound !== 1;
 }

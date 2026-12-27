@@ -29,14 +29,23 @@ export class DdsrClientError extends Error {
 
 /**
  * The remote end could not be reached or did not answer in time —
- * connect refused, timeout, reset. The call may never have arrived; a
- * tracked locator rebinds away from the registration and retries the
- * invocation once (#59). Thrown by flavor plugins.
+ * connect refused, timeout, reset. A tracked locator rebinds away from
+ * the registration (#59); it makes the call again by itself only when it
+ * is `repeatable`. Thrown by flavor plugins.
  */
 export class DdsrTransportError extends DdsrClientError {
-  constructor(message: string, readonly cause?: unknown) {
-    super(message);
+  /**
+   * Whether the call may be made again without the risk of carrying it
+   * out twice: the request certainly was not handed over, or the
+   * operation is GET, HEAD, PUT or DELETE over REST. False unless the
+   * transport says so.
+   */
+  readonly repeatable: boolean;
+
+  constructor(message: string, readonly cause?: unknown, options: { repeatable?: boolean } = {}) {
+    super(options.repeatable ? message : `${message} (the call may have been carried out)`);
     this.name = 'DdsrTransportError';
+    this.repeatable = options.repeatable ?? false;
   }
 }
 

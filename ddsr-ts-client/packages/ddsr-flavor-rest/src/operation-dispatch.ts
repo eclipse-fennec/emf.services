@@ -21,12 +21,12 @@ import type {
 } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
-  bearerScheme, checkCall, decodeInvocation, demandsAuthentication, isEObject, mutualTlsScheme, raisesDeclared, resultRoots,
-  serializeToXmi, KeysUnavailableError,
+  KeysUnavailableError, asDeclared, bearerScheme, checkCall, decodeInvocation, demandsAuthentication, encodeResult,
+  isEObject, literalOf, mutualTlsScheme, raisesDeclared, resultRoots, serializeToXmi, stop, toArray,
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
-import { bodyIsAnInvocation } from './request-builder.js';
+import { bodyIsAnInvocation, boundParameter, manyValued, wireNameOf } from './placement.js';
 
 /**
  * The provider side of a REST flavor, in TypeScript (#154).
@@ -136,7 +136,9 @@ export function restDispatcher(
   const broadcasts = new Map<string, RestBroadcast>();
 
   return async (request: DispatchRequest) => {
-    const [rawPath, rawQuery] = request.url.split('?', 2);
+    const mark = request.url.indexOf('?');
+    const rawPath = mark < 0 ? request.url : request.url.slice(0, mark);
+    const rawQuery = mark < 0 ? '' : request.url.slice(mark + 1);
     const path = decodePath(rawPath, basePath);
     if (path === undefined) {
       return undefined;
@@ -164,8 +166,14 @@ export function restDispatcher(
       }
     }
 
-    const args = readArguments(match.opFlavor, operation, match.pathValues,
-      new URLSearchParams(rawQuery ?? ''), request.headers ?? {}, request.body);
+    let args: Record<string, unknown>;
+    try {
+      args = readArguments(match.opFlavor, operation, match.pathValues,
+        new URLSearchParams(rawQuery), request.headers ?? {}, request.body);
+    } catch (unreadable) {
+      // What the caller sent, not what this side did: 400, as on Java.
+      return { status: 400, body: String((unreadable as Error)?.message ?? unreadable), contentType: 'text/plain' };
+    }
 
     const missing = parametersOf(operation).find(p => !p.optional && args[p.name ?? ''] === undefined);
     if (missing) {
@@ -196,7 +204,7 @@ export function restDispatcher(
               }
               return values;
             },
-            String(operation.returnValue?.overflow ?? 'FAIL'));
+            String(operation.returnValue?.overflow ?? 'FAIL'), undefined, log);
           broadcasts.set(operation.name, broadcast);
         }
         return { status: 200, contentType: STREAM_MEDIA_TYPE, events: broadcast.receiver() };
@@ -206,9 +214,9 @@ export function restDispatcher(
         if (!isAsyncIterable(answer)) {
           throw new Error(`${operation.name} streams by its contract, and the implementation returned no async iterable`);
         }
-        return { status: 200, contentType: STREAM_MEDIA_TYPE, events: framesOf(operation, answer) };
+        return { status: 200, contentType: STREAM_MEDIA_TYPE, events: framesOf(operation, answer, log) };
       }
-      return answerOf(match.opFlavor, answer);
+      return answerOf(match.opFlavor, operation, answer);
     } catch (failure) {
       // A failing implementation is an answer, not a dropped request:
       // the caller is waiting, and silence would cost it a timeout to
@@ -353,6 +361,7 @@ function decodePath(rawPath: string, basePath: string): string | undefined {
 
 interface Match {
   opFlavor: RestOperationFlavor;
+  /** By the name in the template, as they stand in the URL. */
   pathValues: Record<string, string>;
 }
 
@@ -389,7 +398,7 @@ function matchTemplate(template: string, path: string): Record<string, string> |
   for (let i = 0; i < wanted.length; i++) {
     const segment = wanted[i];
     if (segment.startsWith('{') && segment.endsWith('}')) {
-      values[segment.slice(1, -1)] = decodeURIComponent(got[i]);
+      values[segment.slice(1, -1)] = got[i];
       continue;
     }
     if (segment !== got[i]) {
@@ -425,21 +434,21 @@ function readArguments(
   const args: Record<string, unknown> = {};
   const unbound: Parameter[] = [];
   // Several BODY arguments arrive as one ServiceInvocation (#365).
-  const invocationArgs = bodyIsAnInvocation(opFlavor) && body !== undefined && body !== ''
-    ? decodeInvocation(body).args
+  const invocationArgs = bodyIsAnInvocation(opFlavor, operation) && body !== undefined && body !== ''
+    ? readInvocation(body)
     : undefined;
 
   for (const parameter of parameters) {
     const name = parameter.name ?? '';
-    const binding = bindings.find(b => boundParameterName(b, parameters) === name);
+    const binding = bindings.find(b => boundParameter(b, operation)?.name === name);
     if (!binding) {
       unbound.push(parameter);
       continue;
     }
-    const wireName = binding.wireName && binding.wireName.trim().length > 0 ? binding.wireName : name;
+    const wireName = wireNameOf(binding, name);
     switch (binding.binding) {
       case ParameterBinding.PATH:
-        args[name] = coerce(pathValues[wireName], parameter);
+        args[name] = coerce(decoded(pathValues[wireName], name), parameter);
         break;
       case ParameterBinding.QUERY:
         args[name] = fromQuery(query, wireName, parameter);
@@ -448,7 +457,7 @@ function readArguments(
         args[name] = coerce(headerValue(headers, wireName), parameter);
         break;
       default:
-        args[name] = invocationArgs ? invocationArgs[name]
+        args[name] = invocationArgs ? severalWhereDeclared(invocationArgs[name], parameter)
           : body === undefined || body === '' ? undefined : body;
         break;
     }
@@ -464,7 +473,36 @@ function readArguments(
       args[name] = body;
     }
   }
+  for (const parameter of parameters) {
+    const name = parameter.name ?? '';
+    if (args[name] === undefined && parameter.defaultValue !== undefined && parameter.defaultValue !== null) {
+      args[name] = coerce(String(parameter.defaultValue), parameter);
+    }
+  }
   return args;
+}
+
+/** The arguments of a body that is a ServiceInvocation. */
+function readInvocation(body: string): Record<string, unknown> {
+  try {
+    return decodeInvocation(body).args;
+  } catch (unreadable) {
+    throw new Error(`the body is no call that can be read: ${String((unreadable as Error)?.message ?? unreadable)}`);
+  }
+}
+
+/** One value where several are declared is a list of one. */
+function severalWhereDeclared(value: unknown, parameter: Parameter): unknown {
+  return value !== undefined && manyValued(parameter) && !Array.isArray(value) ? [value] : value;
+}
+
+/** A path segment without its escapes. */
+function decoded(segment: string | undefined, name: string): string | undefined {
+  try {
+    return segment === undefined ? undefined : decodeURIComponent(segment);
+  } catch {
+    throw new Error(`${name} is not a valid part of a path`);
+  }
 }
 
 function headerValue(
@@ -481,52 +519,45 @@ function headerValue(
 }
 
 /**
- * A value in the shape the contract declares.
+ * A query argument: every value of a parameter with `upperBound` other
+ * than 1 (the parameter repeated, #361), else the first.
+ */
+function fromQuery(query: URLSearchParams, wireName: string, parameter: Parameter): unknown {
+  if (manyValued(parameter)) {
+    return query.has(wireName) || parameter.defaultValue == null
+      ? query.getAll(wireName).map(one => coerce(one, parameter)) : undefined;
+  }
+  return coerce(query.get(wireName) ?? undefined, parameter);
+}
+
+/**
+ * A value in the shape the contract declares; text that is no such value
+ * is refused.
  *
  * Only the primitives the contract names — a modelled type stays the
  * text it arrived as, because decoding it needs the resource set the
  * caller has and this module deliberately does not.
  */
-/**
- * A query argument: every value of a parameter with `upperBound` other
- * than 1 (the parameter repeated, #361), else the first.
- */
-function fromQuery(query: URLSearchParams, wireName: string, parameter: Parameter): unknown {
-  if (Number(parameter.upperBound ?? 1) !== 1) {
-    return query.getAll(wireName).map(one => coerce(one, parameter));
-  }
-  return coerce(query.get(wireName) ?? undefined, parameter);
-}
-
 function coerce(value: string | undefined, parameter: Parameter): unknown {
-  if (value === undefined) {
-    return undefined;
-  }
-  switch ((parameter.type ?? '').toLowerCase()) {
-    case 'int':
-    case 'integer':
-    case 'long':
-    case 'short':
-      return Number.parseInt(value, 10);
-    case 'double':
-    case 'float':
-      return Number.parseFloat(value);
-    case 'boolean':
-      return value === 'true';
-    default:
-      return value;
+  try {
+    return asDeclared(value, parameter.type);
+  } catch (unreadable) {
+    throw new Error(`${parameter.name}: ${(unreadable as Error).message}`);
   }
 }
 
 /**
  * What to answer.
  *
+ * Several plain values are a `ServiceInvocationResult` document in XML,
+ * whatever the flavor produces.
+ *
  * No result is 204: an operation that returns nothing has nothing to
  * put in a body, and an empty 200 says something was computed. The
  * status of a result is the flavor's first declared success code,
  * because the flavor is where a contract states what it answers.
  */
-function answerOf(opFlavor: RestOperationFlavor, answer: unknown): DispatchResult {
+function answerOf(opFlavor: RestOperationFlavor, operation: ServiceOperation, answer: unknown): DispatchResult {
   const produces = toArray<string>(opFlavor.produces)[0] ?? 'text/plain';
   if (answer === undefined || answer === null || (Array.isArray(answer) && answer.length === 0)) {
     return { status: 204, contentType: produces };
@@ -535,9 +566,17 @@ function answerOf(opFlavor: RestOperationFlavor, answer: unknown): DispatchResul
   // (#302) — followed by what they need in order to be readable (#88).
   const values = Array.isArray(answer) ? answer : [answer];
   const model = values.every(isEObject);
+  let document = false;
   if (model) {
     const [first, ...rest] = resultRoots(values);
     answer = serializeToXmi(first, ...rest);
+  } else if (Array.isArray(answer) || answer instanceof Uint8Array) {
+    // Several plain values are the document they are over messaging: a
+    // text has no form for them.
+    answer = encodeResult(answer, operation.returnValue?.type);
+    document = true;
+  } else {
+    answer = literalOf(answer, operation.returnValue?.type);
   }
   // `returnCodes` is multi-valued: the flavor may declare 200 and 204
   // for one operation, and the first is the one with a body.
@@ -548,7 +587,7 @@ function answerOf(opFlavor: RestOperationFlavor, answer: unknown): DispatchResul
   return {
     status: Number.isFinite(status) ? status : 200,
     body: typeof answer === 'string' ? answer : String(answer),
-    contentType: model && !toArray<string>(opFlavor.produces)[0] ? 'application/xml' : produces,
+    contentType: document || (model && !toArray<string>(opFlavor.produces)[0]) ? 'application/xml' : produces,
   };
 }
 
@@ -556,23 +595,6 @@ function parametersOf(operation: ServiceOperation): Parameter[] {
   return toArray<Parameter>(operation.parameters)
     .slice()
     .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-}
-
-/**
- * The parameter a binding refers to. It may arrive as an unresolved
- * proxy — the flavor travels while the contract stays behind its
- * catalog URL — so the positional fragment is the fallback, exactly as
- * on the consumer side.
- */
-function boundParameterName(binding: RestParameterBinding, parameters: Array<{ name?: string }>): string {
-  const target = binding.parameter as { name?: string; eProxyURI?: () => { fragment?: string } } | undefined;
-  if (target?.name) {
-    return target.name;
-  }
-  const fragment = (binding.parameter as { eProxyURI?: () => { fragment?: string } } | undefined)
-    ?.eProxyURI?.()?.fragment;
-  const index = fragment ? Number.parseInt(fragment.replace(/.*@parameters\.(\d+).*/, '$1'), 10) : NaN;
-  return Number.isFinite(index) ? (parameters[index]?.name ?? '') : '';
 }
 
 function httpMethodString(method: unknown): string {
@@ -584,16 +606,6 @@ function httpMethodString(method: unknown): string {
   if (method === HttpMethod.DELETE) return 'DELETE';
   if (method === HttpMethod.PATCH) return 'PATCH';
   return 'GET';
-}
-
-function toArray<T>(value: unknown): T[] {
-  if (!value) return [];
-  if (Array.isArray(value)) return value as T[];
-  const list = value as { size?: () => number; get?: (i: number) => T } & Iterable<T>;
-  if (typeof list.size === 'function' && typeof list.get === 'function') {
-    return Array.from({ length: list.size() }, (_, i) => list.get!(i));
-  }
-  return [...list];
 }
 
 /** How long a stream may stay silent before its connection gets an SSE comment. */
@@ -618,38 +630,42 @@ export async function writeAnswer(answer: DispatchResult, response: AnswerSink):
     response.end(answer.body);
     return;
   }
-  let closed = false;
-  response.once('close', () => { closed = true; });
   const events = answer.events[Symbol.asyncIterator]();
+  let closed = false;
+  let goOn: (() => void) | undefined;
+  // One listener for the whole answer. A quiet stream is left here and
+  // now; waiting for its next value would keep it running for nobody.
+  response.once('close', () => {
+    closed = true;
+    stop(events);
+    goOn?.();
+  });
   // The headers at once, and a comment whenever the stream stays quiet:
   // a caller with a read timeout (the Java client's is 10 s) must not take
   // a slow stream for a dead one. The twin of the Java SseStream.
   response.write(': connected\n\n');
+  let lastWritten = Date.now();
+  const quiet = setInterval(() => {
+    if (closed || goOn || Date.now() - lastWritten < KEEPALIVE_MILLIS) return;
+    lastWritten = Date.now();
+    response.write(': keepalive\n\n');
+  }, 1_000);
   try {
-    let pending = events.next();
     while (!closed) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const quiet = new Promise<'quiet'>(resolve => { timer = setTimeout(() => resolve('quiet'), KEEPALIVE_MILLIS); });
-      const next = await Promise.race([pending, quiet]);
-      clearTimeout(timer);
-      if (closed) break;
-      if (next === 'quiet') {
-        response.write(': keepalive\n\n');
-        continue;
-      }
-      if (next.done) break;
-      pending = events.next();
+      const next = await events.next();
+      if (closed || next.done) break;
+      lastWritten = Date.now();
       if (!response.write(next.value)) {
         await new Promise<void>(resolve => {
+          goOn = resolve;
           response.once('drain', resolve);
-          response.once('close', resolve);
         });
+        goOn = undefined;
       }
     }
   } finally {
-    // Not awaited: a value may still be pending, and the stream returns
-    // once it settles - the connection need not wait for that.
-    void events.return?.(undefined);
+    clearInterval(quiet);
+    stop(events);
     response.end();
   }
 }

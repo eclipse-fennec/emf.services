@@ -118,7 +118,7 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
       return props.double(name, Number(literalOf(value, declaredType)));
     case 'boolean':
     case 'bool':
-      return props.bool(name, value === true || value === 'true');
+      return props.bool(name, literalOf(value, declaredType) === 'true');
     case 'string':
       return props.string(name, String(value));
     default:

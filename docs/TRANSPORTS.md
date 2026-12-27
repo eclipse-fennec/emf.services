@@ -33,12 +33,30 @@ A request has one body. When a flavor binds **more than one** argument
 to `BODY` (#365), the body is one `ServiceInvocation` document with an
 `Argument` per value: the shape a call has over messaging, so models
 and values of any kind fit, and a missing optional argument is simply
-absent. Both ends decide this from the flavor alone (Java
-`RestPlacement.bodyIsAnInvocation`, TS `bodyIsAnInvocation`); a flavor
-with one body argument keeps the wire it always had. A contract derived
+absent. The same goes for **one** body argument that holds several model
+objects (typed by a class, `upperBound` other than 1). Both ends decide
+this from the flavor and its operation alone (Java
+`RestPlacement.bodyIsAnInvocation`, TS `bodyIsAnInvocation`); one body
+argument with one model object keeps the wire it always had. A provider
+older than this rule reads the document as if it were the argument; a
+caller older than it could not send such a list at all. A contract derived
 for RSA binds every modelled argument to `BODY`, so an operation such as
 `deleteObject(ObjectAddress, boolean, Precondition)` is exported over
 `fennec.rest` as it is over messaging.
+
+Several plain values as the **answer** are a `ServiceInvocationResult`
+document in `application/xml` with one `ValueListProperty`, whatever the
+flavor `produces`. A caller older than this rule gets the document
+instead of the values; an answer of a provider older than it is text with
+no fixed form, and a TypeScript caller hands that text over as it is.
+
+What a flavor cannot carry is refused before anything is sent: a plain
+value bound to `BODY`, a missing path value, and in TypeScript also `.`
+or `..` as a path value (whatever parses the URL would take them out). A
+request the provider cannot read - text that is not of the declared type,
+a broken escape, a body that is no document - is a `400`. A call in
+TypeScript does not follow redirects, because its arguments and its key
+are meant for the address the provider announced.
 
 ### Declared errors
 

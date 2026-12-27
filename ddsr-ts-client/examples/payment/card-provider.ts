@@ -81,6 +81,11 @@ const server = createServer((request, response) => {
     }).then(answer => {
       response.writeHead(answer?.status ?? 404, { 'Content-Type': answer?.contentType ?? 'text/plain' });
       response.end(answer?.body ?? 'not found');
+    }).catch(error => {
+      // One request that fails must not end the process.
+      log(`request failed: ${String(error)}`);
+      response.writeHead(500, { 'Content-Type': 'text/plain' });
+      response.end();
     });
   });
 });

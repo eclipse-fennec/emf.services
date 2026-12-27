@@ -23,7 +23,7 @@ Base URL: `http://<host>:8887/ddsr/rest` — everything speaks
 | `GET /registry` | full registry document | detached, consistent snapshot; multi-root: the registry, then the providers it names, so `implementations` and `providers` resolve within the document (#174) |
 | `GET /catalog` | the registry incl. all catalog entries | the same document as `/registry` |
 | `GET /catalog/{name}` | one catalog contract | with the `(name, sd1)` key several contracts may share a name: `?fingerprint=sd1:…` addresses one exactly; a bare ambiguous name answers **409** listing the coexisting fingerprints |
-| `POST /catalog` | add a catalog entry | idempotent for identical content; a different contract under the same name **coexists**; the OK diagnostic returns the broker-computed sd1 |
+| `POST /catalog` | add a catalog entry | idempotent for identical content; a different contract under the same name **coexists**; the OK diagnostic returns the broker-computed sd1. The name addresses the entry in a path: one that is blank, `.`, `..` or has a `/`, `\` or `%` is refused (204) |
 | `PUT /catalog/{name}/deprecate` | soft-deprecate | optional body with `deprecationReason`/`replacedBy`; optional `?fingerprint=` |
 | `DELETE /catalog/{name}` | remove an entry | strict-reject while live (or cold-cached) implementations reference it; optional `?fingerprint=` |
 | `POST /implementations?heartbeatIntervalSeconds=N` | publish an implementation | the parameter is optional: a provider that will send heartbeats says how often, and is supervised from this call on; body: `ServiceProvider` (with exactly one implementation) + contract siblings; response: `Diagnostic` |

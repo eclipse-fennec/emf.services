@@ -41,6 +41,8 @@ class SharedStreamTest {
 
 		final AtomicInteger asked = new AtomicInteger();
 
+		final CountDownLatch askedFirst = new CountDownLatch(1);
+
 		private final boolean atOnce;
 
 		volatile Flow.Subscriber<? super Integer> run;
@@ -64,6 +66,7 @@ class SharedStreamTest {
 		@Override
 		public void request(long n) {
 			asked.addAndGet((int) n);
+			askedFirst.countDown();
 		}
 
 		@Override
@@ -224,6 +227,8 @@ class SharedStreamTest {
 		Receiver fast = join(shared, 100);
 		Receiver slow = join(shared, 0);
 		reached(slow.stands);
+		// The first value is asked for after the receivers were told.
+		reached(source.askedFirst);
 
 		source.run.onNext(1);
 		source.run.onNext(2);

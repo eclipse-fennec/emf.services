@@ -47,7 +47,7 @@ say() { echo -e "$1" | tee -a "${LOAD_RESULTS:-/dev/null}"; }
 node() { # role cpus
   # shellcheck disable=SC2086
   podman run -d --name "$n-$1" --network host --cpus "$2" -v "$jars/load-$1.jar:/load.jar:ro,z" -w /tmp \
-    -e LOAD_ROLE="$1" -e LOAD_WARMUP_SECONDS -e LOAD_SECONDS -e LOAD_CALLERS \
+    -e LOAD_ROLE="$1" -e LOAD_WARMUP_SECONDS -e LOAD_SECONDS -e LOAD_CALLERS -e LOAD_CALLS \
     -e DDSR_BROKER_URL="http://localhost:$broker_port/ddsr/rest" -e RSA_HTTP_PORT="$http_port" \
     "$java_image" java $jvm -Dgosh.args=--nointeractive -jar /load.jar >/dev/null
 }

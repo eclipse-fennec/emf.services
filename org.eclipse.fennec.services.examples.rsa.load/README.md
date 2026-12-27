@@ -44,6 +44,7 @@ variants, run them alternating and three times each.
 | Variable | Default | |
 | --- | --- | --- |
 | `LOAD_CALLERS` | `1,16` | callers, one measurement each |
+| `LOAD_CALLS` | all | the calls to measure, for example `add,stream-1000` |
 | `LOAD_WARMUP_SECONDS`, `LOAD_SECONDS` | `4`, `6` | per measurement |
 | `LOAD_PROVIDER_CPUS`, `LOAD_DRIVER_CPUS` | `1.5`, `4` | CPU share of each node |
 | `LOAD_JVM` | `-Xmx512m` | options of both nodes |

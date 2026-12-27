@@ -17,20 +17,28 @@ package org.eclipse.fennec.tags.ddsr;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
 
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.m2x.ocl.engine.internal.OclEngineImpl;
 import org.eclipse.fennec.m2x.ocl.engine.internal.OclSettingDelegateFactory;
 import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
 import org.eclipse.fennec.services.LocalServiceRegistry;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
@@ -42,8 +50,11 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.exception.CatalogEntryNotFound;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.fingerprint.ServiceDescriptionFingerprint;
 import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
 import org.eclipse.fennec.services.provider.rest.RestDispatcher;
@@ -53,9 +64,19 @@ import org.eclipse.fennec.tags.TagsPackage;
 import org.eclipse.fennec.tags.service.TagStore;
 import org.eclipse.fennec.tags.service.TagSubjects;
 import org.eclipse.fennec.tags.service.core.TagServiceImpl;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.service.component.ComponentServiceObjects;
+
+import jakarta.ws.rs.container.AsyncResponse;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MultivaluedHashMap;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 
 /**
  * The facade's pieces (#279): what a tag lets a caller see, the lookup and
@@ -237,6 +258,102 @@ class FacadeTest {
 
 		assertThat(heard).extracting(e -> e.getType() + " " + e.getReference().getId()).containsExactly(
 				"REGISTERED ref-card", "UNREGISTERING ref-card", "UNREGISTERING ref-looked-up");
+	}
+
+	@Test
+	void theRoleIsAskedForBeforeTheTag() {
+		tags.moveTag("payment/card", "payment", "cards");
+		List<String> documentsRead = new ArrayList<>();
+		TagFacade facade = facade(documentsRead);
+
+		assertThat(status(facade, "payment")).as("nobody").isEqualTo(401);
+		CallPrincipal.set(principal("service-provider"));
+		assertThat(status(facade, "payment")).isEqualTo(403);
+		assertThat(status(facade, "made-up")).as("the same as for a tag there is").isEqualTo(403);
+		assertThat(documentsRead).as("nothing was made for any of them").isEmpty();
+
+		CallPrincipal.set(principal(TagFacade.ROLE));
+		assertThat(status(facade, "payment")).isEqualTo(200);
+		assertThat(status(facade, "payment/cards")).isEqualTo(200);
+		assertThat(status(facade, "payment/card")).as("a former path keeps working").isEqualTo(200);
+		assertThat(status(facade, "made-up")).as("a tag that may still come covers nothing").isEqualTo(200);
+		assertThat(documentsRead).as("one for all tags").hasSize(1);
+	}
+
+	@Test
+	void aSessionIsReadByItsOwnConsumer() {
+		TagFacade facade = facade(new ArrayList<>());
+
+		assertThat(facade.getSession("payment", "orders").getStatus()).isEqualTo(401);
+		CallPrincipal.set(principal(TagFacade.ROLE));
+		assertThat(facade.getSession("payment", "orders").getStatus()).isEqualTo(403);
+		assertThat(facade.getSession("payment", "shop").getStatus()).isEqualTo(404);
+	}
+
+	@AfterEach
+	void nobodyIsCalling() {
+		CallPrincipal.clear();
+	}
+
+	private static Principal principal(String role) {
+		Principal principal = F.createPrincipal();
+		principal.setSubject("shop");
+		principal.getScopes().add(role);
+		return principal;
+	}
+
+	/** The facade over the broker's own lookup document, an empty broker and no sessions. */
+	private TagFacade facade(List<String> documentsRead) {
+		FakeLookup lookup = new FakeLookup();
+		Bundle bundle = fake(Bundle.class, (method, args) -> switch (method) {
+			case "getSymbolicName" -> "org.eclipse.fennec.services.broker.rest";
+			case "getEntry" -> {
+				documentsRead.add((String) args[0]);
+				yield Path.of("../org.eclipse.fennec.services.broker.rest/resources", (String) args[0]).toUri().toURL();
+			}
+			default -> null;
+		});
+		org.osgi.framework.ServiceReference<?> found = fake(org.osgi.framework.ServiceReference.class,
+				(method, args) -> "getBundle".equals(method) ? bundle : null);
+		BundleContext context = fake(BundleContext.class, (method, args) -> switch (method) {
+			case "getBundles" -> new Bundle[] { bundle };
+			case "getServiceReferences" -> new org.osgi.framework.ServiceReference<?>[] { found };
+			case "getService" -> lookup;
+			default -> null;
+		});
+		ComponentServiceObjects<ResourceSet> resourceSets = fake(ComponentServiceObjects.class, (method, args) -> {
+			if (!"getService".equals(method)) {
+				return null;
+			}
+			ResourceSet resourceSet = new ResourceSetImpl();
+			resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
+					.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+			resourceSet.getPackageRegistry().put(ServicesPackage.eNS_URI, ServicesPackage.eINSTANCE);
+			return resourceSet;
+		});
+		BrokerSessions sessions = fake(BrokerSessions.class, (method, args) -> Optional.empty());
+		TagFacade.Config config = fake(TagFacade.Config.class, (method, args) -> "bearer");
+		return new TagFacade(config, context, tags, sessions, resourceSets);
+	}
+
+	private static int status(TagFacade facade, String tag) {
+		List<Response> answers = new ArrayList<>();
+		UriInfo uriInfo = fake(UriInfo.class, (method, args) -> new MultivaluedHashMap<>(Map.of("interface", "Payment")));
+		HttpHeaders headers = fake(HttpHeaders.class, (method, args) -> null);
+		facade.get(tag, "references", null, uriInfo, headers,
+				fake(AsyncResponse.class, (method, args) -> answers.add((Response) args[0])));
+		return answers.get(0).getStatus();
+	}
+
+	/** What a fake answers to a method, by its name. */
+	private interface Answer {
+		Object to(String method, Object[] args) throws Throwable;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T fake(Class<? super T> type, Answer answer) {
+		return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
+				(self, method, args) -> answer.to(method.getName(), args));
 	}
 
 	@Test

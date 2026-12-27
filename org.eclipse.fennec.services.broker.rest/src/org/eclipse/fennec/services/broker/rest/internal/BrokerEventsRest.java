@@ -29,6 +29,7 @@ import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.EventDocument;
 import org.eclipse.fennec.services.broker.core.EventSink;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
@@ -145,8 +146,17 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 	@Override
 	public void joined(String operation, Map<String, String> parameters) {
 		String consumerId = parameters.get(CONSUMER_ID);
-		if (consumerId != null && !consumerId.isBlank()
-				&& streamsPerConsumer.merge(consumerId, 1, Integer::sum) == 1) {
+		if (consumerId == null || consumerId.isBlank()) {
+			return;
+		}
+		if (!CallPrincipal.mayActAs(consumerId)) {
+			// It hears the events, as any verified caller does; whether
+			// another consumer is connected is not its to say.
+			LOG.warning("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + consumerId
+					+ "' — it is not counted as that consumer's connection");
+			return;
+		}
+		if (streamsPerConsumer.merge(consumerId, 1, Integer::sum) == 1) {
 			BrokerSessions bound = sessions.get();
 			if (bound != null) {
 				bound.consumerConnected(consumerId);
@@ -157,7 +167,7 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 	@Override
 	public void left(String operation, Map<String, String> parameters) {
 		String consumerId = parameters.get(CONSUMER_ID);
-		if (consumerId == null || consumerId.isBlank()) {
+		if (consumerId == null || consumerId.isBlank() || !CallPrincipal.mayActAs(consumerId)) {
 			return;
 		}
 		Integer remaining = streamsPerConsumer.computeIfPresent(consumerId,

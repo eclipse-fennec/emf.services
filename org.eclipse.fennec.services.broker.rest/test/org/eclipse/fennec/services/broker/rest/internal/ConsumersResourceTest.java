@@ -26,13 +26,16 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.junit.jupiter.api.BeforeEach;
@@ -115,6 +118,26 @@ class ConsumersResourceTest {
 		ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
 		ref.setId(id);
 		return ref;
+	}
+
+	@Test
+	void aSessionIsReadByItsOwnConsumer() {
+		sessions.snapshot = new BrokerSessions.SessionSnapshot(session("orders"), List.of("ref-a"));
+		Principal billing = ServicesFactory.eINSTANCE.createPrincipal();
+		billing.setSubject("billing");
+		billing.getScopes().add(BrokerRoles.CONSUMER);
+		Principal orders = EcoreUtil.copy(billing);
+		orders.setSubject("orders");
+
+		assertThat(resource.get("orders").getStatus()).as("no identity to hold it against: mode none").isEqualTo(200);
+		try {
+			CallPrincipal.set(billing);
+			assertThat(resource.get("orders").getStatus()).isEqualTo(403);
+			CallPrincipal.set(orders);
+			assertThat(resource.get("orders").getStatus()).isEqualTo(200);
+		} finally {
+			CallPrincipal.clear();
+		}
 	}
 
 	@Test

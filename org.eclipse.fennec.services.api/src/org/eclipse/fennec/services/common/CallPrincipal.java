@@ -12,6 +12,8 @@
  ********************************************************************/
 package org.eclipse.fennec.services.common;
 
+import java.util.Objects;
+
 import org.eclipse.fennec.services.Principal;
 
 /**
@@ -58,6 +60,16 @@ public final class CallPrincipal {
 	public static String subject() {
 		Principal principal = CURRENT.get();
 		return principal == null ? null : principal.getSubject();
+	}
+
+	/**
+	 * Whether the current call may act as {@code name} — a consumer's id,
+	 * say, which on an authenticated call is its owner's subject. A call
+	 * without a verified identity may: there is nothing to hold it against.
+	 */
+	public static boolean mayActAs(String name) {
+		Principal principal = CURRENT.get();
+		return principal == null || Objects.equals(name, principal.getSubject());
 	}
 
 	/** Must be called when the call ends, or a pooled thread lends this identity to the next call. */

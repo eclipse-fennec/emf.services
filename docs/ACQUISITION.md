@@ -109,7 +109,8 @@ PUT    /consumers/{consumerId}    body: ConsumerSession XMI
                                   (capabilities + acquisitions as reference ids)
                                   → creates or fully replaces; renews the lease
 DELETE /consumers/{consumerId}    → shutdown: releases every acquisition at once
-GET    /consumers/{consumerId}    → diagnostics (what does the broker believe about me?)
+GET    /consumers/{consumerId}    → diagnostics (what does the broker believe about me?);
+                                    an authenticated consumer reads its own only
 ```
 
 - **Acquire** = add the reference to the local list, `PUT`.

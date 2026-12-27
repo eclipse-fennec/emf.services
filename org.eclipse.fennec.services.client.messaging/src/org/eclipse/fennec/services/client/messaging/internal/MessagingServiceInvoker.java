@@ -129,9 +129,9 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	public @interface Config {
 
 		@AttributeDefinition(name = "Reply timeout (seconds)",
-				description = "How long a call waits for its answer before failing. A transport failure, "
-						+ "so the proxy rebinds and retries once — the same treatment a REST call gets "
-						+ "when a provider stops answering.")
+				description = "How long a call waits for its answer before failing. The call was sent, "
+						+ "so the proxy does not repeat it: the locator binds to another provider "
+						+ "for the next call, and the caller learns that this one may have been carried out.")
 		int reply_timeout_seconds() default 10;
 
 		@AttributeDefinition(name = "Connect timeout (seconds)", required = false,
@@ -460,21 +460,21 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				return valueOf(answer, prepared, operationName);
 			} catch (InterruptedException interrupted) {
 				Thread.currentThread().interrupt();
-				DdsrException failed = DdsrException.transport("waiting for the answer to "
-						+ operationName + " was interrupted", interrupted);
+				DdsrException failed = DdsrException.unanswered("waiting for the answer to "
+						+ operationName + " was interrupted", interrupted, false);
 				span.failed(failed);
 				throw failed;
 			} catch (TimeoutException silent) {
-				DdsrException failed = DdsrException.transport("no answer to " + operationName + " on "
-						+ placed.channel() + " within " + config.reply_timeout_seconds() + "s", silent);
+				DdsrException failed = DdsrException.unanswered("no answer to " + operationName + " on "
+						+ placed.channel() + " within " + config.reply_timeout_seconds() + "s", silent, false);
 				span.failed(failed);
 				throw failed;
 			} catch (DdsrException alreadyOurs) {
 				span.failed(alreadyOurs);
 				throw alreadyOurs;
 			} catch (Exception failed) {
-				DdsrException transport = DdsrException.transport("calling " + operationName
-						+ " over " + route.protocol() + " failed: " + failed.getMessage(), failed);
+				DdsrException transport = DdsrException.unanswered("calling " + operationName
+						+ " over " + route.protocol() + " failed: " + failed.getMessage(), failed, false);
 				span.failed(transport);
 				throw transport;
 			}
@@ -674,12 +674,12 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			return alreadyOurs;
 		}
 		if (failure instanceof TimeoutException) {
-			return DdsrException.transport("no answer to " + operationName + " on "
+			return DdsrException.unanswered("no answer to " + operationName + " on "
 					+ prepared.placed().channel() + " within " + prepared.config().reply_timeout_seconds() + "s",
-					failure);
+					failure, false);
 		}
-		return DdsrException.transport("calling " + operationName + " over " + prepared.route().protocol()
-				+ " failed: " + failure.getMessage(), failure);
+		return DdsrException.unanswered("calling " + operationName + " over " + prepared.route().protocol()
+				+ " failed: " + failure.getMessage(), failure, false);
 	}
 
 	private static Throwable unwrapped(Throwable failure) {
@@ -732,7 +732,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				return use;
 			}
 			neverThere(use);
-			throw DdsrException.transport("cannot reach the broker at " + prepared.route().broker() + " within "
+			throw DdsrException.notSent("cannot reach the broker at " + prepared.route().broker() + " within "
 					+ timeout + "s", null);
 		});
 	}
@@ -747,7 +747,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		try {
 			return links.take(prepared.setup(), linkKey(route), () -> open(route, prepared.config()));
 		} catch (RuntimeException unreachable) {
-			throw DdsrException.transport("cannot reach the broker at " + route.broker() + ": "
+			throw DdsrException.notSent("cannot reach the broker at " + route.broker() + ": "
 					+ unreachable.getMessage(), unreachable);
 		}
 	}
@@ -853,7 +853,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				// outlives the connection it was opened on.
 				link.subscribe(fresh.filter(), qos, (topic, received) -> fresh.deliver(received));
 			} catch (RuntimeException unsubscribable) {
-				throw DdsrException.transport("could not listen for answers on " + fresh.filter()
+				throw DdsrException.notSent("could not listen for answers on " + fresh.filter()
 						+ ": " + unsubscribable.getMessage(), unsubscribable);
 			}
 			inboxes.put(key, fresh);
@@ -942,7 +942,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 					interrupted);
 		}
 		neverThere(use);
-		throw DdsrException.transport("cannot reach the broker at " + url + " within " + timeout + "s", null);
+		throw DdsrException.notSent("cannot reach the broker at " + url + " within " + timeout + "s", null);
 	}
 
 	private byte[] write(List<EObject> roots, String contentType) throws Exception {

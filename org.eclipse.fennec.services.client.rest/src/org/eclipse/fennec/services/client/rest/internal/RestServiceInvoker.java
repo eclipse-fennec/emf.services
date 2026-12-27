@@ -155,10 +155,10 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				response = call.send();
 			} catch (ProcessingException unreachable) {
 				// Connect refused, connect/read timeout, reset: the provider is
-				// registered but not answering. Marked as a transport failure so
-				// the proxy can rebind and retry once (#59).
-				DdsrException failed = DdsrException.transport("invoking " + operationName + " at " + call.url()
-						+ " failed: " + unreachable.getMessage(), unreachable);
+				// registered but not answering. A transport failure, so the proxy
+				// rebinds (#59); it repeats the call only where that is harmless.
+				DdsrException failed = RestFailures.unanswered("invoking " + operationName + " at " + call.url(),
+						call.method(), unreachable);
 				span.failed(failed);
 				throw failed;
 			}
@@ -213,8 +213,8 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			try {
 				response = call.send();
 			} catch (ProcessingException unreachable) {
-				throw DdsrException.transport("invoking " + operationName + " at " + call.url() + " failed: "
-						+ unreachable.getMessage(), unreachable);
+				throw RestFailures.unanswered("invoking " + operationName + " at " + call.url(), call.method(),
+						unreachable);
 			}
 			if (response.getStatus() / 100 != 2) {
 				// The same failure a single answer would be: a declared

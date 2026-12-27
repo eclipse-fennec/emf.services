@@ -344,14 +344,26 @@ filter (after `REPLACED` typically the successor announced right after).
 `greedy_rebind=true` (PID `org.eclipse.fennec.services.client`); otherwise
 the binding stays until the broker retires it. Rebinding is lazy:
 `reference()` never contacts the broker, the transport accessors do. A
-proxy from `ServiceProxyFactory` adds the transport half: when the REST
-invocation fails with a *transport* failure (connect refused, connect or
-read timeout — `connect_timeout_millis` / `read_timeout_millis` on the
-REST transport, defaults 3 s / 10 s), it asks the locator to rebind away
-from the failed registration and retries exactly once. A second failure,
-an HTTP error answered by the provider, or a locator with nothing else to
-bind to propagate to the caller as `DdsrException`
-(`isTransportFailure()` tells the two apart). When the bound
+proxy from `ServiceProxyFactory` adds the transport half: when a call
+fails with a *transport* failure (no connection, or no answer in time —
+`connect.timeout.millis` / `read.timeout.millis` on the REST transport,
+defaults 3 s / 10 s), it asks the locator to rebind away from the failed
+registration, so the next call reaches another provider.
+
+**The call itself is repeated only where that is harmless**, and then
+exactly once: when it certainly never left the node (connection refused,
+no connection to the messaging broker), or when the REST flavor binds the
+operation to `GET`, `HEAD`, `PUT` or `DELETE`, which mean the same
+carried out twice. In every other case — a `POST` or a call over a
+messaging broker that was sent and not answered — the caller gets the
+failure, and its message says that the call may have been carried out.
+Whether to make it again is then the application's decision. So bind an
+operation that only reads to `GET`, and one that writes the same state
+however often to `PUT`.
+
+A failure reaches the caller as `DdsrException`: `isTransportFailure()`
+tells a missing answer from one that is an error, `isRepeatable()` says
+whether the call can be made again without that risk. When the bound
 implementation went away and the lookup finds no other, the call fails
 with `DdsrServiceUnavailableException` (`interfaceName()`, `parked()`):
 the contract may well still be there, and the same proxy binds to the

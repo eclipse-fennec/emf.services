@@ -18,6 +18,7 @@ import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -41,10 +42,12 @@ import org.eclipse.emf.common.util.EList;
  * that turns it into the signature's type, for a provider's method
  * parameters and a proxy's return value alike.
  *
- * <p>Only what can be converted without guessing is: numbers between
- * widths, text into numbers and booleans, arrays and collections into one
- * another with each element converted. Anything else is left as it is,
- * and the call that cannot take it says so in its own words.
+ * <p>Only what can be converted without guessing is: a number into another
+ * width that holds it, text into numbers and booleans, arrays and
+ * collections into one another with each element converted. Anything else
+ * is left as it is, and the call that cannot take it says so in its own
+ * words - except in a collection, where Java would only notice when
+ * somebody uses the element.
  */
 public final class JavaValues {
 
@@ -139,8 +142,13 @@ public final class JavaValues {
 			// for the call to take or refuse.
 			return value;
 		}
+		Class<?> wanted = rawOf(elementType);
 		for (Object element : elementsOf(value)) {
-			collection.add(fit(element, elementType));
+			Object fitted = fit(element, elementType);
+			if (fitted != null && isPlain(wanted) && !wanted.isInstance(fitted)) {
+				throw new IllegalArgumentException("a value of the list is no " + wanted.getSimpleName());
+			}
+			collection.add(fitted);
 		}
 		return collection;
 	}
@@ -154,50 +162,71 @@ public final class JavaValues {
 			return value instanceof Number || value instanceof Boolean ? String.valueOf(value) : value;
 		}
 		if (boxed == Boolean.class) {
-			return value instanceof String text ? Boolean.valueOf(text.trim()) : value;
+			String text = value instanceof String said ? said.trim() : "";
+			return "true".equalsIgnoreCase(text) ? Boolean.TRUE : "false".equalsIgnoreCase(text) ? Boolean.FALSE : value;
 		}
-		Number number = numberOf(value);
-		if (number == null) {
-			return value;
+		if (boxed == Double.class || boxed == Float.class) {
+			Double number = fractionOf(value);
+			return number == null ? value : boxed == Double.class ? number : (Object) number.floatValue();
 		}
-		if (boxed == Long.class) {
-			return number.longValue();
-		}
-		if (boxed == Integer.class) {
-			return number.intValue();
-		}
-		if (boxed == Short.class) {
-			return number.shortValue();
-		}
-		if (boxed == Byte.class) {
-			return number.byteValue();
-		}
-		if (boxed == Double.class) {
-			return number.doubleValue();
-		}
-		if (boxed == Float.class) {
-			return number.floatValue();
+		if (boxed == Long.class || boxed == Integer.class || boxed == Short.class || boxed == Byte.class) {
+			Long number = wholeOf(value);
+			if (number == null) {
+				return value;
+			}
+			long whole = number;
+			if (boxed == Integer.class) {
+				return whole == (int) whole ? (Object) (int) whole : value;
+			}
+			if (boxed == Short.class) {
+				return whole == (short) whole ? (Object) (short) whole : value;
+			}
+			if (boxed == Byte.class) {
+				return whole == (byte) whole ? (Object) (byte) whole : value;
+			}
+			return number;
 		}
 		return value;
 	}
 
-	private static Number numberOf(Object value) {
-		if (value instanceof Number number) {
-			return number;
+	/** The whole number a value is, exactly, or {@code null} where it is none or none a long holds. */
+	private static Long wholeOf(Object value) {
+		if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+			return ((Number) value).longValue();
+		}
+		if (value instanceof BigInteger big) {
+			return big.bitLength() < Long.SIZE ? big.longValue() : null;
 		}
 		if (value instanceof String text) {
-			String trimmed = text.trim();
 			try {
-				return Long.valueOf(trimmed);
+				return Long.valueOf(text.trim());
 			} catch (NumberFormatException notWhole) {
-				try {
-					return Double.valueOf(trimmed);
-				} catch (NumberFormatException notANumber) {
-					return null;
-				}
+				// perhaps written as 3.0
+			}
+		}
+		Double number = fractionOf(value);
+		// Beyond 2^53 a double stands for several whole numbers.
+		return number != null && Math.rint(number) == number && Math.abs(number) <= 1L << 53 ? number.longValue() : null;
+	}
+
+	private static Double fractionOf(Object value) {
+		if (value instanceof Number number) {
+			return number.doubleValue();
+		}
+		if (value instanceof String text) {
+			try {
+				return Double.valueOf(text.trim());
+			} catch (NumberFormatException notANumber) {
+				return null;
 			}
 		}
 		return null;
+	}
+
+	/** The types {@link #scalar} converts to. */
+	private static boolean isPlain(Class<?> type) {
+		return type == Long.class || type == Integer.class || type == Short.class || type == Byte.class
+				|| type == Double.class || type == Float.class || type == Boolean.class || type == String.class;
 	}
 
 	private static Class<?> rawOf(Type type) {

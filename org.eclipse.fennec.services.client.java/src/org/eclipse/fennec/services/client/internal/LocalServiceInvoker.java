@@ -328,13 +328,18 @@ final class LocalServiceInvoker implements ServiceInvoker {
 
 	/**
 	 * A value as a transport would deliver it: a model object, or a list
-	 * of them, as a copy; anything else as it is.
+	 * of them, as a copy, and so are bytes; anything else as it is.
 	 */
 	static Object copied(Object value) {
 		if (value instanceof EObject object) {
 			return EcoreUtil.copy(object);
 		}
-		if (value instanceof List<?> values && values.stream().anyMatch(EObject.class::isInstance)) {
+		if (value instanceof byte[] bytes) {
+			// Whoever wipes a secret after use wipes its own.
+			return bytes.clone();
+		}
+		if (value instanceof List<?> values
+				&& values.stream().anyMatch(each -> each instanceof EObject || each instanceof byte[])) {
 			List<Object> copies = new ArrayList<>(values.size());
 			for (Object each : values) {
 				copies.add(copied(each));

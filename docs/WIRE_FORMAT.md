@@ -416,8 +416,9 @@ stays an `int`, and a **modelled** argument is possible at all: an
 `EObjectProperty` contains its value, and the model travels with the
 message. Many models — a model-typed slot whose `upperBound` is not 1,
 as an argument or as the answer — travel in one `EObjectListProperty`,
-in order and contained the same way. A model is copied first, so
-containment never takes it from its owner. An empty array from TypeScript says nothing about its
+in order and contained the same way. A model is copied first (Java), so
+containment never takes it from its owner, and the same object can be
+sent again. An empty array from TypeScript says nothing about its
 element type and travels as an empty `StringListProperty`; a Java proxy
 whose method returns a `List` reads it as an empty list.
 
@@ -444,7 +445,40 @@ TypeScript by the declared type of the parameter or the return value
 (`asDeclared` in `@ddsr/client`). Readers still take a
 `StringListProperty` (the form before #362) the same way. Over REST the
 same slot bound to `QUERY` is the parameter repeated,
-`?areas=10003&areas=7`, which both dispatchers read as a list.
+`?areas=10003&areas=7`, which both dispatchers read as a list. A list
+with a `null` in it cannot go there, and several values fit neither a
+path nor a header; Java refuses both before it sends. Several plain
+values as an **answer** over REST are the `ServiceInvocationResult`
+document they are over messaging, in `application/xml`.
+
+**A value arrives exactly or not at all.** Java converts between number
+types only where the number stays the same: `3.0` is an `int`,
+`3000000000` and `1.5` are not, and only `true` and `false` are a
+boolean. Anything else is an error, which never repeats the value. The
+data type a document names is not asked to read its values; only the
+receiver's own contract decides that.
+
+**Bytes.** A `byte[]` is a slot of type `byte` with `upperBound` -1 and
+travels like any other list: `type="byte"` and one signed literal (-128
+to 127) per byte. No bytes and none at all (`null`) are different: over
+messaging the first is a list without values and the second an argument
+without a value; in a query the first is one empty value (`?key=`) and
+the second no parameter; as an answer over REST the first is a document
+and the second `204`. A single text in such a slot is what a Java node
+wrote before it knew this form; it says nothing about the bytes and is
+refused. The other direction works: an older Java node reads this form
+over messaging. Bytes in a query are part of the URL, which servers and
+proxies like to log. Bind a secret to `BODY` beside another argument, or
+use messaging.
+
+**A list of bytes** (`List<byte[]>`) needs a data type of `byte[]` in the
+contract, for example `OctetString` of the service's own model, and is
+then one literal per element. That literal is the one EMF's generated
+code has always written for such a type, so old and new nodes understand
+each other: in upper case hex, the 23 bytes
+`ACED0005757200025B42ACF317F8060854E00200007870`, the length in four
+bytes, and the bytes. It cannot be taken for a single byte. No other
+content is read from it. Without a data type such a list is refused.
 
 **Bytes.** A `byte[]` is a slot of type `byte` with `upperBound` -1 and
 travels like any other list: a `ValueListProperty` with `type="byte"` and

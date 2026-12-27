@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -47,6 +48,7 @@ import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceException;
+import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
@@ -1033,5 +1035,72 @@ class MessagingOperationDispatcherTest {
 		MessagingLink.SessionEnd last = (MessagingLink.SessionEnd) end;
 		assertThat(answerIn(last.last()).getDiagnostic().getCode()).isEqualTo(403);
 	}
-}
 
+	/** One call of an operation with one argument, and the result that came back. */
+	private ServiceInvocationResult called(ServiceOperation operation, Object argument, OperationHandler service)
+			throws Exception {
+		MessagingFlavor flavor = payments();
+		((MessagingOperationFlavor) flavor.getOperationFlavors().get(0)).setOperation(operation);
+		Map<String, Object> arguments = new HashMap<>();
+		if (argument != null) {
+			arguments.put(operation.getParameters().get(0).getName(), argument);
+		}
+		ByteArrayOutputStream document = new ByteArrayOutputStream();
+		XmiCodec.write(document, resourceSets, Invocations.roots(Invocations.invocation(operation, arguments)));
+		new MessagingOperationDispatcher(flavor, () -> service, "/provider/Payment", resourceSets)
+				.onRequest("ddsr/rpc/payments/charge", new CloudEventCodec.Message(MessagingRoute.request(
+						"/consumer/probe", "charge", "application/xml", "reply"), document.toByteArray()), sent::add);
+		return (ServiceInvocationResult) XmiCodec
+				.readBundle(new ByteArrayInputStream(sent.get(sent.size() - 1).data()), resourceSets).roots().get(0);
+	}
+
+	private static ServiceOperation operationOf(String type, int upperBound) {
+		Parameter in = F.createParameter();
+		in.setName("in");
+		in.setType(type);
+		in.setUpperBound(upperBound);
+		Parameter out = F.createParameter();
+		out.setName("result");
+		out.setType(type);
+		out.setUpperBound(upperBound);
+		ServiceOperation operation = F.createServiceOperation();
+		operation.setName("charge");
+		operation.getParameters().add(in);
+		operation.setReturnValue(out);
+		return operation;
+	}
+
+	@Test
+	void bytes_go_in_and_come_out() throws Exception {
+		ServiceOperation turned = operationOf("byte", -1);
+		OperationHandler same = (name, arguments) -> arguments.get("in");
+
+		assertThat(Invocations.valueOf(called(turned, new byte[] { 1, -1 }, same)))
+				.isEqualTo(List.of((byte) 1, (byte) -1));
+		assertThat(Invocations.valueOf(called(turned, new byte[0], same))).isEqualTo(List.of());
+		ServiceInvocationResult none = called(turned, null, same);
+		assertThat(none.getDiagnostic()).isNull();
+		assertThat(none.getValue()).isNull();
+	}
+
+	@Test
+	void an_argument_left_out_has_its_default() throws Exception {
+		ServiceOperation times = operationOf("int", 1);
+		times.getParameters().get(0).setDefaultValue("3");
+
+		assertThat(Invocations.valueOf(called(times, null, (name, arguments) -> arguments.get("in")))).isEqualTo(3);
+	}
+
+	@Test
+	void what_an_answer_refers_to_travels_with_it() throws Exception {
+		ServiceInterface contract = F.createServiceInterface();
+		contract.setName("Referred");
+		ServiceImplementation answer = F.createServiceImplementation();
+		answer.getServiceInterfaces().add(contract);
+
+		Object read = Invocations.valueOf(called(operationOf(null, 1), null, (name, arguments) -> answer));
+
+		assertThat(((ServiceImplementation) read).getServiceInterfaces().get(0).getName()).isEqualTo("Referred");
+		assertThat(answer.eContainer()).isNull();
+	}
+}

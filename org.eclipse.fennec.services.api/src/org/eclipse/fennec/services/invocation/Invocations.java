@@ -14,17 +14,24 @@
 package org.eclipse.fennec.services.invocation;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.ExtendedMetaData;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.fennec.services.Argument;
 import org.eclipse.fennec.services.BoolProperty;
+import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.DoubleProperty;
@@ -304,31 +311,34 @@ public final class Invocations {
 	}
 
 	private static Property typed(Object value, String declaredType, EDataType dataType) {
+		if (value instanceof byte[] bytes) {
+			return several(eachOf(bytes), "byte", null);
+		}
 		if (JavaValues.isSeveral(value)) {
 			return several(JavaValues.elementsOf(value), declaredType, dataType);
 		}
 		if (value instanceof EObject model) {
 			EObjectProperty property = FACTORY.createEObjectProperty();
-			property.setValue(travelling(model));
+			property.setValue(travelling(List.of(model)).iterator().next());
 			return property;
 		}
 		if (value == null) {
 			return null;
 		}
-		String declared = declaredType == null ? "" : declaredType.toLowerCase();
+		String declared = declaredType == null ? "" : declaredType.toLowerCase(Locale.ROOT);
 		switch (declared) {
 		case "int", "integer":
-			return intProperty(asNumber(value).intValue());
+			return intProperty(exactly(value, Integer.class));
 		case "long":
-			return longProperty(asNumber(value).longValue());
+			return longProperty(exactly(value, Long.class));
 		case "short":
-			return shortProperty(asNumber(value).shortValue());
+			return shortProperty(exactly(value, Short.class));
 		case "float":
-			return floatProperty(asNumber(value).floatValue());
+			return floatProperty(exactly(value, Float.class));
 		case "double":
-			return doubleProperty(asNumber(value).doubleValue());
+			return doubleProperty(exactly(value, Double.class));
 		case "boolean", "bool":
-			return boolProperty(value instanceof Boolean b ? b : Boolean.parseBoolean(value.toString()));
+			return boolProperty(exactly(value, Boolean.class));
 		case "string":
 			return stringProperty(value.toString());
 		default:
@@ -377,10 +387,10 @@ public final class Invocations {
 						+ (values.contains(null) ? "null in it" : "values mixed into it"));
 			}
 			EObjectListProperty property = FACTORY.createEObjectListProperty();
-			values.forEach(model -> property.getValue().add(travelling((EObject) model)));
+			property.getValue().addAll(travelling(values.stream().map(EObject.class::cast).toList()));
 			return property;
 		}
-		String type = elementClassOf(declaredType) != null ? declaredType.toLowerCase() : null;
+		String type = elementClassOf(declaredType) != null ? declaredType.toLowerCase(Locale.ROOT) : null;
 		if (type == null && dataType == null) {
 			if (values.isEmpty()) {
 				return FACTORY.createEObjectListProperty();
@@ -393,7 +403,8 @@ public final class Invocations {
 		for (int i = 0; i < values.size(); i++) {
 			Object value = values.get(i);
 			if (value == null) {
-				property.getNullAt().add(i);
+				// each position comes once; add() would search the list for it
+				((InternalEList<Integer>) property.getNullAt()).addUnique(i);
 				property.getValue().add("");
 			} else {
 				property.getValue().add(text(value, type));
@@ -413,6 +424,9 @@ public final class Invocations {
 		if (value instanceof Short) {
 			return "short";
 		}
+		if (value instanceof Byte) {
+			return "byte";
+		}
 		if (value instanceof Float) {
 			return "float";
 		}
@@ -422,44 +436,44 @@ public final class Invocations {
 		if (value instanceof Boolean) {
 			return "boolean";
 		}
+		if (value.getClass().isArray()) {
+			throw new IllegalArgumentException("a list of arrays travels only where the contract types the slot with"
+					+ " a data type of such an array");
+		}
 		return "string";
 	}
 
 	/**
 	 * The values a {@link ValueListProperty} carries, each made its type
-	 * again: by the data type where this side can resolve it, else by the
-	 * neutral name, else as the literal itself. A position named in
-	 * {@code nullAt} is {@code null}.
+	 * again by the neutral name, else as the literal itself. A position
+	 * named in {@code nullAt} is {@code null}.
+	 *
+	 * <p>A data type the document names is not asked: a sender does not
+	 * decide what reads its text. Where the receiver's own contract has
+	 * one, {@link #asDeclared} reads the literals with it.
 	 */
 	private static List<Object> valuesOf(ValueListProperty property) {
-		EDataType dataType = property.getEType() != null && !property.getEType().eIsProxy() ? property.getEType() : null;
-		Class<?> element = elementClassOf(property.getType());
-		List<Object> values = new ArrayList<>();
-		for (int i = 0; i < property.getValue().size(); i++) {
-			String literal = property.getValue().get(i);
-			if (property.getNullAt().contains(i)) {
-				values.add(null);
-			} else if (dataType != null) {
-				values.add(EcoreUtil.createFromString(dataType, literal));
-			} else if (element != null) {
-				values.add(JavaValues.fit(literal, element));
-			} else {
-				values.add(literal);
-			}
+		Class<?> element = property.getEType() == null ? elementClassOf(property.getType()) : null;
+		Set<Integer> nulls = new HashSet<>(property.getNullAt());
+		List<Object> values = new ArrayList<>(property.getValue().size());
+		for (String literal : property.getValue()) {
+			values.add(nulls.contains(values.size()) ? null
+					: element == null ? literal : exactly(literal, element));
 		}
 		return values;
 	}
 
 	/** One value of a list as text, in the form of its declared type where there is one. */
 	private static String text(Object value, String declaredType) {
-		String declared = declaredType == null ? "" : declaredType.toLowerCase();
+		String declared = declaredType == null ? "" : declaredType.toLowerCase(Locale.ROOT);
 		return switch (declared) {
-		case "int", "integer" -> Integer.toString(asNumber(value).intValue());
-		case "long" -> Long.toString(asNumber(value).longValue());
-		case "short" -> Short.toString(asNumber(value).shortValue());
-		case "float" -> Float.toString(asNumber(value).floatValue());
-		case "double" -> Double.toString(asNumber(value).doubleValue());
-		case "boolean", "bool" -> Boolean.toString(value instanceof Boolean b ? b : Boolean.parseBoolean(value.toString()));
+		case "int", "integer" -> exactly(value, Integer.class).toString();
+		case "long" -> exactly(value, Long.class).toString();
+		case "short" -> exactly(value, Short.class).toString();
+		case "float" -> exactly(value, Float.class).toString();
+		case "double" -> exactly(value, Double.class).toString();
+		case "boolean", "bool" -> exactly(value, Boolean.class).toString();
+		case "byte" -> exactly(value, Byte.class).toString();
 		default -> value.toString();
 		};
 	}
@@ -486,7 +500,16 @@ public final class Invocations {
 			}
 			return read;
 		}
-		if (parameter == null || parameter.getUpperBound() == 1 || !JavaValues.isSeveral(value)) {
+		if (parameter == null || parameter.getUpperBound() == 1) {
+			return value;
+		}
+		if (!JavaValues.isSeveral(value)) {
+			if (value instanceof String && isBytes(parameter)) {
+				// How a sender that knows no form for bytes writes them; the
+				// text says nothing about them.
+				throw new IllegalArgumentException("'" + parameter.getName() + "' is many values of type byte and"
+						+ " arrived as one text: the other side does not know how bytes travel and has to be updated");
+			}
 			return value;
 		}
 		Class<?> element = elementClassOf(parameter.getType());
@@ -495,7 +518,7 @@ public final class Invocations {
 		}
 		List<Object> typed = new ArrayList<>();
 		for (Object one : JavaValues.elementsOf(value)) {
-			typed.add(JavaValues.fit(one, element));
+			typed.add(one == null ? null : exactly(one, element));
 		}
 		return typed;
 	}
@@ -517,7 +540,7 @@ public final class Invocations {
 	public static Object asWritten(Object value, Parameter slot) {
 		EDataType dataType = dataTypeOf(slot);
 		if (dataType == null || value == null) {
-			return value;
+			return value instanceof byte[] bytes ? eachOf(bytes) : value;
 		}
 		if (!JavaValues.isSeveral(value)) {
 			return written(dataType, value);
@@ -530,11 +553,74 @@ public final class Invocations {
 	}
 
 	private static Object written(EDataType dataType, Object value) {
-		return dataType.isInstance(value) ? EcoreUtil.convertToString(dataType, value) : value;
+		if (!dataType.isInstance(value)) {
+			return value;
+		}
+		String literal = EcoreUtil.convertToString(dataType, value);
+		// What an array says of itself when nobody converts it.
+		return value.getClass().isArray() && value.toString().equals(literal) ? ArrayLiterals.write(value) : literal;
 	}
 
 	private static Object read(EDataType dataType, Object value) {
-		return value instanceof String literal ? EcoreUtil.createFromString(dataType, literal) : value;
+		return value instanceof String literal ? fromLiteral(dataType, literal) : value;
+	}
+
+	/**
+	 * A text from outside as the value of a data type of the receiver's own
+	 * contract. Nothing is deserialised and no class is loaded for it: an
+	 * {@code EJavaObject} and an {@code EJavaClass} are refused.
+	 *
+	 * @throws IllegalArgumentException when the text is no value of the
+	 *         type; it does not repeat the text, which may be a secret
+	 */
+	public static Object fromLiteral(EDataType dataType, String literal) {
+		for (EDataType type = dataType; type != null; type = ExtendedMetaData.INSTANCE.getBaseType(type)) {
+			if (type == EcorePackage.Literals.EJAVA_OBJECT || type == EcorePackage.Literals.EJAVA_CLASS) {
+				throw new IllegalArgumentException("values of the data type " + dataType.getName() + " are never read");
+			}
+		}
+		if (ArrayLiterals.isSerial(dataType, literal)) {
+			return ArrayLiterals.read(dataType, literal);
+		}
+		try {
+			return EcoreUtil.createFromString(dataType, literal);
+		} catch (RuntimeException unreadable) {
+			throw new IllegalArgumentException("the text is no literal of the data type " + dataType.getName());
+		}
+	}
+
+	/**
+	 * Whether a slot is a {@code byte[]}: many values of type {@code byte}.
+	 * There no bytes and none at all are different answers, which a
+	 * transport has to keep apart.
+	 */
+	public static boolean isBytes(Parameter slot) {
+		return slot != null && slot.getUpperBound() != 1 && slot.getEType() == null
+				&& slot.getDelivery() != Delivery.STREAM && slot.getDelivery() != Delivery.BROADCAST
+				&& "byte".equalsIgnoreCase(slot.getType());
+	}
+
+	private static List<Object> eachOf(byte[] bytes) {
+		List<Object> each = new ArrayList<>(bytes.length);
+		for (byte one : bytes) {
+			each.add(one);
+		}
+		return each;
+	}
+
+	/**
+	 * The value of a parameter the caller left out: its declared default,
+	 * where the contract has one.
+	 */
+	public static Object orDefault(Object value, Parameter parameter) {
+		if (value != null || parameter == null || parameter.getDefaultValue() == null || parameter.getUpperBound() != 1) {
+			return value;
+		}
+		if (parameter.getEType() instanceof EDataType dataType && !dataType.eIsProxy()) {
+			return fromLiteral(dataType, parameter.getDefaultValue());
+		}
+		Class<?> type = elementClassOf(parameter.getType());
+		return type == null ? parameter.getDefaultValue() : exactly(parameter.getDefaultValue(), type);
 	}
 
 	/**
@@ -555,11 +641,12 @@ public final class Invocations {
 	}
 
 	private static Class<?> elementClassOf(String declaredType) {
-		String declared = declaredType == null ? "" : declaredType.toLowerCase();
+		String declared = declaredType == null ? "" : declaredType.toLowerCase(Locale.ROOT);
 		return switch (declared) {
 		case "int", "integer" -> Integer.class;
 		case "long" -> Long.class;
 		case "short" -> Short.class;
+		case "byte" -> Byte.class;
 		case "float" -> Float.class;
 		case "double" -> Double.class;
 		case "boolean", "bool" -> Boolean.class;
@@ -569,16 +656,30 @@ public final class Invocations {
 	}
 
 	/**
-	 * A model as it can travel: the property contains its value, and
-	 * containment is exclusive — a live object that belongs to a resource
-	 * or a container is copied rather than taken away from its owner.
+	 * Models as they can travel: the property contains its value, and
+	 * containment is exclusive, so a copy goes into it and the object stays
+	 * what it was - with its owner, and free for the next answer. Copied
+	 * together, so that they still refer to each other.
 	 */
-	private static EObject travelling(EObject model) {
-		return model.eResource() == null && model.eContainer() == null ? model : EcoreUtil.copy(model);
+	private static Collection<EObject> travelling(List<EObject> models) {
+		EcoreUtil.Copier copier = new EcoreUtil.Copier(false);
+		Collection<EObject> copies = copier.copyAll(models);
+		copier.copyReferences();
+		return copies;
 	}
 
-	private static Number asNumber(Object value) {
-		return value instanceof Number number ? number : Double.valueOf(value.toString());
+	/**
+	 * A value as the type its slot declares, without losing anything of it.
+	 *
+	 * @throws IllegalArgumentException when it is no value of that type; it
+	 *         does not repeat the value, which may be a secret
+	 */
+	private static <T> T exactly(Object value, Class<T> type) {
+		Object fitted = JavaValues.fit(value, type);
+		if (!type.isInstance(fitted)) {
+			throw new IllegalArgumentException("a value is no " + type.getSimpleName() + ", or outside its range");
+		}
+		return type.cast(fitted);
 	}
 
 	private static Property intProperty(int value) {

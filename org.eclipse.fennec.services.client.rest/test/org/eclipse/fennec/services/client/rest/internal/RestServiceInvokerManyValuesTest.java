@@ -26,6 +26,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
@@ -121,6 +122,29 @@ class RestServiceInvokerManyValuesTest {
 	@Test
 	void noContentForOneValueIsStillNull() {
 		assertThat(RestServiceInvoker.readResponse(noContent(), returning(1))).isNull();
+	}
+
+	private static RestOperationFlavor returningBytes() {
+		RestOperationFlavor flavor = returning(-1);
+		flavor.getOperation().getReturnValue().setEType(null);
+		flavor.getOperation().getReturnValue().setType("byte");
+		return flavor;
+	}
+
+	@Test
+	void severalPlainValuesAreReadFromTheirResultDocument() {
+		RestOperationFlavor bytes = returningBytes();
+
+		assertThat(RestServiceInvoker.readResponse(answered(new XmiBundle(
+				Invocations.result(new byte[] { 1, -1 }, bytes.getOperation().getReturnValue()))), bytes))
+				.isEqualTo(List.of((byte) 1, (byte) -1));
+		assertThat(RestServiceInvoker.readResponse(answered(new XmiBundle(
+				Invocations.result(new byte[0], bytes.getOperation().getReturnValue()))), bytes)).isEqualTo(List.of());
+	}
+
+	@Test
+	void noContentForBytesIsNoneAtAll() {
+		assertThat(RestServiceInvoker.readResponse(noContent(), returningBytes())).isNull();
 	}
 
 	private static ServiceProvider provider(String name) {

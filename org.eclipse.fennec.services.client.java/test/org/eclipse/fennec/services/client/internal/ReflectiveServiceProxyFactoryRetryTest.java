@@ -61,13 +61,15 @@ class ReflectiveServiceProxyFactoryRetryTest {
 		final List<RuntimeException> failures = new ArrayList<>();
 		int calls;
 
+		Object answer = 42.0;
+
 		@Override
 		public Object invoke(ServiceLocator locator, String operationName, Map<String, Object> args) {
 			calls++;
 			if (!failures.isEmpty()) {
 				throw failures.remove(0);
 			}
-			return 42.0;
+			return answer;
 		}
 	}
 
@@ -342,6 +344,29 @@ class ReflectiveServiceProxyFactoryRetryTest {
 	void aCompletableFutureIsAHolderToo() throws Exception {
 		assertThat(asyncProxy(FuturePayment.class, new ScriptedInvoker()).getBalance("acc-1")
 				.get(5, TimeUnit.SECONDS)).isEqualTo(42.0);
+	}
+
+	interface Keys {
+		CompletableFuture<byte[]> getBalance(String accountId);
+	}
+
+	interface Key {
+		byte[] getBalance(String accountId);
+	}
+
+	/** Bytes arrive as many values of type byte; in a holder they are what it holds. */
+	@Test
+	void bytesAreABytesArrayAtOnceAndLater() throws Exception {
+		ScriptedInvoker invoker = new ScriptedInvoker();
+		invoker.answer = List.of((byte) 1, (byte) -1);
+
+		assertThat(asyncProxy(Key.class, invoker).getBalance("acc-1")).containsExactly(1, -1);
+		assertThat(asyncProxy(Keys.class, invoker).getBalance("acc-1").get(5, TimeUnit.SECONDS))
+				.containsExactly(1, -1);
+		invoker.answer = List.of();
+		assertThat(asyncProxy(Key.class, invoker).getBalance("acc-1")).isEmpty();
+		invoker.answer = null;
+		assertThat(asyncProxy(Key.class, invoker).getBalance("acc-1")).isNull();
 	}
 
 	/** §100.6: the holder fails with the same exception a synchronous call would have thrown. */

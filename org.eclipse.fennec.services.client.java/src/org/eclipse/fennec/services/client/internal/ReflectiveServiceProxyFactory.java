@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.client.internal;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -291,7 +292,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 				return later(method, args);
 			}
 			try {
-				return coerceReturn(method, returned, call(method, args));
+				return coerceReturn(method, method.getGenericReturnType(), call(method, args));
 			} catch (DdsrServiceException declared) {
 				throw asDeclared(method, declared);
 			}
@@ -308,7 +309,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		 * stream instead of being thrown here.
 		 */
 		private Object stream(Method method, Object[] args) {
-			Class<?> element = AsyncReturns.rawOf(AsyncReturns.valueType(method.getGenericReturnType()));
+			Type element = AsyncReturns.valueType(method.getGenericReturnType());
 			Flow.Publisher<Object> answered;
 			try {
 				ServiceLocator target = target();
@@ -339,7 +340,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		 * without learning new failures.
 		 */
 		private Object later(Method method, Object[] args) {
-			Class<?> held = AsyncReturns.rawOf(AsyncReturns.valueType(method.getGenericReturnType()));
+			Type held = AsyncReturns.valueType(method.getGenericReturnType());
 			CompletableFuture<Object> outcome = new CompletableFuture<>();
 			CompletionStage<Object> answered;
 			try {
@@ -568,7 +569,8 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			return names;
 		}
 
-		private static Object coerceReturn(Method method, Class<?> rt, Object result) {
+		private static Object coerceReturn(Method method, Type declared, Object result) {
+			Class<?> rt = AsyncReturns.rawOf(declared);
 			if (result == null && rt.isPrimitive() && rt != void.class) {
 				throw new DdsrException("the answer to " + method.getName() + " is empty, and " + method
 						+ " returns a " + rt.getName());
@@ -585,19 +587,11 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			// of numbers travels as text and is asked for as List<Long>,
 			// Set<Long> or long[]; an empty list from TypeScript travels as
 			// a string list.
-			if (JavaValues.isSeveral(result)) {
-				Object fitted = JavaValues.fit(result, method.getGenericReturnType());
-				if (rt.isInstance(fitted)) {
-					return fitted;
-				}
-			}
-			// Common case from JSON / text responses: result is a String
-			// that needs to be parsed into a primitive.
-			if (result instanceof String) {
-				Object parsed = parseFromString((String) result, rt);
-				if (parsed != null) {
-					return parsed;
-				}
+			// The same for one value: a number of another width that fits, or
+			// the text of a text answer.
+			Object fitted = JavaValues.fit(result, declared);
+			if (effective.isInstance(fitted)) {
+				return fitted;
 			}
 			throw new DdsrException("cannot coerce result of type "
 					+ result.getClass().getName() + " to " + rt.getName()
@@ -614,23 +608,6 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			if (primitive == boolean.class) return Boolean.class;
 			if (primitive == char.class)    return Character.class;
 			return primitive;
-		}
-
-		private static Object parseFromString(String s, Class<?> target) {
-			String v = s.trim();
-			try {
-				if (target == String.class)                          return v;
-				if (target == double.class  || target == Double.class)  return Double.valueOf(v);
-				if (target == float.class   || target == Float.class)   return Float.valueOf(v);
-				if (target == long.class    || target == Long.class)    return Long.valueOf(v);
-				if (target == int.class     || target == Integer.class) return Integer.valueOf(v);
-				if (target == short.class   || target == Short.class)   return Short.valueOf(v);
-				if (target == byte.class    || target == Byte.class)    return Byte.valueOf(v);
-				if (target == boolean.class || target == Boolean.class) return Boolean.valueOf(v);
-			} catch (NumberFormatException ignore) {
-				// fall through
-			}
-			return null;
 		}
 	}
 }

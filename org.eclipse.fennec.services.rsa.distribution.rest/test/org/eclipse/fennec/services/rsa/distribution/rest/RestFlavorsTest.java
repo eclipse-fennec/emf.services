@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.concurrent.Flow;
 
 import org.eclipse.emf.ecore.EcorePackage;
@@ -179,5 +180,23 @@ class RestFlavorsTest {
 				.containsExactly(ParameterBinding.BODY, ParameterBinding.BODY);
 		assertThat(operation.getConsumes()).containsExactly("application/xml");
 		assertThat(RestPlacement.bodyIsAnInvocation(operation)).isTrue();
+	}
+
+	public interface Names {
+
+		List<String> names();
+
+		void store(List<ServiceInterface> contracts);
+	}
+
+	@Test
+	void severalValuesAreADocumentInBothDirections() {
+		// Registers the package, as emf.osgi does in a framework.
+		assertThat(ServicesPackage.eINSTANCE).isNotNull();
+		RestFlavor flavor = RestFlavors.flavorFor(JavaContracts.contractOf(Names.class, "1.0.0"), "/names");
+
+		assertThat(operation(flavor, "names").getProduces()).containsExactly("application/xml");
+		assertThat(operation(flavor, "store").getConsumes()).containsExactly("application/xml");
+		assertThat(RestPlacement.bodyIsAnInvocation(operation(flavor, "store"))).isTrue();
 	}
 }

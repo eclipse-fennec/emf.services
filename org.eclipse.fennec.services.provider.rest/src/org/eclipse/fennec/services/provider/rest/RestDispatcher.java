@@ -71,6 +71,7 @@ import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
+import org.eclipse.fennec.services.invocation.JavaValues;
 import org.eclipse.fennec.services.invocation.PushStreams;
 import org.eclipse.fennec.services.invocation.OperationHandler;
 import org.eclipse.fennec.services.invocation.ServiceMethods;
@@ -1027,7 +1028,7 @@ public class RestDispatcher {
 				.map(ServiceInvocation.class::cast)
 				.findFirst()
 				.orElseThrow(() -> new IllegalArgumentException(
-						"the body carries no ServiceInvocation, and the operation takes several arguments in it"));
+						"the body carries no ServiceInvocation, and the operation takes several values in it"));
 		return new BodyArguments(Invocations.argumentsOf(invocation));
 	}
 
@@ -1089,7 +1090,9 @@ public class RestDispatcher {
 	 * guess from the result's Java type.
 	 */
 	private static Response answer(RestOperationFlavor operationFlavor, Object result) {
-		if (result == null || (result instanceof Collection<?> collection && collection.isEmpty())) {
+		boolean several = JavaValues.isSeveral(result) || result instanceof byte[];
+		List<Object> values = several ? JavaValues.elementsOf(result) : List.of();
+		if (result == null || several && values.isEmpty()) {
 			return Response.noContent().build();
 		}
 		// A failure that came back as a value rather than as a throw: the
@@ -1100,10 +1103,18 @@ public class RestDispatcher {
 					Response.status(RestErrors.statusFor(operationFlavor, (Diagnostic) result)).entity(result));
 		}
 		int status = operationFlavor.getReturnCodes().isEmpty() ? 200 : operationFlavor.getReturnCodes().get(0);
+		Parameter returned = operationFlavor.getOperation() == null ? null
+				: operationFlavor.getOperation().getReturnValue();
+		if (several && !values.stream().allMatch(EObject.class::isInstance)) {
+			// Several values that are no models have no text of their own:
+			// they travel as they do over messaging, whatever media type
+			// the flavor names for one value.
+			return Response.status(status).type(MediaType.APPLICATION_XML_TYPE)
+					.entity(new XmiBundle(Invocations.result(result, returned))).build();
+		}
 		// A value of an Ecore data type as the literal of that type (#368):
 		// the text a reader's data type takes back, not what toString says.
-		Object written = Invocations.asWritten(result,
-				operationFlavor.getOperation() == null ? null : operationFlavor.getOperation().getReturnValue());
+		Object written = Invocations.asWritten(several ? values : result, returned);
 		return withMediaType(operationFlavor, Response.status(status).entity(withContext(written)));
 	}
 

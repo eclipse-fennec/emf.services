@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.fennec.services.Parameter;
@@ -29,6 +30,7 @@ import org.eclipse.fennec.services.RestParameterBinding;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.invocation.Invocations;
+import org.eclipse.fennec.services.invocation.JavaValues;
 
 /**
  * Where the arguments of one call travel, as the operation's flavor
@@ -45,8 +47,8 @@ import org.eclipse.fennec.services.invocation.Invocations;
  *
  * <p>An argument whose parameter carries <em>no</em> binding keeps the
  * convention the SDKs used before the bindings were driven: a single
- * {@link EObject} is the payload, anything else a query parameter. The
- * model names {@code BODY} as the default, but there is no encoding for
+ * {@link EObject} is the payload, unless a binding claims the body, and
+ * anything else is a query parameter. The model names {@code BODY} as the default, but there is no encoding for
  * several primitive arguments in one payload, so an undeclared parameter
  * travels the way it always has until that wire shape exists.
  *
@@ -54,8 +56,9 @@ import org.eclipse.fennec.services.invocation.Invocations;
  * as one {@code ServiceInvocation} document, one {@code Argument} each -
  * the shape a call has over messaging, so models and values of any kind
  * fit. Whether a body is one is a statement of the flavor
- * ({@link #bodyIsAnInvocation}), read the same way by both ends; a flavor
- * with one body argument keeps the wire it always had.
+ * ({@link #bodyIsAnInvocation}), read the same way by both ends. One body
+ * argument that takes <em>several models</em> travels like that as well; a
+ * flavor whose body is one model keeps the wire it always had.
  */
 public final class RestPlacement {
 
@@ -82,8 +85,14 @@ public final class RestPlacement {
 		if (bodyIsAnInvocation(operationFlavor)) {
 			placement.invocationOf = operationOf(operationFlavor);
 		}
+		String unboundBody = unboundBody(operationFlavor, arguments);
 		for (Map.Entry<String, Object> argument : arguments.entrySet()) {
 			RestParameterBinding binding = bindingFor(operationFlavor, argument.getKey());
+			if (binding == null && argument.getKey().equals(unboundBody)) {
+				placement.declaredBody.put(argument.getKey(), argument.getValue());
+				placement.bodyByParameter.put(argument.getKey(), argument.getValue());
+				continue;
+			}
 			if (binding == null) {
 				placement.undeclared.put(argument.getKey(), argument.getValue());
 				continue;
@@ -103,7 +112,47 @@ public final class RestPlacement {
 		return placement;
 	}
 
-	/** Whether {@link #body()} is a {@code ServiceInvocation} carrying several arguments (#365). */
+	/** The argument that is the body though no binding says so, or {@code null}. */
+	private static String unboundBody(RestOperationFlavor operationFlavor, Map<String, Object> arguments) {
+		Parameter declared = unboundBodyParameter(operationFlavor);
+		if (declared != null) {
+			return declared.getName();
+		}
+		if (bindsTheBody(operationFlavor)) {
+			return null;
+		}
+		// A contract that names no type for it: the value says what it is.
+		List<String> models = arguments.entrySet().stream()
+				.filter(argument -> argument.getValue() instanceof EObject
+						&& bindingFor(operationFlavor, argument.getKey()) == null)
+				.map(Map.Entry::getKey).toList();
+		return models.size() == 1 ? models.get(0) : null;
+	}
+
+	/**
+	 * The parameter that is the body though no binding says so: the only
+	 * one that takes a model, where no binding claims the body.
+	 */
+	static Parameter unboundBodyParameter(RestOperationFlavor operationFlavor) {
+		if (operationFlavor.getOperation() == null || bindsTheBody(operationFlavor)) {
+			return null;
+		}
+		List<Parameter> models = operationFlavor.getOperation().getParameters().stream()
+				.filter(parameter -> parameter.getEType() instanceof EClass
+						&& bindingFor(operationFlavor, parameter.getName()) == null)
+				.toList();
+		return models.size() == 1 ? models.get(0) : null;
+	}
+
+	private static boolean bindsTheBody(RestOperationFlavor operationFlavor) {
+		return operationFlavor.getParameterBindings().stream().anyMatch(RestPlacement::isBody);
+	}
+
+	private static boolean isBody(RestParameterBinding binding) {
+		return binding.getBinding() == null || binding.getBinding() == ParameterBinding.BODY;
+	}
+
+	/** Whether {@link #body()} is a {@code ServiceInvocation} (#365). */
 	public boolean bodyIsInvocation() {
 		return invocationOf != null;
 	}
@@ -124,51 +173,55 @@ public final class RestPlacement {
 	 */
 	public Map<String, Object> query() {
 		Map<String, Object> all = new LinkedHashMap<>(query);
-		if (body().isEmpty()) {
-			all.putAll(undeclared);
-		}
+		all.putAll(undeclared);
 		return Collections.unmodifiableMap(all);
 	}
 
 	/**
-	 * The payload, or empty for a call without one. A declared BODY
-	 * argument wins; otherwise a single undeclared {@link EObject} is the
-	 * body, as it always was.
+	 * The payload, or empty for a call without one: the argument bound to
+	 * the body, otherwise a single undeclared {@link EObject}, as it always
+	 * was. A value that is no model is its text, which is how the serving
+	 * side reads it.
 	 *
-	 * @throws IllegalStateException if the flavor binds several arguments
-	 *         to the body that are not a single EObject — there is no wire
-	 *         encoding for that yet, and sending something else silently
-	 *         would be worse than saying so
+	 * @throws IllegalStateException if several values that are no models
+	 *         are bound to the body — there is no wire encoding for that,
+	 *         and sending something else silently would be worse than
+	 *         saying so
 	 */
 	public Optional<Object> body() {
 		if (invocationOf != null) {
 			return Optional.of(Invocations.invocation(invocationOf, bodyByParameter));
 		}
-		Map<String, Object> candidates = declaredBody.isEmpty() ? undeclared : declaredBody;
-		if (candidates.size() == 1) {
-			Object only = candidates.values().iterator().next();
-			if (only instanceof EObject) {
-				return Optional.of(only);
-			}
+		Map.Entry<String, Object> only = declaredBody.isEmpty() ? null : declaredBody.entrySet().iterator().next();
+		if (only == null || only.getValue() == null) {
+			return Optional.empty();
 		}
-		if (!declaredBody.isEmpty()) {
-			throw new IllegalStateException("operation declares " + declaredBody.size()
-					+ " BODY parameter(s) that are not a single EObject — there is no wire encoding"
-					+ " for that yet; bind them as QUERY, HEADER or PATH");
+		if (JavaValues.isSeveral(only.getValue())) {
+			throw new IllegalStateException(only.getKey() + " is bound to the body and takes several values that are"
+					+ " no models — there is no wire encoding for that; bind it as QUERY");
 		}
-		return Optional.empty();
+		return Optional.of(only.getValue() instanceof EObject ? only.getValue() : String.valueOf(only.getValue()));
 	}
 
 	/**
 	 * Whether the body of this operation is a {@code ServiceInvocation}
 	 * (#365): it is when the flavor binds more than one parameter to
-	 * {@code BODY}. A request has one body, and that document is the one
-	 * shape that holds several arguments of any kind.
+	 * {@code BODY}, and when the one it has there takes several models. A
+	 * request has one body, and that document is the one shape that holds
+	 * several arguments of any kind.
 	 */
 	public static boolean bodyIsAnInvocation(RestOperationFlavor operationFlavor) {
-		return operationFlavor != null && operationFlavor.getParameterBindings().stream()
-				.filter(binding -> binding.getBinding() == null || binding.getBinding() == ParameterBinding.BODY)
-				.count() > 1;
+		if (operationFlavor == null) {
+			return false;
+		}
+		List<RestParameterBinding> bound = operationFlavor.getParameterBindings().stream()
+				.filter(RestPlacement::isBody).toList();
+		if (bound.size() > 1) {
+			return true;
+		}
+		Parameter only = bound.isEmpty() ? unboundBodyParameter(operationFlavor)
+				: boundParameter(operationFlavor, bound.get(0));
+		return only != null && only.getEType() instanceof EClass && only.getUpperBound() != 1;
 	}
 
 	/** The operation a call names: the flavor's own, or one of the flavor's name where it is not at hand. */

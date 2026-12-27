@@ -67,10 +67,11 @@ public final class RestArguments {
 		if (operationFlavor == null || operationFlavor.getOperation() == null) {
 			return arguments;
 		}
+		Parameter unboundBody = RestPlacement.unboundBodyParameter(operationFlavor);
 		for (Parameter parameter : operationFlavor.getOperation().getParameters()) {
 			RestParameterBinding binding = RestPlacement.bindingFor(operationFlavor, parameter.getName());
 			ParameterBinding where = binding == null || binding.getBinding() == null
-					? ParameterBinding.QUERY
+					? parameter == unboundBody ? ParameterBinding.BODY : ParameterBinding.QUERY
 					: binding.getBinding();
 			String wireName = binding == null
 					? parameter.getName()
@@ -115,13 +116,14 @@ public final class RestArguments {
 				return parameter;
 			}
 		}
-		return null;
+		return RestPlacement.unboundBodyParameter(operationFlavor);
 	}
 
 	/**
-	 * An undeclared parameter is read from the query — the convention the
-	 * SDKs used before the bindings were driven, and the one
-	 * {@link RestPlacement} still writes with.
+	 * An undeclared parameter is read from the query, unless it is the
+	 * body ({@link #bodyParameter}) — the convention the SDKs used before
+	 * the bindings were driven, and the one {@link RestPlacement} still
+	 * writes with.
 	 */
 	private static Object fromQuery(Parameter parameter, List<String> values) {
 		if (parameter.getUpperBound() != 1) {

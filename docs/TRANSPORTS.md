@@ -39,7 +39,8 @@ this from the flavor and its operation alone (Java
 `RestPlacement.bodyIsAnInvocation`, TS `bodyIsAnInvocation`); one body
 argument with one model object keeps the wire it always had. A provider
 older than this rule reads the document as if it were the argument; a
-caller older than it could not send such a list at all. A contract derived
+caller older than it could not send such a list at all. A model argument
+no binding names is the body when it is the only one. A contract derived
 for RSA binds every modelled argument to `BODY`, so an operation such as
 `deleteObject(ObjectAddress, boolean, Precondition)` is exported over
 `fennec.rest` as it is over messaging.

@@ -52,6 +52,13 @@ publish went through), 214 a modify tried to change the contract, 230
 session invalid, 300 interface deprecated (warning), 500 persistence
 failed.
 
+**Several values in one answer.** An operation that answers with several
+models writes them as the roots of one document. Several values that are
+no models — a `List<String>`, a `long[]` — are one
+`ServiceInvocationResult` document in `application/xml`, whatever media
+type the flavor names: the document they have over messaging. No values
+at all are a `204` in both cases.
+
 Not every error is a `Diagnostic`. When the request never reaches the
 operation, the generic REST dispatcher answers with a reason as
 `text/plain; charset=UTF-8`, whatever the operation `produces`. That

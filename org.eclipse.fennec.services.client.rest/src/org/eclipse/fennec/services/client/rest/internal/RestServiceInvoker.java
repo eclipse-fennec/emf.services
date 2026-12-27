@@ -25,6 +25,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.ApiKeyLocation;
 import org.eclipse.fennec.services.ApiKeyScheme;
@@ -34,6 +35,7 @@ import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInvocation;
+import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocationResult;
@@ -579,6 +581,12 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				// The siblings stay reachable through its references.
 				List<EObject> roots = response.readEntity(XmiBundle.class).roots();
 				if (returned != null && returned.getUpperBound() != 1) {
+					if (!(returned.getEType() instanceof EClass) && !roots.isEmpty()
+							&& roots.get(0) instanceof ServiceInvocationResult result) {
+						// Several values that are no models: the document
+						// they have over messaging.
+						return Invocations.asDeclared(Invocations.valueOf(result), returned);
+					}
 					// Many values (#302): every root of the return type, in order.
 					return ResultDocument.values(roots, returned.getEType());
 				}

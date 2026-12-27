@@ -26,7 +26,9 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -188,17 +190,27 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	 * such call. An invoker is synchronous — it returns a value — so a
 	 * call that answers later still occupies a thread until it has its
 	 * answer; what the caller gets is its own thread back.
+	 *
+	 * <p>At most {@link #MOST_ASYNC_CALLS} at a time, the others wait for
+	 * their turn: a provider that has stopped answering must not take a
+	 * thread for every call made to it. An idle thread ends after a minute,
+	 * so a proxy used after this factory has gone leaves nothing behind.
 	 */
 	private ExecutorService asyncCalls;
+
+	private static final int MOST_ASYNC_CALLS = 256;
 
 	private synchronized Executor asyncCalls() {
 		if (asyncCalls == null) {
 			AtomicInteger count = new AtomicInteger();
-			asyncCalls = Executors.newCachedThreadPool(task -> {
-				Thread thread = new Thread(task, "fennec-async-call-" + count.incrementAndGet());
-				thread.setDaemon(true);
-				return thread;
-			});
+			ThreadPoolExecutor threads = new ThreadPoolExecutor(MOST_ASYNC_CALLS, MOST_ASYNC_CALLS, 60,
+					TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+						Thread thread = new Thread(task, "fennec-async-call-" + count.incrementAndGet());
+						thread.setDaemon(true);
+						return thread;
+					});
+			threads.allowCoreThreadTimeOut(true);
+			asyncCalls = threads;
 		}
 		return asyncCalls;
 	}
@@ -557,6 +569,10 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		}
 
 		private static Object coerceReturn(Method method, Class<?> rt, Object result) {
+			if (result == null && rt.isPrimitive() && rt != void.class) {
+				throw new DdsrException("the answer to " + method.getName() + " is empty, and " + method
+						+ " returns a " + rt.getName());
+			}
 			if (rt == void.class || result == null) {
 				return null;
 			}

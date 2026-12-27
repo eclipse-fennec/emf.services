@@ -134,6 +134,19 @@ class ReflectiveServiceProxyFactoryRetryTest {
 	}
 
 	@Test
+	void anEmptyAnswerWhereANumberIsExpectedSaysSo() {
+		ServiceInvoker empty = (locator, operation, args) -> null;
+		ReflectiveServiceProxyFactory factory = new ReflectiveServiceProxyFactory();
+		InvokerRegistry invokers = new InvokerRegistry();
+		factory.invokers = invokers;
+		invokers.addInvoker(empty, Map.of(ServiceInvoker.FLAVOR_PROPERTY, "REST"));
+		Payment payment = factory.newProxy(Payment.class, new ScriptedLocator());
+
+		assertThatThrownBy(() -> payment.getBalance("acc-1")).isInstanceOf(DdsrException.class)
+			.hasMessageContaining("getBalance");
+	}
+
+	@Test
 	void aTransportFailureRebindsAwayFromTheFailedRegistrationAndRetriesOnce() {
 		ScriptedInvoker invoker = new ScriptedInvoker();
 		invoker.failures.add(DdsrException.notSent("connect refused", new RuntimeException("ECONNREFUSED")));

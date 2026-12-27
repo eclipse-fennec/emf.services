@@ -85,6 +85,20 @@ final class PayloadModelPins {
 	}
 
 	/**
+	 * A reference inside the document as its fragment, every other one as
+	 * it is: nothing relative to the document's URI.
+	 */
+	private static final class Absolute extends URIHandlerImpl {
+		@Override
+		public URI deresolve(URI uri) {
+			if (baseURI != null && uri.hasFragment() && uri.trimFragment().equals(baseURI)) {
+				return URI.createURI("#" + uri.fragment());
+			}
+			return uri;
+		}
+	}
+
+	/**
 	 * A package as the Ecore document that defines it.
 	 *
 	 * <p>A copy, written into a resource under the package's nsURI - the
@@ -104,20 +118,6 @@ final class PayloadModelPins {
 	 * elsewhere, and fp1 - which keys a proxy by its URI - comes out
 	 * different from the generated fingerprint.
 	 */
-	/**
-	 * A reference inside the document as its fragment, every other one as
-	 * it is: nothing relative to the document's URI.
-	 */
-	private static final class Absolute extends URIHandlerImpl {
-		@Override
-		public URI deresolve(URI uri) {
-			if (baseURI != null && uri.hasFragment() && uri.trimFragment().equals(baseURI)) {
-				return URI.createURI("#" + uri.fragment());
-			}
-			return uri;
-		}
-	}
-
 	static byte[] ecoreOf(EPackage ePackage) throws IOException {
 		Resource resource = new EcoreResourceFactoryImpl().createResource(URI.createURI(ePackage.getNsURI()));
 		new ResourceSetImpl().getResources().add(resource);

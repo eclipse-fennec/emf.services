@@ -25,6 +25,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.ecore.EObject;
@@ -123,11 +124,11 @@ final class LocalServiceInvoker implements ServiceInvoker {
 		if (key == null || !endpoints.containsKey(key)) {
 			return false;
 		}
-		ServiceInterface contract = contractOf(implementation);
-		if (contract == null) {
+		List<ServiceInterface> contracts = implementation.getServiceInterfaces();
+		if (contracts.isEmpty()) {
 			return false;
 		}
-		if (!SecurityRequirements.demandsAuthentication(contract)) {
+		if (contracts.stream().noneMatch(SecurityRequirements::demandsAuthentication)) {
 			return true;
 		}
 		return bearerScheme(implementation) != null && identity.get() != null;
@@ -147,28 +148,42 @@ final class LocalServiceInvoker implements ServiceInvoker {
 		}
 	}
 
+	/** On the given threads, like a call over a transport: the caller gets its own back at once. */
 	@Override
 	public CompletionStage<Object> invokeAsync(ServiceLocator locator, String operationName,
 			Map<String, Object> args, Executor blocking) {
 		CompletableFuture<Object> outcome = new CompletableFuture<>();
 		try {
-			Object returned = call(locator, operationName, args);
-			AsyncReturns.whenDone(returned, (value, failure) -> {
-				if (failure != null) {
-					outcome.completeExceptionally(failure(operationOf(locator, operationName), failure));
-				} else {
-					outcome.complete(copied(value));
+			blocking.execute(() -> {
+				try {
+					Object returned = call(locator, operationName, args);
+					AsyncReturns.whenDone(returned, (value, failure) -> {
+						if (failure != null) {
+							outcome.completeExceptionally(failure(operationOf(locator, operationName), failure));
+						} else {
+							outcome.complete(copied(value));
+						}
+					});
+				} catch (RuntimeException | Error failed) {
+					// Nobody else would see it: the caller waits for the outcome.
+					outcome.completeExceptionally(failed);
 				}
 			});
-		} catch (RuntimeException failed) {
-			outcome.completeExceptionally(failed);
+		} catch (RejectedExecutionException closing) {
+			outcome.completeExceptionally(DdsrException.notSent("'" + operationName
+					+ "' was not called, this client is going down", closing));
 		}
 		return outcome;
 	}
 
+	/** The service is asked when somebody subscribes, and once for each who does. */
 	@Override
 	public Flow.Publisher<Object> invokeStream(ServiceLocator locator, String operationName,
 			Map<String, Object> args) {
+		return subscriber -> stream(locator, operationName, args).subscribe(subscriber);
+	}
+
+	private Flow.Publisher<Object> stream(ServiceLocator locator, String operationName, Map<String, Object> args) {
 		Object returned;
 		try {
 			returned = call(locator, operationName, args);
@@ -198,8 +213,8 @@ final class LocalServiceInvoker implements ServiceInvoker {
 			// provider not answering — so the proxy rebinds (#59).
 			throw DdsrException.notSent("'" + operationName + "' is no longer served in this framework", null);
 		}
-		ServiceInterface contract = contractOf(implementation);
 		ServiceOperation operation = operationOf(locator, operationName);
+		ServiceInterface contract = (ServiceInterface) operation.eContainer();
 		String subject = contract.getName() + "/" + operationName;
 		CallTracer watching = tracer.get() == null ? CallTracer.NONE : tracer.get();
 		Map<String, String> context = new HashMap<>();
@@ -329,21 +344,15 @@ final class LocalServiceInvoker implements ServiceInvoker {
 		return value;
 	}
 
-	private static ServiceInterface contractOf(ServiceImplementation implementation) {
-		return implementation == null || implementation.getServiceInterfaces().isEmpty() ? null
-				: implementation.getServiceInterfaces().get(0);
-	}
-
 	private static ServiceOperation operationOf(ServiceLocator locator, String operationName) {
-		ServiceInterface contract = contractOf(locator.implementation());
-		if (contract != null) {
+		for (ServiceInterface contract : locator.implementation().getServiceInterfaces()) {
 			for (ServiceOperation operation : contract.getOperations()) {
 				if (operationName.equals(operation.getName())) {
 					return operation;
 				}
 			}
 		}
-		throw new DdsrException("no operation '" + operationName + "' in the contract served here");
+		throw new DdsrException("no operation '" + operationName + "' in the contracts served here");
 	}
 
 	private static BearerTokenScheme bearerScheme(ServiceImplementation implementation) {

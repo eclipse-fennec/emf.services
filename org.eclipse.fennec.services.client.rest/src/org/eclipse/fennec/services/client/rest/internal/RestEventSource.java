@@ -89,8 +89,8 @@ public final class RestEventSource implements EventSource {
 
 		@AttributeDefinition(
 				name = "Supported flavors",
-				description = "Comma-separated flavor kinds this consumer can speak. Narrows the stream "
-						+ "server-side (FR-Sync-Filtering). Empty means no filter.")
+				description = "Comma-separated flavor kinds this consumer can speak. The broker sends "
+						+ "every event; those of other flavors are left out here. Empty means no filter.")
 		String flavors() default "REST";
 
 		@AttributeDefinition(
@@ -195,6 +195,19 @@ public final class RestEventSource implements EventSource {
 	}
 
 	/**
+	 * How long to wait before the next attempt: twice as long after each that
+	 * failed, and never the same for every node a broker lost at once.
+	 */
+	static long retryMillis(int seconds, int failures) {
+		long base = seconds * 1000L;
+		long doubled = Math.min(base << Math.min(failures, 10), Math.max(base, LONGEST_PAUSE_MILLIS));
+		return doubled == 0 ? 0 : doubled - ThreadLocalRandom.current().nextLong(doubled / 4 + 1);
+	}
+
+	/** The streams handed out and not yet closed. */
+	private final Set<StreamReader> streams = ConcurrentHashMap.newKeySet();
+
+	/**
 	 * Reads the stream with a plain JAX-RS client and parses SSE itself.
 	 * <p>
 	 * The obvious route, {@code jakarta.ws.rs.sse.SseEventSource}, does not
@@ -211,19 +224,6 @@ public final class RestEventSource implements EventSource {
 	 * exactly when a connection was (re-)established and can say so,
 	 * which FR-Sync-Reconnect needs in order to trigger a fresh snapshot.
 	 */
-	/**
-	 * How long to wait before the next attempt: twice as long after each that
-	 * failed, and never the same for every node a broker lost at once.
-	 */
-	static long retryMillis(int seconds, int failures) {
-		long base = seconds * 1000L;
-		long doubled = Math.min(base << Math.min(failures, 10), Math.max(base, LONGEST_PAUSE_MILLIS));
-		return doubled == 0 ? 0 : doubled - ThreadLocalRandom.current().nextLong(doubled / 4 + 1);
-	}
-
-	/** The streams handed out and not yet closed. */
-	private final Set<StreamReader> streams = ConcurrentHashMap.newKeySet();
-
 	private final class StreamReader implements AutoCloseable, Runnable {
 
 		private final Supplier<WebTarget> targets;
@@ -362,6 +362,12 @@ public final class RestEventSource implements EventSource {
 					});
 		}
 
+		/** Stops reading on this thread's own account, with nothing open to close. */
+		private void stop() {
+			streams.remove(this);
+			running.set(false);
+		}
+
 		/**
 		 * Never closes the stream on the calling thread: the JDK's
 		 * ChunkedInputStream.close() drains the remaining body under the
@@ -374,12 +380,6 @@ public final class RestEventSource implements EventSource {
 		 * the broker's SSE heartbeat guarantees the reader wakes up and
 		 * lets it through within one interval.
 		 */
-		/** Stops reading on this thread's own account, with nothing open to close. */
-		private void stop() {
-			streams.remove(this);
-			running.set(false);
-		}
-
 		@Override
 		public void close() {
 			streams.remove(this);

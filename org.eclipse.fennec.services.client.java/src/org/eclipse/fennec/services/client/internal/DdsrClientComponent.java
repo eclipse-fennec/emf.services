@@ -389,15 +389,6 @@ public final class DdsrClientComponent {
 	}
 
 	/**
-	 * Opens the stream on the configured transport.
-	 *
-	 * <p>The source itself may still answer {@code null} — a transport
-	 * that is registered but not yet carrying (its connection is coming
-	 * up) says so this way. The registry then holds no subscription and
-	 * tries again when the next listener registers, rather than keeping
-	 * a handle that delivers nothing.
-	 */
-	/**
 	 * The bound event source, reached through this component rather than
 	 * handed over once.
 	 *

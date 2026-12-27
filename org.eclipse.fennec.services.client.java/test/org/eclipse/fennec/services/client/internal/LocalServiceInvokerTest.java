@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -265,6 +266,68 @@ class LocalServiceInvokerTest {
 		CompletionStage<Object> answer = local.invokeAsync(locator, "later", Map.of(), Runnable::run);
 
 		assertThat(answer.toCompletableFuture().get(5, TimeUnit.SECONDS)).isEqualTo("soon");
+	}
+
+	@Test
+	@DisplayName("an asynchronous call is made on the threads it is given, not on the caller's")
+	void laterIsNotCalledOnTheCallersThread() throws Exception {
+		ServiceLocator locator = new FixedLocator(servedHere(contract(null)));
+		List<Runnable> handedOver = new ArrayList<>();
+
+		CompletionStage<Object> answer = local.invokeAsync(locator, "later", Map.of(), handedOver::add);
+
+		assertThat(tracer.opened).as("not called yet").isEmpty();
+		handedOver.get(0).run();
+		assertThat(answer.toCompletableFuture().get(5, TimeUnit.SECONDS)).isEqualTo("soon");
+	}
+
+	@Test
+	@DisplayName("a stream asks the service when somebody subscribes")
+	void aStreamStartsWithItsSubscriber() {
+		ServiceLocator locator = new FixedLocator(servedHere(contract(null)));
+
+		Flow.Publisher<Object> stream = local.invokeStream(locator, "balance", Map.of("account", "acc-1"));
+
+		assertThat(tracer.opened).isEmpty();
+		stream.subscribe(new Flow.Subscriber<>() {
+
+			@Override
+			public void onSubscribe(Flow.Subscription subscription) {
+				subscription.request(1);
+			}
+
+			@Override
+			public void onNext(Object value) {
+				// this operation is no stream
+			}
+
+			@Override
+			public void onError(Throwable failure) {
+				// which is what it says
+			}
+
+			@Override
+			public void onComplete() {
+				// not reached
+			}
+		});
+		assertThat(tracer.opened).contains("calling Ledger/balance");
+	}
+
+	@Test
+	@DisplayName("every contract of an implementation is served here, and any of them may demand a caller")
+	void allContractsCount() {
+		ServiceImplementation implementation = servedHere(contract(null));
+		ServiceInterface empty = F.createServiceInterface();
+		empty.setName("Empty");
+		implementation.getServiceInterfaces().add(0, empty);
+		ServiceLocator locator = new FixedLocator(implementation);
+
+		assertThat(local.invoke(locator, "balance", Map.of("account", "acc-1"))).isEqualTo(42.0);
+		assertThat(tracer.opened).contains("serving Ledger/balance");
+
+		implementation.getServiceInterfaces().add(contract("ledger-reader"));
+		assertThat(local.reaches(locator)).as("this node has no identity to show").isFalse();
 	}
 
 	@Test

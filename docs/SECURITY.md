@@ -909,6 +909,10 @@ The RSA role writes the private names into the configurations it
 derives, and `MessagingLink` hands them to Gecko Messaging as private
 properties as well. The public spellings are not read any more.
 
+The user name and the password of the messaging invoker are shown only to
+the messaging brokers the node names itself (`credentials.brokers`, see
+[Transports](TRANSPORTS.md)), not to any broker a flavor announces.
+
 ## 8. Decisions taken, decisions open
 
 Taken, and written into the model's documentation annotations:

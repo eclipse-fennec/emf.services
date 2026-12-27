@@ -50,6 +50,7 @@ import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.common.TokenVerifier;
+import org.eclipse.fennec.services.common.UndeclaredFailures;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
@@ -247,7 +248,7 @@ public final class MessagingOperationDispatcher {
 					// A stream travels in a session (onSession), opened for an
 					// operation whose contract says STREAM; one answer cannot
 					// carry it.
-					throw new IllegalStateException("the service answered " + spanNameOf(placed)
+					throw new UndeclaredFailures.ForTheCaller("the service answered " + spanNameOf(placed)
 							+ " with a stream its contract does not declare");
 				}
 				if (AsyncReturns.isPending(value)) {
@@ -267,7 +268,7 @@ public final class MessagingOperationDispatcher {
 				result = thrown(placed.operation(), failed.getCause());
 			} catch (Exception failed) {
 				span.failed(failed);
-				result = Invocations.failure(String.valueOf(failed), 0);
+				result = Invocations.failure(UndeclaredFailures.told(spanNameOf(placed), failed), 0);
 			}
 			answer(request, channel, placed, result, reply);
 		}
@@ -312,12 +313,13 @@ public final class MessagingOperationDispatcher {
 	 * travels under its code — over a messaging broker that code is all
 	 * a declared error is, and the caller recognises it by it
 	 * ({@link DeclaredErrors}). Anything else has no code: the provider
-	 * failed, and saying more would be inventing it.
+	 * failed, and the reason is for its log ({@link UndeclaredFailures}).
 	 */
 	private static ServiceInvocationResult thrown(ServiceOperation operation, Throwable failure) {
 		Optional<ServiceException> declared = DeclaredErrors.raisedBy(operation, failure);
 		if (declared.isEmpty()) {
-			return Invocations.failure(String.valueOf(failure), 0);
+			return Invocations.failure(
+					UndeclaredFailures.told(operation == null ? "the operation" : operation.getName(), failure), 0);
 		}
 		String message = failure.getMessage() == null ? declared.get().getName() : failure.getMessage();
 		return Invocations.failure(message, DeclaredErrors.codeOf(declared.get()).orElse(0));
@@ -403,7 +405,7 @@ public final class MessagingOperationDispatcher {
 		}
 		Object target = service.get();
 		if (target == null) {
-			throw new IllegalStateException("no service implements this contract here");
+			throw new UndeclaredFailures.ForTheCaller("no service implements this contract here");
 		}
 		Map<String, Object> arguments = Invocations.argumentsOf(invocation);
 		Map<String, Object> ordered = new LinkedHashMap<>();
@@ -424,8 +426,8 @@ public final class MessagingOperationDispatcher {
 		try {
 			written = message(request, result, contentType);
 		} catch (Exception unwritable) {
-			LOG.log(Level.WARNING, "[DDSR-MSG] could not write the answer to a call on " + channel, unwritable);
-			sayWhy(request, channel, unwritable, reply);
+			sayWhy(request, channel, UndeclaredFailures.told("writing the answer to a call on " + channel, unwritable),
+					reply);
 			return;
 		}
 		CompletableFuture<Void> sent = send(written, reply);
@@ -449,7 +451,7 @@ public final class MessagingOperationDispatcher {
 			// followed by a second answer. Anything later may have arrived,
 			// and a queue that is full does not take this one either.
 			if (atOnce && !(why instanceof NotSentException)) {
-				sayWhy(request, channel, why, reply);
+				sayWhy(request, channel, String.valueOf(why), reply);
 			}
 		});
 	}
@@ -460,10 +462,10 @@ public final class MessagingOperationDispatcher {
 	 * {@code produces} does not describe it — and a caller that learns why
 	 * beats one that waits out its timer.
 	 */
-	private void sayWhy(CloudEvent request, String channel, Throwable why, Reply reply) {
+	private void sayWhy(CloudEvent request, String channel, String why, Reply reply) {
 		CloudEventCodec.Message written;
 		try {
-			written = message(request, Invocations.failure(String.valueOf(why), 0),
+			written = message(request, Invocations.failure(why, 0),
 					MessagingRoute.DEFAULT_CONTENT_TYPE);
 		} catch (Exception silence) {
 			LOG.warning("[DDSR-MSG] and could not say why either: " + silence);
@@ -533,13 +535,13 @@ public final class MessagingOperationDispatcher {
 		Flow.Publisher<Object> values;
 		try {
 			if (target == null) {
-				throw new IllegalStateException("no service implements this contract here");
+				throw new UndeclaredFailures.ForTheCaller("no service implements this contract here");
 			}
 			values = ServedStreams.publisherOf(target instanceof OperationHandler handler
 					? ServiceMethods.call(handler, operation.getName(), Map.of())
 					: ServiceMethods.require(target, operation.getName(), 0).invoke(target));
 			if (values == null) {
-				throw new IllegalStateException("the service answered " + spanNameOf(placed)
+				throw new UndeclaredFailures.ForTheCaller("the service answered " + spanNameOf(placed)
 						+ " with no stream, although its contract says it broadcasts");
 			}
 		} catch (InvocationTargetException failed) {
@@ -655,7 +657,7 @@ public final class MessagingOperationDispatcher {
 				Object value = CallGuard.as(guarded.caller(), () -> invoke(placed, invocation));
 				values = ServedStreams.publisherOf(value);
 				if (values == null) {
-					throw new IllegalStateException("the service answered " + spanNameOf(placed)
+					throw new UndeclaredFailures.ForTheCaller("the service answered " + spanNameOf(placed)
 							+ " with no stream, although its contract says it streams");
 				}
 			} catch (InvocationTargetException failed) {

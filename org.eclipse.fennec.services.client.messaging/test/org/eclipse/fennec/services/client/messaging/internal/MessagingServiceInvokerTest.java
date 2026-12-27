@@ -65,6 +65,7 @@ import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.messaging.MessagingLink;
 import org.eclipse.fennec.services.messaging.MessagingLink.NotSentException;
+import org.eclipse.fennec.services.runtime.LinkDTO;
 import org.eclipse.fennec.services.runtime.LinkState;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,7 @@ import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentCaptor;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.ComponentServiceObjects;
 
 import io.cloudevents.model.ce.CloudEvent;
@@ -300,6 +302,44 @@ class MessagingServiceInvokerTest {
 	private Runnable completing(CompletableFuture<CloudEventCodec.Message> arriving) throws Exception {
 		CloudEventCodec.Message answer = answer("x");
 		return () -> arriving.complete(answer);
+	}
+
+	@Test
+	void theUserNameGoesOnlyToTheBrokersThisNodeNames() {
+		doReturn("node").when(config).username();
+		doReturn("secret").when(config)._password();
+		doReturn(new String[] { "here.test" }).when(config).credentials_brokers();
+
+		failure(offered(Delivery.VALUE, flavor(BROKER, "answers")));
+		failure(offered(Delivery.VALUE, flavor("tcp://elsewhere.test:1883", "answers")));
+
+		assertThat(opened).extracting(LinkSettings::username).containsExactly("node", "");
+		assertThat(opened).extracting(LinkSettings::password).containsExactly("secret", "");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void withoutAListTheBrokersOfTheNodesOwnConnectionsCount() throws Exception {
+		doReturn("node").when(config).username();
+		ServiceReference<LinkState> events = mock(ServiceReference.class);
+		ServiceReference<LinkState> called = mock(ServiceReference.class);
+		when(context.getServiceReferences(eq(LinkState.class), any())).thenReturn(List.of(events, called));
+		when(context.getService(events)).thenReturn(() -> dto("fennec.services.client.events", BROKER));
+		// A connection of the invoker itself is no evidence.
+		when(context.getService(called))
+				.thenReturn(() -> dto("fennec.services.invoker.1", "tcp://elsewhere.test:1883"));
+
+		failure(offered(Delivery.VALUE, flavor(BROKER, "answers")));
+		failure(offered(Delivery.VALUE, flavor("tcp://elsewhere.test:1883", "answers")));
+
+		assertThat(opened).extracting(LinkSettings::username).containsExactly("node", "");
+	}
+
+	private static LinkDTO dto(String name, String url) {
+		LinkDTO dto = new LinkDTO();
+		dto.name = name;
+		dto.url = url;
+		return dto;
 	}
 
 	@Test

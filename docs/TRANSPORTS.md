@@ -327,6 +327,7 @@ empty; a new one is taken while calls are under way, see
 | `max.body.bytes` | `0` — an answer's document up to 1 MiB |
 | `stream.window` | `16` — how many values the streams of one MQTT connection may have waiting unread, together; `0` for no limit |
 | `username`, `.password` | empty — the broker's default user |
+| `credentials.brokers` | empty — the brokers that are shown the user name and the password: hosts, `host:port`, or broker URLs (a TLS one means TLS only) |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL (`ssl://`, `amqps://`) |
 
 The RSA roles take the first three under the same names
@@ -334,6 +335,15 @@ The RSA roles take the first three under the same names
 
 A user and a password are stated here and never in a broker URL: the
 URL is what a flavor announces to every consumer.
+
+Which broker a call goes to is what a provider announces, so a user name
+and a password do not simply follow the URL. They are shown only to the
+brokers in `credentials.brokers`; without that list, to the brokers this
+node has a connection of its own to — for its events or for what it
+serves. A node that calls over the one broker it is configured for needs
+no setting; every other broker is connected to without them, and a log
+line says so. The RSA roles name the brokers of the role. A client
+certificate is not a secret and is presented as before.
 
 An implementation that announces both an MQTT and an AMQP flavor is
 called over the first whose binding this launch carries.

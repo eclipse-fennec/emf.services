@@ -34,7 +34,8 @@ export interface BrokerCatalogImplementation {
 
   /**
    * Add a contract. Adding the identical contract again is accepted; a
-   * different one under a name already taken is not.
+   * different one under a name already taken is added beside it, and a
+   * consumer tells them apart by the fingerprint.
    * @param serviceInterface The contract to add, fully populated.
    * @param requestor Symbolic identity that initiated the change (governance audit).
    */
@@ -142,7 +143,7 @@ export function buildBrokerCatalogInterface(): ServiceInterface {
 
   const operation2 = factory.createServiceOperation();
   operation2.name = 'addCatalogEntry';
-  operation2.description = 'Add a contract. Adding the identical contract again is accepted; a different one under a name already taken is not.';
+  operation2.description = 'Add a contract. Adding the identical contract again is accepted; a different one under a name already taken is added beside it, and a consumer tells them apart by the fingerprint.';
   const operation2Security = factory.createSecurityRequirement();
   operation2Security.authenticated = true;
   operation2Security.scopes.push('service-provider');

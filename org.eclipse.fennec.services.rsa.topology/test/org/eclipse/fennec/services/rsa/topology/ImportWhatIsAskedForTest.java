@@ -15,10 +15,13 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -47,7 +50,7 @@ import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
 class ImportWhatIsAskedForTest {
 
 	/** Records which contracts were asked for; reports nothing back. */
-	private static final class RecordingDiscovery implements ServiceDiscovery {
+	private static class RecordingDiscovery implements ServiceDiscovery {
 		final List<String> watched = new ArrayList<>();
 		/** The watch itself, so a test can play discovery to it. */
 		DiscoveryListener listener;
@@ -129,6 +132,45 @@ class ImportWhatIsAskedForTest {
 				.added(List.of(listenerFor("(&(objectClass=com.acme.PaymentApi)(ddsr.contract=Payment))")));
 
 		assertThat(discovery.watched).containsExactly("Payment");
+	}
+
+	@Test
+	@DisplayName("while a watch starts, another thread may ask for the same interface")
+	void startingHoldsNoLock() {
+		List<ListenerInfo> asking = List.of(listenerFor("(objectClass=com.acme.Thing)"));
+		ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor();
+		RecordingDiscovery discovery = new RecordingDiscovery() {
+			@Override
+			public AutoCloseable watch(String contractName, DiscoveryListener listener) {
+				// What an import does: it activates a consumer, and that
+				// one waits for another thread that opens a listener.
+				assertThat(CompletableFuture.runAsync(() -> topology.added(asking)))
+						.succeedsWithin(Duration.ofSeconds(5));
+				return super.watch(contractName, listener);
+			}
+		};
+		topology.with(new IdleAdmin(), discovery).added(asking);
+
+		assertThat(discovery.watched).as("one watch for both").containsExactly("Thing");
+	}
+
+	@Test
+	@DisplayName("a watch nobody needs any more when it has started leaves no subscription behind")
+	void closedWhileStarting() {
+		List<ListenerInfo> asking = List.of(listenerFor("(objectClass=com.acme.Thing)"));
+		ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor();
+		AtomicInteger closed = new AtomicInteger();
+		RecordingDiscovery discovery = new RecordingDiscovery() {
+			@Override
+			public AutoCloseable watch(String contractName, DiscoveryListener listener) {
+				topology.removed(asking);
+				return closed::incrementAndGet;
+			}
+		};
+		topology.with(new IdleAdmin(), discovery).added(asking);
+
+		assertThat(topology.watched()).isEmpty();
+		assertThat(closed).hasValue(1);
 	}
 
 	@Test

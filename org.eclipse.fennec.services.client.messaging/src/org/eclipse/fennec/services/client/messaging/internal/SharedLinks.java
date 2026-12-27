@@ -96,13 +96,35 @@ final class SharedLinks<L> {
 	 * The connection to this address in this era, opened when there is
 	 * none. The era is the caller's and may have ended since the call
 	 * began; such a call still gets the connection it was prepared for.
+	 *
+	 * <p>Opened outside the lock: opening registers a service listener,
+	 * which lets the framework run anybody's code, and a call made there
+	 * takes a connection as well. Of two that are opened at once the later
+	 * one is closed again.
 	 */
 	Use<L> take(Object era, String address, Supplier<L> open) {
 		Key key = new Key(era, address);
+		Use<L> there = use(key, null);
+		if (there != null) {
+			return there;
+		}
+		L opened = open.get();
+		Use<L> use = use(key, opened);
+		if (use.link() != opened) {
+			whenUnused.accept(opened);
+		}
+		return use;
+	}
+
+	/** The connection that is there, else the opened one if there is any. */
+	private Use<L> use(Key key, L opened) {
 		synchronized (entries) {
 			Entry<L> entry = entries.get(key);
 			if (entry == null) {
-				entry = new Entry<>(key, open.get());
+				if (opened == null) {
+					return null;
+				}
+				entry = new Entry<>(key, opened);
 				entries.put(key, entry);
 			}
 			entry.users++;

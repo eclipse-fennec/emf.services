@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -125,11 +126,12 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		// A watch subscribes to the discoveries that exist when it is
 		// created. One that comes up afterwards knows providers the others
 		// do not, so every standing watch subscribes to it too.
-		watches.values().forEach(watch -> watch.alsoWatch(discovery));
+		watches.values().forEach(watch -> watch.subscribeTo(discovery));
 	}
 
 	void removeDiscovery(ServiceDiscovery discovery) {
 		discoveries.remove(discovery);
+		watches.values().forEach(watch -> watch.subscribed.remove(discovery));
 	}
 
 	private final List<ServiceDiscovery> discoveries = new CopyOnWriteArrayList<>();
@@ -194,10 +196,33 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 				// count decides when a watch and every import under it are
 				// closed, and a lost increment closed them under a live
 				// consumer (#124).
-				watches.computeIfAbsent(interfaceName,
-						name -> new Watch(name, contractNameOf(listener.getFilter(), name)))
-						.listeners.incrementAndGet();
+				AtomicReference<Watch> created = new AtomicReference<>();
+				Watch watch = watches.computeIfAbsent(interfaceName, name -> {
+					created.set(new Watch(name, contractNameOf(listener.getFilter(), name)));
+					return created.get();
+				});
+				watch.listeners.incrementAndGet();
+				// Started outside the map's lock: starting imports what is
+				// there already, which activates the consumers waiting for
+				// it, and they run code that is not ours. One that opened a
+				// connection came back here from another thread and both
+				// waited for each other forever.
+				if (watch == created.get()) {
+					start(watch);
+				}
 			}
+		}
+	}
+
+	private void start(Watch watch) {
+		try {
+			watch.start();
+		} catch (RuntimeException failure) {
+			// The next listener tries again, instead of finding a watch
+			// that hears nothing.
+			watches.remove(watch.interfaceName, watch);
+			watch.close();
+			throw failure;
 		}
 	}
 
@@ -250,14 +275,19 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		private final Map<String, ServiceImplementation> waiting = new ConcurrentHashMap<>();
 		/** One subscription per discovery: each may know a different provider. */
 		private final List<AutoCloseable> subscriptions = new CopyOnWriteArrayList<>();
+		/** The discoveries subscribed to: one may arrive while the watch starts. */
+		private final Set<ServiceDiscovery> subscribed = ConcurrentHashMap.newKeySet();
+		private volatile boolean closed;
 
+		/** Only remembers; {@link #start()} is what asks and imports. */
 		Watch(String interfaceName, String contractName) {
 			this.interfaceName = interfaceName;
 			this.contractName = contractName;
+		}
+
+		void start() {
 			LOG.info("[DDSR] " + interfaceName + " is wanted here — watching for " + contractName);
-			for (ServiceDiscovery watching : discoveries) {
-				subscriptions.add(watching.watch(contractName, this));
-			}
+			discoveries.forEach(this::subscribeTo);
 		}
 
 		@Override
@@ -296,6 +326,9 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 							return;
 						}
 						imports.put(referenceId, imported);
+						if (closed && imports.remove(referenceId, imported)) {
+							closeQuietly(referenceId, imported);
+						}
 						return;
 					}
 				}
@@ -329,9 +362,15 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			pending.forEach(this::appeared);
 		}
 
-		/** Subscribe to a discovery that came up after this watch did. */
-		void alsoWatch(ServiceDiscovery discovery) {
+		/** Once per discovery, whether it was there first or this watch. */
+		void subscribeTo(ServiceDiscovery discovery) {
+			if (closed || !subscribed.add(discovery)) {
+				return;
+			}
 			subscriptions.add(discovery.watch(contractName, this));
+			if (closed) {
+				unsubscribe();
+			}
 		}
 
 		@Override
@@ -427,16 +466,26 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		}
 
 		void close() {
-			imports.values().forEach(ImportRegistration::close);
-			imports.clear();
+			closed = true;
+			imports.forEach((referenceId, imported) -> {
+				if (imports.remove(referenceId, imported)) {
+					imported.close();
+				}
+			});
+			unsubscribe();
+		}
+
+		private void unsubscribe() {
 			for (AutoCloseable subscription : subscriptions) {
+				if (!subscriptions.remove(subscription)) {
+					continue;
+				}
 				try {
 					subscription.close();
 				} catch (Exception failure) {
 					LOG.log(Level.WARNING, "[DDSR] stopping the watch for " + contractName + " failed", failure);
 				}
 			}
-			subscriptions.clear();
 		}
 	}
 

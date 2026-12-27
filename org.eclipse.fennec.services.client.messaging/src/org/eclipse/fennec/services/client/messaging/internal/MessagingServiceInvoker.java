@@ -230,11 +230,10 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		@AttributeDefinition(name = "Unread stream values", required = false,
 				description = "How many values the streams of one MQTT connection may have waiting unread, "
-						+ "together. A broker holds back everything for a connection with too much unconfirmed "
-						+ "(max_inflight_messages of Mosquitto, 20), answers included; stay below that. Each new "
-						+ "stream gets half of what is left, at least one. Raise it with the broker's limit for "
-						+ "faster streams; zero or less for no limit.")
-		int stream_window() default 16;
+						+ "together. Stay below what the broker queues for a connection (max_queued_messages of "
+						+ "Mosquitto, 1000): it drops what is beyond without a word. Each new stream gets half of "
+						+ "what is left, at least one. Zero or less for no limit.")
+		int stream_window() default 512;
 
 		@AttributeDefinition(name = "Tokens for providers", required = false,
 				description = "Which token supplier calls to providers whose flavor names a bearer scheme "
@@ -858,7 +857,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			}
 			neverThere(use);
 			throw DdsrException.notSent("cannot reach the broker at " + LinkSettings.address(prepared.route().broker()) + " within "
-					+ timeout + "s", null);
+					+ timeout + "s" + hint(prepared), null);
 		}, ASIDE);
 	}
 
@@ -1127,7 +1126,15 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 					interrupted);
 		}
 		neverThere(use);
-		throw DdsrException.notSent("cannot reach the broker at " + url + " within " + timeout + "s", null);
+		throw DdsrException.notSent("cannot reach the broker at " + url + " within " + timeout + "s"
+				+ hint(prepared), null);
+	}
+
+	/** Why a broker may have turned this node away: it was shown no user name. */
+	private String hint(Prepared prepared) {
+		String address = LinkSettings.address(prepared.route().broker());
+		return withoutCredentials.contains(address)
+				? "; it was shown no user name and password, as it is not in credentials.brokers of " + PID : "";
 	}
 
 	private byte[] write(List<EObject> roots, String contentType) throws Exception {

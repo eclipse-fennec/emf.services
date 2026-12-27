@@ -318,6 +318,22 @@ class MessagingServiceInvokerTest {
 	}
 
 	@Test
+	void aCallThatFailsForWantOfAUserNameSaysSo() throws Exception {
+		doReturn("node").when(config).username();
+		doReturn(new String[] { "here.test" }).when(config).credentials_brokers();
+		for (String broker : new String[] { BROKER, "tcp://elsewhere.test:1883" }) {
+			MessagingLink refused = link();
+			when(refused.awaitConnected(anyLong(), any())).thenReturn(false);
+			links.put(broker, refused);
+		}
+
+		assertThat(failure(offered(Delivery.VALUE, flavor("tcp://elsewhere.test:1883", "answers"))))
+				.hasMessageContaining("cannot reach").hasMessageContaining("credentials.brokers");
+		assertThat(failure(offered(Delivery.VALUE, flavor(BROKER, "answers")))).hasMessageContaining("cannot reach")
+				.message().doesNotContain("credentials.brokers");
+	}
+
+	@Test
 	@SuppressWarnings("unchecked")
 	void withoutAListTheBrokersOfTheNodesOwnConnectionsCount() throws Exception {
 		doReturn("node").when(config).username();
@@ -391,7 +407,7 @@ class MessagingServiceInvokerTest {
 			assertThat(over.await(5, TimeUnit.SECONDS)).isTrue();
 			assertThat(values).containsExactly(42.0);
 			assertThat(warnings).isEmpty();
-			verify(link).openSession(any(), any(), anyInt(), any(), eq(8), anyLong());
+			verify(link).openSession(any(), any(), anyInt(), any(), eq(256), anyLong());
 
 			when(link.requestLater(any(), any(), anyInt(), anyLong()))
 					.thenReturn(CompletableFuture.completedFuture(value));

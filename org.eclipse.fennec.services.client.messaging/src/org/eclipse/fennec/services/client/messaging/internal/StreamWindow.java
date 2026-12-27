@@ -19,12 +19,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * How many values the streams of one connection may have waiting unread.
  *
- * <p>An MQTT broker counts what a connection has not confirmed, and a value
- * is confirmed when it is taken. Streams whose readers pause would fill that
- * window together, and then the broker holds back everything else for this
- * node as well — the answers to its calls first of all. So the streams share
- * a number smaller than the broker's: each new one gets half of what is left,
- * and at least one.
+ * <p>An MQTT broker queues what it could not deliver to a connection yet, and
+ * drops what is beyond its limit, answers to calls included. So the streams
+ * share a number smaller than that limit: each new one gets half of what is
+ * left, and at least one.
  */
 final class StreamWindow {
 

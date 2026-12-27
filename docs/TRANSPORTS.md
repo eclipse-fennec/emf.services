@@ -329,7 +329,7 @@ empty; a new one is taken while calls are under way, see
 | `connect.timeout.seconds` | `30` — how long a call waits for the connection to the messaging broker; the first call to a broker opens it, and that is waited for on its own before the reply timeout starts (#286) |
 | `broadcast.buffer` | `256` — how many values of a broadcast wait for a slow receiver before the contract's overflow policy decides |
 | `max.body.bytes` | `0` — an answer's document up to 1 MiB |
-| `stream.window` | `16` — how many values the streams of one MQTT connection may have waiting unread, together; `0` for no limit |
+| `stream.window` | `512` — how many values the streams of one MQTT connection may have waiting unread, together; `0` for no limit |
 | `username`, `.password` | empty — the broker's default user |
 | `credentials.brokers` | empty — the brokers that are shown the user name and the password: hosts, `host:port`, or broker URLs (a TLS one means TLS only) |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL (`ssl://`, `amqps://`) |
@@ -352,15 +352,20 @@ certificate is not a secret and is presented as before.
 An implementation that announces both an MQTT and an AMQP flavor is
 called over the first whose binding this launch carries.
 
-**How streams share a connection.** An MQTT broker counts what a
-connection has not confirmed (`max_inflight_messages` of Mosquitto, 20 by
-default), and a value is confirmed when it is taken. Readers that pause
-would fill that together, and then the broker holds back the answers to
-other calls as well. So the streams of a connection share
-`stream.window`: a new one gets half of what is left, at least one, and
-its provider sends no further ahead than that. Raise it together with the
-broker's limit when streams should be faster. AMQP counts per
-subscription, so nothing is shared there.
+**How streams share a connection.** An MQTT broker queues what it could
+not deliver to a connection yet, and drops what is beyond its limit
+(`max_queued_messages` of Mosquitto, 1000 by default). So the streams of a
+connection share `stream.window`: a new one gets half of what is left, at
+least one, and its provider sends no further ahead of the reader than
+that. More makes a stream faster over a slow line, the first one then has
+half of the window under way. AMQP counts per subscription, so nothing is
+shared there.
+
+A value counts as delivered when it is in the reader's buffer. That needs
+Gecko Messaging with geckoprojects-org/org.gecko.messaging#56; with an older one it is when the value
+is taken, and a stream nobody reads then holds up the answers to other
+calls on the connection. A node that has to stay on the older one sets
+`stream.window` to `16`.
 
 Which protocols the invoker can actually speak is a matter of what the
 launch carries: the `mqtt3` binding with Paho, the `amqp` binding with

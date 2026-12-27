@@ -16,15 +16,14 @@ package org.eclipse.fennec.services.broker.core.internal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 
-import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.UpdatePolicy;
@@ -156,7 +155,8 @@ final class UpdatePolicies {
 		}
 		state.writeLock().lock();
 		try {
-			int retired = 0;
+			// Which, and why: retiring one forgets the handovers it is part of.
+			Map<ServiceRegistration, String> due = new LinkedHashMap<>();
 			for (Map.Entry<ServiceRegistration, Supersession> entry : new ArrayList<>(superseded.entrySet())) {
 				ServiceRegistration predecessor = entry.getKey();
 				Supersession supersession = entry.getValue();
@@ -183,41 +183,43 @@ final class UpdatePolicies {
 				// `replaces` again. Adding the wait anyway would delay every
 				// drain in a deployment that does not use sessions at all,
 				// for a hazard that is already ruled out (#2).
-				boolean due = supersession.policy() == UpdatePolicy.HARD_CUTOVER
+				boolean over = supersession.policy() == UpdatePolicy.HARD_CUTOVER
 						? !now.isBefore(supersession.cutoverAt())
 						: predecessor.getUsingSessions().isEmpty();
-				if (!due) {
+				if (!over) {
 					continue;
 				}
-				ServiceProvider provider = predecessor.getProvider();
-				ServiceImplementation impl = predecessor.getImplementation();
-				// Event material before the detach, as in the withdraw path.
-				ServiceReference eventReference = Announcements.selfContained(provider, impl, predecessor.getReference());
-				ServiceReference retiredRef = retirement.retire(provider, impl);
-				ServiceImplementation successorImpl = successor.getImplementation();
-				if (successorImpl != null && successorImpl.getReplaces() == impl) {
-					successorImpl.setReplaces(null); // would dangle in the snapshot
-				}
-				superseded.remove(predecessor);
-				Diagnostic d = state.persist();
-				if (DdsrDiagnostics.isError(d)) {
-					LOG.warning("[DDSR] persist after policy retire of " + BrokerState.identityOf(predecessor)
-							+ " failed: " + d.getMessage());
-				}
-				String reason = supersession.policy() == UpdatePolicy.HARD_CUTOVER
+				due.put(predecessor, supersession.policy() == UpdatePolicy.HARD_CUTOVER
 						? ServiceEventReasons.CUTOVER
-						: ServiceEventReasons.REPLACED;
-				ServiceReference announced = eventReference != null ? eventReference : retiredRef;
-				announcements.emit(ServiceEventType.UNREGISTERING, announced, reason);
-				announcements.emit(ServiceEventType.RETIRED, announced, reason);
-				LOG.info("[DDSR] retired " + BrokerState.identityOf(predecessor) + " (" + reason + ")");
-				retired++;
+						: ServiceEventReasons.REPLACED);
 			}
-			return retired;
+			return due.isEmpty() ? 0 : retire(due);
 		} finally {
 			state.writeLock().unlock();
 		}
 	}
+
+	/** One save for all of them, as for the providers that went silent. */
+	private int retire(Map<ServiceRegistration, String> due) {
+		try (Change change = state.change()) {
+			Map<ServiceReference, String> announced = new LinkedHashMap<>();
+			due.forEach((predecessor, reason) -> announced.put(
+					retirement.retire(predecessor.getProvider(), predecessor.getImplementation(), change), reason));
+			if (DdsrDiagnostics.isError(change.save())) {
+				LOG.warning("[DDSR] " + due.size()
+						+ " replaced registration(s) stay listed until their removal can be saved");
+				return 0;
+			}
+			announced.forEach((reference, reason) -> {
+				announcements.emit(ServiceEventType.UNREGISTERING, reference, reason);
+				announcements.emit(ServiceEventType.RETIRED, reference, reason);
+			});
+			due.forEach((predecessor, reason) -> LOG.info("[DDSR] retired " + BrokerState.identityOf(predecessor)
+					+ " (" + reason + ")"));
+			return due.size();
+		}
+	}
+
 	/**
 	 * UPDATE_POLICY.md §2.2: a predecessor in DEPRECATE_AND_DRAIN is
 	 * invisible to new lookups (its holders keep it through their leases);
@@ -259,8 +261,18 @@ final class UpdatePolicies {
 		}
 		return false;
 	}
-	void forgetSupersession(ServiceRegistration registration) {
-		superseded.remove(registration);
-		superseded.values().removeIf(supersession -> supersession.successor() == registration);
+	/**
+	 * Forgets the handovers a registration that is going away is part of: a
+	 * predecessor needs no drain any more, and without its successor it stays.
+	 */
+	void forgetSupersession(ServiceRegistration registration, Change change) {
+		for (Map.Entry<ServiceRegistration, Supersession> entry : new ArrayList<>(superseded.entrySet())) {
+			ServiceRegistration predecessor = entry.getKey();
+			Supersession supersession = entry.getValue();
+			if (predecessor == registration || supersession.successor() == registration) {
+				superseded.remove(predecessor);
+				change.undo(() -> superseded.put(predecessor, supersession));
+			}
+		}
 	}
 }

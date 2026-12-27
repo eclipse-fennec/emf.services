@@ -15,11 +15,10 @@ package org.eclipse.fennec.services.broker.core.internal;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -75,12 +74,10 @@ final class SupervisedProviders {
 		}
 		Properties properties = new Properties();
 		now.forEach((key, interval) -> properties.setProperty(key, Long.toString(interval)));
-		Path written = file.resolveSibling(file.getFileName() + ".tmp");
 		try {
-			try (Writer out = Files.newBufferedWriter(written, StandardCharsets.UTF_8)) {
-				properties.store(out, "Heartbeat intervals in seconds, by provider and implementation");
-			}
-			Files.move(written, file, StandardCopyOption.REPLACE_EXISTING);
+			StringWriter document = new StringWriter();
+			properties.store(document, "Heartbeat intervals in seconds, by provider and implementation");
+			KeptFile.write(file, document.toString().getBytes(StandardCharsets.UTF_8));
 			saved = now;
 		} catch (IOException failure) {
 			LOG.log(Level.WARNING, "[DDSR] could not write " + file
@@ -103,10 +100,19 @@ final class SupervisedProviders {
 				}
 			}
 		} catch (IOException | IllegalArgumentException unreadable) {
-			LOG.log(Level.WARNING, "[DDSR] could not read " + file
+			LOG.log(Level.WARNING, "[DDSR] could not read " + file + ", kept as " + setAside()
 					+ " — providers are supervised again with their next heartbeat", unreadable);
 		}
 		return read;
+	}
+
+	private Path setAside() {
+		try {
+			return KeptFile.setAside(file);
+		} catch (IOException stuck) {
+			LOG.log(Level.WARNING, "[DDSR] could not rename " + file, stuck);
+			return file;
+		}
 	}
 
 	/** Name and version of both: reference ids are new after a restart. */

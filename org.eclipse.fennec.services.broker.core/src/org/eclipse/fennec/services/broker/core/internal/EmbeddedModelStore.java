@@ -18,7 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
@@ -131,11 +130,21 @@ public final class EmbeddedModelStore implements ModelStore {
 			try {
 				keep(Files.readAllBytes(file));
 			} catch (IOException | RuntimeException unreadable) {
-				LOG.log(Level.WARNING, "[DDSR] payload model " + file + " skipped: " + unreadable.getMessage());
+				skip(file, unreadable);
 			}
 		}
 		if (!files.isEmpty()) {
 			LOG.info(() -> "[DDSR] payload models restored from " + directory + ": " + models.keySet());
+		}
+	}
+
+	/** Its contract is not lost with it: the provider hands the model in again when it registers. */
+	private static void skip(Path file, Exception unreadable) {
+		try {
+			LOG.log(Level.WARNING, "[DDSR] payload model " + file + " cannot be read, kept as "
+					+ KeptFile.setAside(file), unreadable);
+		} catch (IOException stuck) {
+			LOG.log(Level.WARNING, "[DDSR] payload model " + file + " cannot be read", unreadable);
 		}
 	}
 
@@ -165,14 +174,11 @@ public final class EmbeddedModelStore implements ModelStore {
 			return;
 		}
 		Path file = directory.resolve(fileName(document) + SUFFIX);
-		Path beside = directory.resolve(fileName(document) + SUFFIX + ".tmp");
 		if (Files.isRegularFile(file)) {
 			return;
 		}
 		try {
-			Files.createDirectories(directory);
-			Files.write(beside, document.ecore());
-			Files.move(beside, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			KeptFile.write(file, document.ecore());
 		} catch (IOException unwritable) {
 			LOG.log(Level.WARNING, "[DDSR] payload model " + document.nsURI() + " not written to " + directory
 					+ "; it is gone when the broker restarts", unwritable);

@@ -172,6 +172,8 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 	 */
 	public void close() {
 		maintenance.close();
+		// Fails with a diagnostic, never with an exception: the delivery
+		// below is closed whatever becomes of the save.
 		snapshot();
 		// After the snapshot: what is still queued is about changes that
 		// are already saved, and a subscriber still connected during a
@@ -195,8 +197,8 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 		return delivery.droppedCount();
 	}
 
-	private ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation) {
-		return registrations.retire(provider, implementation);
+	private ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation, Change change) {
+		return registrations.retire(provider, implementation, change);
 	}
 
 	private Diagnostic republish(ServiceProvider provider, ServiceImplementation implementation) {

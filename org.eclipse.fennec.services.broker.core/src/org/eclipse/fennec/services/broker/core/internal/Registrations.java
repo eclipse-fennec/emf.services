@@ -22,9 +22,9 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.services.ComponentDescription;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.Property;
@@ -63,9 +63,8 @@ import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
  * that four other concerns ask for by the name {@link Retirement}.
  *
  * <p>Two rules run through all of it. A mutation is saved before it is
- * announced, and a save that fails is rolled back exactly, down to the
- * position an implementation had in its provider — positional
- * cross-references make order part of the state.
+ * announced, and one that cannot be saved did not happen: every step is
+ * part of a {@link Change}, which takes back what it did.
  */
 final class Registrations implements Retirement, Republication {
 
@@ -110,32 +109,46 @@ final class Registrations implements Retirement, Republication {
 		// references aren't stable across restarts; consumers must
 		// re-lookup after a broker reconnect.
 		for (ServiceImplementation impl : state.registry().getImplementations()) {
-			EObject container = impl.eContainer();
-			if (!(container instanceof ServiceProvider)) {
-				continue;
+			if (impl.eContainer() instanceof ServiceProvider provider) {
+				ServiceRegistration reg = pairFor(provider, impl);
+				state.register(reg);
+				lookup.serviceAdded(impl, reg.getReference());
 			}
-			ServiceProvider provider = (ServiceProvider) container;
-
-			ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
-			ref.setId(UUID.randomUUID().toString());
-			ref.setProvider(provider);
-			ServiceRegistration reg = ServicesFactory.eINSTANCE.createServiceRegistration();
-			reg.setReference(ref);
-			reg.setUnregistered(false);
-			reg.setProvider(provider);
-			reg.setImplementation(impl);
-			// Which system this came from (#125). An in-process caller
-			// carries no call origin, and then this records "anonymous" —
-			// which is honest: nothing crossed a system boundary.
-			reg.setPublishedBy(CallOrigin.requestor(null));
-			reg.setDomain(state.domain());
-			ref.setRegistration(reg);
-			state.registrations().add(reg);
-			decorateReference(ref, impl);
-
-			lookup.serviceAdded(impl, ref);
 		}
 	}
+
+	private ServiceRegistration register(ServiceProvider provider, ServiceImplementation implementation,
+			Change change) {
+		ServiceRegistration reg = pairFor(provider, implementation);
+		// Who published it, as verified — what withdraw, modify and
+		// heartbeat are held against. publishedBy is only the claim.
+		Ownership.claim(reg);
+		state.register(reg);
+		change.undo(() -> state.drop(reg));
+		change.onceSaved(() -> lookup.serviceAdded(implementation, reg.getReference()));
+		return reg;
+	}
+
+	/** The reference and registration pair consumers look up against. */
+	private ServiceRegistration pairFor(ServiceProvider provider, ServiceImplementation implementation) {
+		ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
+		ref.setId(UUID.randomUUID().toString());
+		ref.setProvider(provider);
+		ServiceRegistration reg = ServicesFactory.eINSTANCE.createServiceRegistration();
+		reg.setReference(ref);
+		reg.setUnregistered(false);
+		reg.setProvider(provider);
+		reg.setImplementation(implementation);
+		// Which system this came from (#125). An in-process caller
+		// carries no call origin, and then this records "anonymous" —
+		// which is honest: nothing crossed a system boundary.
+		reg.setPublishedBy(CallOrigin.requestor(null));
+		reg.setDomain(state.domain());
+		ref.setRegistration(reg);
+		decorateReference(ref, implementation);
+		return reg;
+	}
+
 	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
 		return publish(provider, implementation, false);
 	}
@@ -231,89 +244,84 @@ final class Registrations implements Retirement, Republication {
 			// Provider dedup: if a provider with the same (name, version)
 			// is already in the registry, reuse it instead of adding a
 			// duplicate.
+			ServiceProvider sent = provider;
 			ServiceProvider existing = state.providerNamed(provider.getName(), provider.getVersion());
-			if (existing != null && existing != provider) {
-				provider = existing;
-			}
+			ServiceProvider live = existing != null ? existing : sent;
 
-			// Implementation dedup: if the provider already contains
-			// an impl with the same (name, version), retire the old
-			// one before adding the new wire-published copy. Without
-			// this, repeat publishes accumulate duplicate impl
-			// entries → duplicate ServiceReferences after reindex →
-			// non-deterministic lookup hits.
-			ServiceReference retired = null;
+			// Implementation dedup: the same (name, version) published again
+			// replaces the registration it has.
 			ServiceImplementation old = BrokerState.implementationNamed(
-					provider.getImplementations(), implementation.getName(), implementation.getVersion());
-			if (old != null && old != implementation) {
-				// Publishing the same identity again replaces it, so it is
-				// a change like any other — and the one that would let a
-				// stranger take a registration over by re-announcing it.
-				Diagnostic refused = Ownership.refusal(state.registrationOf(old), "publishing over");
-				if (refused != null) {
-					return refused;
+					live.getImplementations(), implementation.getName(), implementation.getVersion());
+			ServiceRegistration replaced = old == null ? null : state.registrationOf(old);
+			// Publishing the same identity again replaces it, so it is
+			// a change like any other — and the one that would let a
+			// stranger take a registration over by re-announcing it.
+			Diagnostic refused = Ownership.refusal(replaced, "publishing over");
+			if (refused != null) {
+				return refused;
+			}
+
+			// One file holds the registry: what it cannot hold stays out.
+			ComponentDescription description = implementation.getComponentDescription();
+			Optional<String> unstorable = Storable.problem(live == sent ? List.of(sent)
+					: description == null ? List.of(implementation) : List.of(implementation, description));
+			if (unstorable.isPresent()) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_INVALID,
+						"the implementation cannot be stored: " + unstorable.get());
+			}
+
+			ServiceReference retired = null;
+			ServiceRegistration reg;
+			try (Change change = state.change()) {
+				if (old != null && (old != implementation || replaced != null)) {
+					retired = retire(live, old, change, true);
 				}
-				retired = retire(provider, old);
-			}
+				if (implementation.eContainer() != live) {
+					// Containment moves it here; without the save it goes
+					// back to the document it came in.
+					live.getImplementations().add(implementation);
+					change.undo(() -> {
+						live.getImplementations().remove(implementation);
+						if (sent != live) {
+							sent.getImplementations().add(implementation);
+						}
+					});
+				}
+				if (description != null && description.eContainer() != live) {
+					live.getDescriptions().add(description);
+					change.undo(() -> {
+						live.getDescriptions().remove(description);
+						if (sent != live) {
+							sent.getDescriptions().add(description);
+						}
+					});
+				}
+				change.add(state.registry().getProviders(), live);
+				change.add(state.registry().getImplementations(), implementation);
+				// Non-containment refs (registry.providers / .implementations)
+				// need their targets to be URI-resolvable for XMI save to work.
+				// Park the provider as an additional resource root if it has no
+				// container yet — the implementation rides along via containment.
+				if (live.eResource() == null) {
+					change.add(state.resource().getContents(), live);
+				}
+				reg = register(live, implementation, change);
+				// A (re-)publish supersedes a cold twin of the same identity —
+				// e.g. a provider restarting while its old registration is
+				// parked cold. The stub goes, the file goes.
+				change.onceSaved(() -> cold.dropTwin(live.getName(), implementation.getName(),
+						implementation.getVersion()));
 
-			// EMF containment auto-moves the new impl into the (possibly
-			// pre-existing) provider; remove from any previous container.
-			if (implementation.eContainer() != provider) {
-				provider.getImplementations().add(implementation);
+				Diagnostic d = change.save();
+				if (DdsrDiagnostics.isError(d)) {
+					return d;
+				}
 			}
-
-			if (!state.registry().getProviders().contains(provider)) {
-				state.registry().getProviders().add(provider);
-			}
-			if (!state.registry().getImplementations().contains(implementation)) {
-				state.registry().getImplementations().add(implementation);
-			}
-			// Non-containment refs (state.registry().providers / .implementations)
-			// need their targets to be URI-resolvable for XMI save to work.
-			// Park the provider as an additional resource root if it has no
-			// container yet — the implementation rides along via containment.
-			if (provider.eResource() == null) {
-				state.resource().getContents().add(provider);
-			}
-
-			// Synthesize a ServiceReference + ServiceRegistration pair so
-			// consumers have something to lookup against.
-			ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
-			ref.setId(UUID.randomUUID().toString());
-			ref.setProvider(provider);
-			ServiceRegistration reg = ServicesFactory.eINSTANCE.createServiceRegistration();
-			reg.setReference(ref);
-			reg.setUnregistered(false);
-			reg.setProvider(provider);
-			reg.setImplementation(implementation);
-			reg.setPublishedBy(CallOrigin.requestor(null));
-			// Who published it, as verified — what withdraw, modify and
-			// heartbeat are held against. publishedBy above is the claim.
-			Ownership.claim(reg);
-			reg.setDomain(state.domain());
-			ref.setRegistration(reg);
-			state.registrations().add(reg);
 			cold.touch(reg);
-			// A (re-)publish supersedes a cold twin of the same identity —
-			// e.g. a provider restarting while its old registration is
-			// parked cold. The stub goes, the file goes.
-			cold.dropTwin(provider.getName(), implementation.getName(), implementation.getVersion());
-			decorateReference(ref, implementation);
-
-			lookup.serviceAdded(implementation, ref);
-
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				// Rollback in-memory state on persist failure.
-				state.registry().getImplementations().remove(implementation);
-				lookup.serviceRemoved(implementation, ref);
-				state.registrations().remove(reg);
-				return d;
-			}
 			// Order matters for a consumer holding the old reference: the
 			// replaced service goes away, then the new one appears.
 			announcements.emit(ServiceEventType.UNREGISTERING, retired, ServiceEventReasons.REPLACED);
-			announcements.emit(ServiceEventType.REGISTERED, ref);
+			announcements.emit(ServiceEventType.REGISTERED, reg.getReference());
 			LOG.info("[DDSR] published " + BrokerState.identityOf(reg)
 					+ (retired == null ? "" : " (replacing the previous copy)"));
 			if (predecessor != null) {
@@ -381,7 +389,13 @@ final class Registrations implements Retirement, Republication {
 						"modification violates the model's invariants: " + violations.get());
 			}
 
-			ServiceImplementation before = EcoreUtil.copy(liveImpl);
+			Optional<String> unstorable = Storable.problem(List.of(implementation));
+			if (unstorable.isPresent()) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_INVALID,
+						"the modification cannot be stored: " + unstorable.get());
+			}
+
+			ServiceImplementation before = copyOf(liveImpl);
 			ServiceReference reference = registration.getReference();
 			List<Property> decorationBefore = new ArrayList<>(reference.getProperties());
 			// The registration survives a modify, so its origin has to
@@ -389,20 +403,23 @@ final class Registrations implements Retirement, Republication {
 			// what is registered NOW, not for what was registered once
 			// (#125). Restored with everything else if the save fails.
 			String publishedByBefore = registration.getPublishedBy();
-			registration.setPublishedBy(CallOrigin.requestor(null));
-			applyModification(liveImpl, implementation);
-			reference.getProperties().clear();
-			decorateReference(reference, liveImpl);
-			lookup.serviceModified(liveImpl, reference);
-
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				applyModification(liveImpl, before);
-				registration.setPublishedBy(publishedByBefore);
+			try (Change change = state.change()) {
+				change.undo(() -> {
+					applyModification(liveImpl, before);
+					registration.setPublishedBy(publishedByBefore);
+					reference.getProperties().clear();
+					reference.getProperties().addAll(decorationBefore);
+				});
+				registration.setPublishedBy(CallOrigin.requestor(null));
+				// A copy: the caller keeps its document whatever becomes of this.
+				applyModification(liveImpl, liveImpl == implementation ? implementation : copyOf(implementation));
 				reference.getProperties().clear();
-				reference.getProperties().addAll(decorationBefore);
-				lookup.serviceModified(liveImpl, reference);
-				return d;
+				decorateReference(reference, liveImpl);
+				change.onceSaved(() -> lookup.serviceModified(liveImpl, reference));
+				Diagnostic d = change.save();
+				if (DdsrDiagnostics.isError(d)) {
+					return d;
+				}
 			}
 			liveness.heardFrom(registration);
 			// Same reference id, same leases: consumers refresh, they do
@@ -483,76 +500,19 @@ final class Registrations implements Retirement, Republication {
 			if (refused != null) {
 				return refused;
 			}
-			ServiceReference withdrawn = toRemove != null ? toRemove.getReference() : null;
-
-			// Build the event material BEFORE anything is detached, so the
-			// UNREGISTERING document is self-contained (implementation and
-			// interfaces included) — after the removal below, the lookup
-			// can no longer resolve the implementation and every transport
-			// would have to fall back to "_unknown" / deliver-to-all.
-			// Published only after a successful persist, so the EventSink
-			// contract ("only acknowledged and persisted mutations") holds.
-			ServiceReference eventReference = Announcements.selfContained(liveProvider, liveImpl, withdrawn);
-
-			// Remember positions for an exact rollback: provider
-			// containment order matters for positional cross-refs.
-			int indexInProvider = liveProvider.getImplementations().indexOf(liveImpl);
-			int indexInRegistry = state.registry().getImplementations().indexOf(liveImpl);
-
-			// A withdrawn registration must never stay acquired: release
-			// the leases (holders re-acquire live refs on their next PUT).
-			// Remembered for the persist-failure rollback below.
-			List<ConsumerSession> leaseHolders = toRemove != null
-					? List.copyOf(toRemove.getUsingSessions())
-					: List.of();
-			Liveness.ProviderLease providerLease = toRemove != null ? liveness.forget(toRemove) : null;
-			if (toRemove != null) {
-				lookup.serviceRemoved(liveImpl, toRemove.getReference());
-				state.registrations().remove(toRemove);
-				toRemove.getUsingSessions().clear();
-				// The transient links (implementation/provider/reference)
-				// stay on the dead pair for event building and rollback,
-				// but the flag makes it non-resolvable: a withdrawn
-				// reference must stop answering getImplementationForReference
-				// (parity with the former side-map removal).
-				toRemove.setUnregistered(true);
-				// A withdrawn predecessor needs no drain; a withdrawn
-				// successor cancels the drain — the predecessor stays.
-				policies.forgetSupersession(toRemove);
-			}
-
-			state.registry().getImplementations().remove(liveImpl);
-			// Detach from the provider as well, exactly like the republish
-			// path does in retireImplementation. Dropping it only from
-			// state.registry().implementations leaves it in the provider's
-			// containment, which has two consequences: the withdrawn
-			// implementation keeps being written to every snapshot, and it
-			// keeps a non-containment reference to its catalog interface —
-			// so a later removeCatalogEntry pulls that interface out of its
-			// containment while something in the resource still points at
-			// it, and every subsequent save fails with "not contained in a
-			// resource".
-			liveProvider.getImplementations().remove(liveImpl);
-
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				// Roll back — a withdrawal that could not be persisted must
-				// leave the in-memory state exactly as it was, and no event
-				// may be announced for it.
-				liveProvider.getImplementations().add(indexInProvider, liveImpl);
-				state.registry().getImplementations().add(indexInRegistry, liveImpl);
-				if (toRemove != null) {
-					state.registrations().add(toRemove);
-					toRemove.setUnregistered(false);
-					toRemove.getUsingSessions().addAll(leaseHolders);
-					liveness.restore(toRemove, providerLease);
-					lookup.serviceAdded(liveImpl, toRemove.getReference());
+			// As with every retirement the event is made before anything is
+			// detached, and announced after the save, never before: a
+			// withdrawal that could not be persisted must not be announced.
+			Diagnostic d;
+			ServiceReference announced;
+			try (Change change = state.change()) {
+				announced = retire(liveProvider, liveImpl, change);
+				d = change.save();
+				if (DdsrDiagnostics.isError(d)) {
+					return d;
 				}
-				return d;
 			}
-			// After the save, never before: a withdrawal that could not
-			// be persisted must not be announced.
-			announcements.emit(ServiceEventType.UNREGISTERING, eventReference, ServiceEventReasons.WITHDRAWN);
+			announcements.emit(ServiceEventType.UNREGISTERING, announced, ServiceEventReasons.WITHDRAWN);
 			// Like a catalog removal, a withdraw leaves no object to carry
 			// who did it — the registration is what went away (#125).
 			LOG.info("[DDSR] withdrew " + liveImpl.getName() + "/" + liveImpl.getVersion()
@@ -653,44 +613,75 @@ final class Registrations implements Retirement, Republication {
 			return null;
 		}
 	}
-	/**
-	 * Drop a stale {@link ServiceImplementation} that is about to be
-	 * replaced by a fresher copy with the same (name, version):
-	 * detach from its provider, remove from {@code state.registry().implementations},
-	 * tell the lookup backend its reference is gone, and clean up
-	 * the registrations list.
-	 */
-	public ServiceReference retire(ServiceProvider provider, ServiceImplementation oldImpl) {
-		// The event material BEFORE the detach, the same way the withdraw
-		// path builds it: afterwards the implementation is no longer in
-		// the provider, and a copy taken then carries an empty subtree —
-		// which is how the republish UNREGISTERING lost its interface
-		// names the moment events started being snapshotted at emit time.
-		ServiceRegistration dyingReg = state.registrationOf(oldImpl);
-		ServiceReference announced = dyingReg == null ? null
-				: Announcements.selfContained(provider, oldImpl, dyingReg.getReference());
-
-		provider.getImplementations().remove(oldImpl);
-		state.registry().getImplementations().remove(oldImpl);
-		ServiceRegistration deadReg = state.registrationOf(oldImpl);
-		if (deadReg != null) {
-			state.registrations().remove(deadReg);
-			cold.forget(deadReg);
-			liveness.forget(deadReg);
-			policies.forgetSupersession(deadReg);
-			// A replaced registration releases its leases; holders
-			// re-acquire the successor on their next session PUT.
-			deadReg.getUsingSessions().clear();
-			deadReg.setUnregistered(true);
-		}
-		if (deadReg != null && deadReg.getReference() != null) {
-			lookup.serviceRemoved(oldImpl, deadReg.getReference());
-			// Returned rather than announced here: the replacement is not
-			// persisted yet, and the caller emits once it is.
-			return announced;
-		}
-		return null;
+	@Override
+	public ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation, Change change) {
+		return retire(provider, implementation, change, false);
 	}
+
+	/**
+	 * Takes an implementation out of the registry, with everything that
+	 * belongs to it: its registration, the leases on it, what was to become
+	 * of it, and what points at it from elsewhere in the snapshot.
+	 *
+	 * @param replaced whether another implementation of the same provider
+	 *                 takes its place within the same change; otherwise a
+	 *                 provider that has nothing left goes too
+	 */
+	private ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation, Change change,
+			boolean replaced) {
+		ServiceRegistration registration = state.registrationOf(implementation);
+		// The event material BEFORE the detach: afterwards the
+		// implementation is no longer in the provider, and a copy taken
+		// then carries an empty subtree.
+		ServiceReference announced = registration == null ? null
+				: Announcements.selfContained(provider, implementation, registration.getReference());
+
+		change.remove(provider.getImplementations(), implementation);
+		change.remove(state.registry().getImplementations(), implementation);
+		// References to it would dangle, and a snapshot with one of those
+		// cannot be saved.
+		for (ServiceImplementation other : state.registry().getImplementations()) {
+			if (other.getReplaces() == implementation) {
+				other.setReplaces(null);
+				change.undo(() -> other.setReplaces(implementation));
+			}
+		}
+		ComponentDescription description = implementation.getComponentDescription();
+		if (description != null && provider.getImplementations().stream()
+				.noneMatch(other -> other.getComponentDescription() == description)) {
+			change.remove(provider.getDescriptions(), description);
+		}
+		if (!replaced && provider.getImplementations().isEmpty()) {
+			change.remove(state.registry().getProviders(), provider);
+			change.remove(state.resource().getContents(), provider);
+		}
+		if (registration == null) {
+			return null;
+		}
+		state.unregister(registration, change);
+		cold.forget(registration, change);
+		liveness.forget(registration, change);
+		policies.forgetSupersession(registration, change);
+		// A registration that is gone must never stay acquired: holders
+		// acquire a live one with their next session PUT.
+		List<ConsumerSession> holders = List.copyOf(registration.getUsingSessions());
+		registration.getUsingSessions().clear();
+		change.undo(() -> registration.getUsingSessions().addAll(holders));
+		// The links stay on the dead pair, the flag is what says "dead": a
+		// withdrawn reference must stop answering getImplementationForReference.
+		registration.setUnregistered(true);
+		change.undo(() -> registration.setUnregistered(false));
+		change.onceSaved(() -> lookup.serviceRemoved(implementation, registration.getReference()));
+		return announced;
+	}
+
+	private static ServiceImplementation copyOf(ServiceImplementation implementation) {
+		EcoreUtil.Copier copier = new EcoreUtil.Copier(false);
+		ServiceImplementation copy = (ServiceImplementation) copier.copy(implementation);
+		copier.copyReferences();
+		return copy;
+	}
+
 	/**
 	 * Framework decoration of a freshly minted reference: the
 	 * implementation's provider-supplied properties are copied onto the

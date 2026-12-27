@@ -61,6 +61,7 @@ jersey.deps:
 # the development broker and the one the harness runs, so it says none
 # explicitly. DDSR_AUTH_MODE in the environment wins over this line.
 -runproperties: \
+	sun.net.http.retryPost=false,\
 	org.osgi.service.http.port=-1,\
 	felix.cm.config.plugins=org.apache.felix.configadmin.plugin.interpolation,\
 	fennec.auth.mode=none

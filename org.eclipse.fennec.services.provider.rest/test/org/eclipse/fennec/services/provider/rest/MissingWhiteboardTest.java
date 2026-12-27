@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.provider.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.lang.reflect.Proxy;
 import java.util.Hashtable;
@@ -26,6 +27,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
+import org.osgi.service.cm.ConfigurationEvent;
 
 /** What a node is told that is to serve over REST and has nothing to serve with. */
 class MissingWhiteboardTest {
@@ -58,6 +60,22 @@ class MissingWhiteboardTest {
 	void nothingIsSaidWhereNothingIsMissing() throws Exception {
 		assertThat(missing(RSA, null, true)).isNull();
 		assertThat(missing("something.else", null, false)).isNull();
+	}
+
+	@Test
+	@DisplayName("a changed configuration has no factory PID, unless it is a factory's")
+	void theEventOfASingleConfigurationIsTaken() {
+		MissingWhiteboard component = new MissingWhiteboard(fake(BundleContext.class, Map.of()),
+				fake(ConfigurationAdmin.class, Map.of()));
+		try {
+			for (String pid : new String[] { "some.other", RSA }) {
+				assertThatCode(() -> component.configurationEvent(new ConfigurationEvent(
+						fake(ServiceReference.class, Map.of()), ConfigurationEvent.CM_UPDATED, null, pid)))
+						.doesNotThrowAnyException();
+			}
+		} finally {
+			component.deactivate();
+		}
 	}
 
 	private static String missing(String pid, String factoryPid, boolean whiteboard, Bundle... bundles)

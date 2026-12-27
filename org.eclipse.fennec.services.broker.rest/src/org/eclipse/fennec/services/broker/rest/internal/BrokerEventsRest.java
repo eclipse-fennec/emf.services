@@ -141,9 +141,11 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 			String named = parameters.get(CONSUMER_ID);
 			if (named != null && !named.isBlank()) {
 				// It hears the events, as any verified caller does; whether
-				// another consumer is connected is not its to say.
-				LOG.warning("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + named
-						+ "' — it is not counted as that consumer's connection");
+				// another consumer is connected is not its to say. Without a
+				// session nothing hangs on that, hence no warning.
+				LOG.info("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + named
+						+ "' — it hears the events, but is not counted as that consumer's connection; that matters only for"
+						+ " a session, whose id is the caller's name in its token");
 			}
 			return;
 		}

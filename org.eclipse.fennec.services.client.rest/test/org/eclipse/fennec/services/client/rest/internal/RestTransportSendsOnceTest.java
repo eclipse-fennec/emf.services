@@ -118,6 +118,14 @@ class RestTransportSendsOnceTest {
 	}
 
 	@Test
+	void theSettingIsReadAsTheJdkReadsIt() {
+		assertThat(RestTransport.jdkRepeatsPost(null)).isTrue();
+		assertThat(RestTransport.jdkRepeatsPost("true")).isTrue();
+		assertThat(RestTransport.jdkRepeatsPost("false")).isFalse();
+		assertThat(RestTransport.jdkRepeatsPost("")).isFalse();
+	}
+
+	@Test
 	void aPostArrivesWithItsBodyAndIsAnsweredWhateverTheStatus() {
 		List<String> bodies = new CopyOnWriteArrayList<>();
 		http.serve("/pay", exchange -> {

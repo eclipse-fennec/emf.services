@@ -43,6 +43,7 @@ jersey.deps:
 # configuration bundle (broker URL, consumer id, DDSR_OAUTH_*) are never
 # delivered verbatim.
 -runproperties: \
+	sun.net.http.retryPost=false,\
 	org.osgi.service.http.port=-1,\
 	felix.cm.config.plugins=org.apache.felix.configadmin.plugin.interpolation
 # The configuration stack starts first — configadmin, the interpolation

@@ -29,7 +29,6 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.HttpMethod;
@@ -45,6 +44,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.derive.JavaContracts;
 import org.eclipse.fennec.services.flavor.rest.RestPlacement;
 import org.eclipse.fennec.services.invocation.Invocations;
+import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.junit.jupiter.api.Test;
 
@@ -167,7 +167,7 @@ class RestDispatcherManyValuesTest {
 		assertThat(response.getStatus()).as(() -> String.valueOf(response.getEntity())).isEqualTo(200);
 		assertThat(response.getMediaType()).isEqualTo(MediaType.APPLICATION_XML_TYPE);
 		ByteArrayOutputStream document = new ByteArrayOutputStream();
-		XmiCodec.write(document, resourceSets, (EObject) response.getEntity());
+		XmiCodec.write(document, resourceSets, ((XmiBundle) response.getEntity()).roots());
 		ServiceInvocationResult result = (ServiceInvocationResult) XmiCodec
 				.read(new ByteArrayInputStream(document.toByteArray()), resourceSets);
 		return Invocations.asDeclared(Invocations.valueOf(result),

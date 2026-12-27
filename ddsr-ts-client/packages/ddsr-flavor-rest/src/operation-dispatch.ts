@@ -27,7 +27,7 @@ import {
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier, ServingMode } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
-import { bodyIsAnInvocation, boundParameter, manyValued, unboundBodyParameter, wireNameOf } from './placement.js';
+import { bodyIsAnInvocation, boundParameter, isBytes, manyValued, unboundBodyParameter, wireNameOf } from './placement.js';
 
 /**
  * The provider side of a REST flavor, in TypeScript (#154).
@@ -526,9 +526,15 @@ function headerValue(
 
 /**
  * A query argument: every value of a parameter with `upperBound` other
- * than 1 (the parameter repeated, #361), else the first.
+ * than 1 (the parameter repeated, #361), else the first. Bytes that are
+ * absent are none (undefined), and one empty value is no bytes.
  */
 function fromQuery(query: URLSearchParams, wireName: string, parameter: Parameter): unknown {
+  if (isBytes(parameter)) {
+    const all = query.getAll(wireName);
+    if (all.length === 0) return coerce(undefined, parameter);
+    return all.length === 1 && all[0] === '' ? [] : all.map(one => coerce(one, parameter));
+  }
   if (manyValued(parameter)) {
     return query.has(wireName) || parameter.defaultValue == null
       ? query.getAll(wireName).map(one => coerce(one, parameter)) : undefined;
@@ -558,20 +564,20 @@ function coerce(value: string | undefined, parameter: Parameter): unknown {
  * Several plain values are a `ServiceInvocationResult` document in XML,
  * whatever the flavor produces.
  *
- * No result is 204: an operation that returns nothing has nothing to
+ * No result is 204, and no bytes are not: an operation that returns nothing has nothing to
  * put in a body, and an empty 200 says something was computed. The
  * status of a result is the flavor's first declared success code,
  * because the flavor is where a contract states what it answers.
  */
 function answerOf(opFlavor: RestOperationFlavor, operation: ServiceOperation, answer: unknown): DispatchResult {
   const produces = toArray<string>(opFlavor.produces)[0] ?? 'text/plain';
-  if (answer === undefined || answer === null || (Array.isArray(answer) && answer.length === 0)) {
+  if (answer === undefined || answer === null || (Array.isArray(answer) && answer.length === 0 && !isBytes(operation.returnValue))) {
     return { status: 204, contentType: produces };
   }
   // A model answer is one document: the value — or the values in order
   // (#302) — followed by what they need in order to be readable (#88).
   const values = Array.isArray(answer) ? answer : [answer];
-  const model = values.every(isEObject);
+  const model = values.length > 0 && values.every(isEObject);
   let document = false;
   if (model) {
     const [first, ...rest] = resultRoots(values);

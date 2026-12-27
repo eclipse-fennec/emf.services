@@ -1049,7 +1049,7 @@ class MessagingOperationDispatcherTest {
 		XmiCodec.write(document, resourceSets, Invocations.roots(Invocations.invocation(operation, arguments)));
 		new MessagingOperationDispatcher(flavor, () -> service, "/provider/Payment", resourceSets)
 				.onRequest("ddsr/rpc/payments/charge", new CloudEventCodec.Message(MessagingRoute.request(
-						"/consumer/probe", "charge", "application/xml", "reply"), document.toByteArray()), sent::add);
+						"/consumer/probe", "charge", "application/xml", "reply"), document.toByteArray()), this::answered);
 		return (ServiceInvocationResult) XmiCodec
 				.readBundle(new ByteArrayInputStream(sent.get(sent.size() - 1).data()), resourceSets).roots().get(0);
 	}

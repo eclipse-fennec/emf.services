@@ -179,7 +179,7 @@ describe('a call over messaging', () => {
     await serve(net, one, () => 9007199254740993n);
     const plugin = new MqttFlavorPlugin({ ...quiet, clientFactory: net.connect });
     // Refused where a number cannot hold it, rather than rounded.
-    await expect(call(plugin, one)).rejects.toThrow(/9007199254740993/);
+    await expect(call(plugin, one)).rejects.toThrow(/beyond what a JavaScript number holds/);
   });
 
   it('that cannot be read is answered, without the reason', async () => {

@@ -19,7 +19,6 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.models.ContractPins;
@@ -75,20 +74,6 @@ final class PayloadModelPins {
 			}
 		}
 		return Optional.empty();
-	}
-
-	/**
-	 * A reference inside the document as its fragment, every other one as
-	 * it is: nothing relative to the document's URI.
-	 */
-	private static final class Absolute extends URIHandlerImpl {
-		@Override
-		public URI deresolve(URI uri) {
-			if (baseURI != null && uri.hasFragment() && uri.trimFragment().equals(baseURI)) {
-				return URI.createURI("#" + uri.fragment());
-			}
-			return uri;
-		}
 	}
 
 	/**

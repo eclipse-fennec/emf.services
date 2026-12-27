@@ -15,7 +15,7 @@ import type { Parameter, RestFlavor, RestOperationFlavor, RestParameterBinding, 
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import type { EObject } from '@emfts/core';
 import { DdsrClientError, encodeInvocation, isEObject, literalOf, serializeToXmi, toArray } from '@ddsr/client';
-import { bodyIsAnInvocation, boundParameter, unboundBodyParameter, wireNameOf } from './placement.js';
+import { bodyIsAnInvocation, boundParameter, isBytes, unboundBodyParameter, wireNameOf } from './placement.js';
 
 export interface RestRequest {
   url: string;
@@ -168,16 +168,21 @@ function place(params: Record<string, unknown>, operation: ServiceOperation, opF
       placed.body[name] = value;
       continue;
     }
-    const type = declared.find(p => p.name === name)?.type;
+    const parameter = declared.find(p => p.name === name);
+    const type = parameter?.type;
+    const inQuery = () => {
+      const text = asText(value, type);
+      return Array.isArray(text) && text.length === 0 && isBytes(parameter) ? [''] : text;
+    };
     const binding = bindings.find(b => b.name === name)?.binding;
     if (!binding) {
-      placed.rest[name] = isEObject(value) ? value : asText(value, type);
+      placed.rest[name] = isEObject(value) ? value : inQuery();
       continue;
     }
     const wireName = wireNameOf(binding, name);
     switch (binding.binding) {
       case ParameterBinding.PATH: placed.path[wireName] = asText(value, type); break;
-      case ParameterBinding.QUERY: placed.query[wireName] = asText(value, type); break;
+      case ParameterBinding.QUERY: placed.query[wireName] = inQuery(); break;
       case ParameterBinding.HEADER: placed.header[wireName] = asText(value, type); break;
       default: placed.body[name] = value; break;
     }

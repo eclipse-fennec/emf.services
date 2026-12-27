@@ -111,6 +111,15 @@ describe('an answer over REST is the value its contract declares', () => {
       .toEqual([1, -1]);
   });
 
+  it('no bytes are not the same as none, in both directions', async () => {
+    const parts = serving('/a', [{ name: 'key', type: 'byte', many: true, at: ParameterBinding.QUERY, optional: true }],
+      { type: 'byte', many: true });
+    const echo = { fetchFn: through(parts.flavor, { ask: (key: unknown) => key }) };
+    expect(await call(parts, { key: new Uint8Array() }, echo)).toEqual([]);
+    expect(await call(parts, {}, echo)).toBeUndefined();
+    expect(await call(parts, { key: new Uint8Array([1, 255]) }, echo)).toEqual([1, -1]);
+  });
+
   it('no content is no value, whatever its content type says', async () => {
     const none = { status: 204, headers: { 'Content-Type': 'application/json' } };
     expect(await call(serving('/a', [], { type: 'string' }), {}, answering(null, none))).toBeUndefined();

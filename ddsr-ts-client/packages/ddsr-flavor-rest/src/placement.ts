@@ -53,6 +53,15 @@ export function manyValued(slot: { upperBound?: unknown } | null | undefined): b
   return Number.isFinite(bound) && bound !== 1;
 }
 
+/**
+ * Whether a slot is a byte array: many values of type `byte`. No bytes
+ * and none at all are different there, which REST has to keep apart: one
+ * empty value in the query, a document as the answer.
+ */
+export function isBytes(slot: Parameter | null | undefined): boolean {
+  return manyValued(slot) && !slot?.eType && slot?.type?.toLowerCase() === 'byte';
+}
+
 /** Whether a slot is typed by a class, so its values are model objects; its type may be a proxy. */
 function holdsModels(slot: Parameter | undefined): boolean {
   const eType: unknown = slot?.eType;

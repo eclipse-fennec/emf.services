@@ -469,7 +469,8 @@ wrote before it knew this form; it says nothing about the bytes and is
 refused. The other direction works: an older Java node reads this form
 over messaging. Bytes in a query are part of the URL, which servers and
 proxies like to log. Bind a secret to `BODY` beside another argument, or
-use messaging.
+use messaging. TypeScript takes a `Uint8Array` or an array of numbers and
+hands over an array of numbers; `undefined` is none at all.
 
 **A list of bytes** (`List<byte[]>`) needs a data type of `byte[]` in the
 contract, for example `OctetString` of the service's own model, and is
@@ -480,11 +481,6 @@ each other: in upper case hex, the 23 bytes
 bytes, and the bytes. It cannot be taken for a single byte. No other
 content is read from it. Without a data type such a list is refused in
 Java. TypeScript takes and hands over an array of `Uint8Array`.
-
-**Bytes.** A `byte[]` is a slot of type `byte` with `upperBound` -1 and
-travels like any other list: a `ValueListProperty` with `type="byte"` and
-one signed literal (-128 to 127) per byte. TypeScript takes a
-`Uint8Array` or an array of numbers and hands over an array of numbers.
 
 **Large numbers in TypeScript.** A JavaScript number holds whole numbers
 exactly up to 2^53 - 1. For a `long` beyond that a caller passes a

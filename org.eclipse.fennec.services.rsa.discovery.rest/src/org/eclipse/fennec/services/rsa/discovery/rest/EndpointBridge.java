@@ -16,27 +16,27 @@ package org.eclipse.fennec.services.rsa.discovery.rest;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
-import org.eclipse.fennec.services.ServiceEvent;
-import org.eclipse.fennec.services.ServiceEventType;
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.client.DdsrClient;
-import org.eclipse.fennec.services.client.ServiceLocator;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.rsa.discovery.Announcements;
-import org.eclipse.fennec.services.rsa.spi.EndpointScopes;
+import org.eclipse.fennec.services.rsa.discovery.BrokerWatch;
+import org.eclipse.fennec.services.rsa.discovery.EndpointListeners;
 import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
+import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery.DiscoveryListener;
+import org.eclipse.fennec.services.rsa.upkeep.Attempts;
+import org.eclipse.fennec.services.rsa.upkeep.Upkeep;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.ComponentConstants;
@@ -111,72 +111,74 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 
 	private volatile String brokerUrl;
 
-	/** The listeners here, with the scopes they asked for. */
-	private final Map<EndpointEventListener, List<String>> eventListeners = new ConcurrentHashMap<>();
+	/** The listeners here, and what arrived over the wire, by the registry's reference id. */
+	private final EndpointListeners listeners = new EndpointListeners();
 
-	private final Map<EndpointListener, List<String>> legacyListeners = new ConcurrentHashMap<>();
-
-	/** What this framework announced, by endpoint id. */
-	private final Map<String, Announcements.Announced> announced = new ConcurrentHashMap<>();
-
-	/** What arrived over the wire, by the registry's reference id. */
-	private final Map<String, EndpointDescription> arrived = new ConcurrentHashMap<>();
+	/** What this framework announces, by endpoint id. */
+	private final Upkeep<EndpointDescription, Announcements.Announced> announcements = new Upkeep<>(new Announcing(),
+			Attempts.Pace.DEFAULT);
 
 	private String frameworkUuid;
-
-	private final Object componentId;
 
 	/** The node this bridge is part of, {@code null} for the unnamed one. */
 	private final String node;
 
-	private AutoCloseable watch;
+	private BrokerWatch watch;
 
 	/** Its own properties are needed before the first listener is bound. */
 	@Activate
 	public EndpointBridge(Map<String, Object> properties) {
-		this.componentId = properties.get(ComponentConstants.COMPONENT_ID);
 		this.node = FennecNode.of(properties);
 	}
+
+	/**
+	 * Every listener but bridges. This one is registered as a listener itself,
+	 * to be handed endpoints; delivering to itself would be a loop with no end,
+	 * and only finding itself is one already, which the component runtime
+	 * reports as a circular reference.
+	 */
+	private static final String NO_BRIDGE = "(!(" + ComponentConstants.COMPONENT_NAME
+			+ "=org.eclipse.fennec.services.rsa.discovery.rest.EndpointBridge))";
 
 	// Method injection, and the properties with it: a listener is only
 	// half the news — the scope it asked for is the other half, and it
 	// changes as listeners come and go (#113).
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC, target = NO_BRIDGE)
 	void addEventListener(EndpointEventListener listener, Map<String, Object> properties) {
 		if (someoneElse(properties)) {
-			eventListeners.put(listener, EndpointScopes.of(properties));
-			replay(listener, EndpointScopes.of(properties));
+			listeners.add(listener, properties);
 		}
+	}
+
+	void updatedEventListener(EndpointEventListener listener, Map<String, Object> properties) {
+		listeners.update(listener, properties);
 	}
 
 	void removeEventListener(EndpointEventListener listener) {
-		eventListeners.remove(listener);
+		listeners.remove(listener);
 	}
 
-	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC, target = NO_BRIDGE)
 	void addLegacyListener(EndpointListener listener, Map<String, Object> properties) {
 		if (someoneElse(properties)) {
-			legacyListeners.put(listener, EndpointScopes.of(properties));
-			replay(listener, EndpointScopes.of(properties));
+			listeners.add(listener, properties);
 		}
 	}
 
+	void updatedLegacyListener(EndpointListener listener, Map<String, Object> properties) {
+		listeners.update(listener, properties);
+	}
+
 	void removeLegacyListener(EndpointListener listener) {
-		legacyListeners.remove(listener);
+		listeners.remove(listener);
 	}
 
 	/**
-	 * Whether these properties belong to a listener this bridge serves. Not
-	 * to itself: we are registered as a listener — to be handed endpoints —
-	 * and delivering to ourselves would be a loop with no end. And not to a
+	 * Whether these properties belong to a listener this bridge serves: not to a
 	 * part of another node of this framework (#397): that node asks the
 	 * registry itself, and would import everything a second time.
 	 */
 	boolean someoneElse(Map<String, Object> properties) {
-		Object id = properties.get(ComponentConstants.COMPONENT_ID);
-		if (id != null && id.equals(componentId)) {
-			return false;
-		}
 		String theirs = FennecNode.of(properties);
 		boolean isPartOfANode = theirs != null || String.valueOf(properties.get(ComponentConstants.COMPONENT_NAME))
 				.startsWith("org.eclipse.fennec.services.rsa.");
@@ -188,12 +190,9 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 		this.brokerUrl = config.broker_url();
 		this.frameworkUuid = bundleContext.getProperty(Constants.FRAMEWORK_UUID);
 
-		// What is there now, then what changes — a duplicate report is
-		// harmless, a missed one is an endpoint nobody ever sees.
-		for (ServiceLocator known : client.consumer().find(ENDPOINT_CONTRACT, null)) {
-			appeared(referenceIdOf(known), known.implementation());
-		}
-		watch = client.consumer().addServiceListener(ENDPOINT_CONTRACT, null, this::onWire);
+		// A broker that is not there yet is waited for: this component
+		// comes up without it.
+		watch = BrokerWatch.open(client, ENDPOINT_CONTRACT, new Arrivals());
 		LOG.info("[DDSR] endpoint bridge ready — carrying foreign endpoints as " + ENDPOINT_CONTRACT);
 	}
 
@@ -223,27 +222,16 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 	void deactivate() {
 		close(watch);
 		watch = null;
-		List<Announcements.Announced> open = List.copyOf(announced.values());
-		announced.clear();
-		arrived.clear();
-		if (open.isEmpty()) {
-			return;
-		}
-		Thread withdrawals = new Thread(() -> {
-			for (Announcements.Announced announcement : open) {
-				try {
-					announcement.close();
-				} catch (RuntimeException failure) {
-					LOG.log(Level.WARNING, "[DDSR] withdrawing an announced endpoint failed", failure);
-				}
-			}
-		}, "ddsr-endpoint-withdrawals");
+		// Whoever imported what this bridge found has to look elsewhere.
+		listeners.clear();
+		int open = announcements.held().size();
+		Thread withdrawals = new Thread(announcements::close, "ddsr-endpoint-withdrawals");
 		withdrawals.setDaemon(true);
 		withdrawals.start();
 		try {
 			withdrawals.join(WITHDRAW_BUDGET_MILLIS);
-			if (withdrawals.isAlive()) {
-				LOG.warning("[DDSR] " + open.size() + " endpoint(s) could not be withdrawn within "
+			if (open > 0 && withdrawals.isAlive()) {
+				LOG.warning("[DDSR] " + open + " endpoint(s) could not be withdrawn within "
 						+ WITHDRAW_BUDGET_MILLIS + " ms — the broker will retire them by heartbeat");
 			}
 		} catch (InterruptedException interrupted) {
@@ -258,7 +246,7 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 		EndpointDescription endpoint = event.getEndpoint();
 		switch (event.getType()) {
 		case EndpointEvent.ADDED, EndpointEvent.MODIFIED -> announce(endpoint);
-		case EndpointEvent.REMOVED, EndpointEvent.MODIFIED_ENDMATCH -> unannounce(endpoint);
+		case EndpointEvent.REMOVED, EndpointEvent.MODIFIED_ENDMATCH -> announcements.drop(endpoint.getId());
 		default -> LOG.fine(() -> "[DDSR] endpoint event " + event.getType() + " is not one we carry");
 		}
 	}
@@ -270,7 +258,7 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 
 	@Override
 	public void endpointRemoved(EndpointDescription endpoint, String matchedFilter) {
-		unannounce(endpoint);
+		announcements.drop(endpoint.getId());
 	}
 
 	/**
@@ -286,104 +274,72 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 					+ endpoint.getFrameworkUUID());
 			return;
 		}
-		String id = endpoint.getId();
-		Announcements.Announced known = announced.get(id);
-		if (known != null) {
-			// A modification, and it has to reach the other side as one:
-			// withdrawing and announcing again would tell every consumer
-			// the endpoint went away and a new one arrived, and a
-			// listener waiting for a change would wait forever. The
-			// registry modifies in place when the identity is unchanged.
-			modify(endpoint, known);
-			return;
-		}
-		// Claim it before publishing. Announcing means two HTTP calls to
-		// the broker, and two threads passing the check above both
-		// published — leaving a duplicate registration in a REMOTE
-		// registry that nobody holds a handle to and therefore nobody can
-		// withdraw (#124).
-		if (!announcing.add(id)) {
-			return;
-		}
-		try {
+		announcements.want(endpoint.getId(), endpoint);
+	}
+
+	/** Keeps the broker saying what this framework says. */
+	private final class Announcing implements Upkeep.Work<EndpointDescription, Announcements.Announced> {
+
+		@Override
+		public Announcements.Announced open(String id, EndpointDescription endpoint) {
 			ServiceInterface contract = endpointContract();
 			Diagnostic added = catalog.addCatalogEntry(contract, frameworkUuid);
 			if (added.getSeverity() == DiagnosticSeverity.ERROR) {
-				throw new IllegalStateException("the broker refused " + ENDPOINT_CONTRACT + ": "
-						+ added.getMessage() + " (code " + added.getCode() + ")");
+				throw new DdsrException(added);
 			}
 
 			ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
-			implementation.setName("endpoint-" + endpoint.getId());
+			implementation.setName("endpoint-" + id);
 			implementation.setVersion(ENDPOINT_CONTRACT_VERSION);
-			implementation.setImplementationId(frameworkUuid + ":" + endpoint.getId());
+			implementation.setImplementationId(frameworkUuid + ":" + id);
 			implementation.getServiceInterfaces().add(contract);
-			implementation.getProperties().addAll(OsgiProperties.toModel(endpoint.getProperties()));
+			implementation.getProperties().addAll(said(endpoint));
 
-			Announcements.Announced fresh = Announcements.publish(client, resourceSets, brokerUrl, contract,
+			Announcements.Announced announced = Announcements.publish(client, resourceSets, brokerUrl, contract,
 					implementation, "rsa-endpoints-" + frameworkUuid);
-			if (withdrawnWhileAnnouncing.remove(id)) {
-				// It was withdrawn while we were publishing it. Take it
-				// back at once: the withdrawal found nothing to remove and
-				// will not come again.
-				closeQuietly(id, fresh);
-				LOG.fine(() -> "[DDSR] " + id + " was withdrawn while it was being announced");
-				return;
-			}
-			announced.put(id, fresh);
 			LOG.info("[DDSR] announced foreign-format endpoint " + id + " " + endpoint.getInterfaces());
-		} catch (RuntimeException failure) {
-			// A topology manager is calling us; it has nowhere to put an
-			// exception, and one endpoint that cannot be announced must
-			// not stop the next.
-			LOG.log(Level.WARNING, "[DDSR] announcing " + id + " failed", failure);
-		} finally {
-			announcing.remove(id);
+			return announced;
 		}
-	}
 
-	/** Say the same endpoint anew, keeping its identity in the registry. */
-	private void modify(EndpointDescription endpoint, Announcements.Announced announcement) {
-		try {
-			ServiceImplementation published = announcement.implementation();
+		/**
+		 * A modification has to reach the other side as one: withdrawing and
+		 * announcing again would tell every consumer the endpoint went away
+		 * and a new one arrived, and a listener waiting for a change would
+		 * wait forever. The registry modifies in place when the identity is
+		 * unchanged.
+		 */
+		@Override
+		public boolean update(String id, Announcements.Announced announced, EndpointDescription endpoint) {
+			ServiceImplementation published = announced.implementation();
 			published.getProperties().clear();
-			published.getProperties().addAll(OsgiProperties.toModel(endpoint.getProperties()));
-			announcement.update();
-			LOG.info("[DDSR] modified endpoint " + endpoint.getId());
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] modifying " + endpoint.getId() + " failed", failure);
+			published.getProperties().addAll(said(endpoint));
+			announced.update();
+			LOG.info("[DDSR] modified endpoint " + id);
+			return true;
 		}
-	}
 
-	private void unannounce(EndpointDescription endpoint) {
-		String id = endpoint.getId();
-		if (announcing.contains(id)) {
-			// An announcement is in flight. Leaving a note is the only way
-			// to reach it; removing from `announced` would find nothing
-			// and the publish would leave an entry in a remote registry
-			// that this framework no longer has a handle to.
-			withdrawnWhileAnnouncing.add(id);
-		}
-		Announcements.Announced announcement = announced.remove(id);
-		if (announcement == null) {
-			return;
-		}
-		closeQuietly(id, announcement);
-	}
-
-	/** Endpoint ids currently being announced, so a second thread does not repeat it. */
-	private final Set<String> announcing = ConcurrentHashMap.newKeySet();
-
-	/** Ids withdrawn while their announcement was still in flight. */
-	private final Set<String> withdrawnWhileAnnouncing = ConcurrentHashMap.newKeySet();
-
-	private static void closeQuietly(String id, Announcements.Announced announcement) {
-		try {
-			announcement.close();
+		@Override
+		public void close(String id, Announcements.Announced announced) {
+			announced.close();
 			LOG.info("[DDSR] withdrew endpoint " + id);
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] withdrawing " + id + " failed", failure);
 		}
+
+		@Override
+		public boolean same(EndpointDescription one, EndpointDescription other) {
+			return OsgiProperties.same(one.getProperties(), other.getProperties());
+		}
+
+		@Override
+		public String describe(String id) {
+			return "announcing endpoint " + id;
+		}
+	}
+
+	/** The whole description, but for what is private to the framework it comes from. */
+	private static List<Property> said(EndpointDescription endpoint) {
+		return OsgiProperties.toModel(endpoint.getProperties()).stream()
+				.filter(property -> !property.getName().startsWith("."))
+				.toList();
 	}
 
 	private boolean ours(EndpointDescription endpoint) {
@@ -400,48 +356,27 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 
 	// --------------------------------------------------------------- out
 
-	private void onWire(ServiceEvent event) {
-		ServiceReference reference = event.getReference();
-		String id = reference == null ? null : reference.getId();
-		if (id == null) {
-			return;
-		}
-		ServiceEventType type = event.getType();
-		if (type != ServiceEventType.REGISTERED && type != ServiceEventType.MODIFIED) {
-			gone(id);
-			return;
-		}
-		ServiceImplementation implementation = implementationOf(reference);
-		if (implementation == null) {
-			implementation = client.consumer().find(ENDPOINT_CONTRACT, null).stream()
-					.filter(locator -> id.equals(referenceIdOf(locator)))
-					.map(ServiceLocator::implementation)
-					.findFirst()
-					.orElse(null);
-		}
-		if (implementation == null) {
-			LOG.fine(() -> "[DDSR] " + type + " for " + id + " carried no endpoint — ignored");
-			return;
-		}
-		appeared(id, implementation);
-	}
+	/** Our own come back to us through the registry; the framework they belong to already knows. */
+	private final class Arrivals implements DiscoveryListener {
 
-	private void appeared(String referenceId, ServiceImplementation implementation) {
-		EndpointDescription endpoint = endpointOf(implementation);
-		if (endpoint == null || ours(endpoint)) {
-			// Our own, come back to us through the registry. The
-			// framework it belongs to already knows.
-			return;
+		@Override
+		public void appeared(String referenceId, ServiceImplementation implementation) {
+			EndpointDescription endpoint = endpointOf(implementation);
+			if (endpoint == null || ours(endpoint)) {
+				listeners.drop(referenceId);
+			} else {
+				listeners.put(referenceId, endpoint);
+			}
 		}
-		EndpointDescription known = arrived.put(referenceId, endpoint);
-		int type = known == null ? EndpointEvent.ADDED : EndpointEvent.MODIFIED;
-		deliver(new EndpointEvent(type, endpoint));
-	}
 
-	private void gone(String referenceId) {
-		EndpointDescription endpoint = arrived.remove(referenceId);
-		if (endpoint != null) {
-			deliver(new EndpointEvent(EndpointEvent.REMOVED, endpoint));
+		@Override
+		public void changed(String referenceId, ServiceImplementation implementation) {
+			appeared(referenceId, implementation);
+		}
+
+		@Override
+		public void gone(String referenceId) {
+			listeners.drop(referenceId);
 		}
 	}
 
@@ -460,73 +395,6 @@ public class EndpointBridge implements EndpointEventListener, EndpointListener {
 					+ " is not a usable endpoint description", incomplete);
 			return null;
 		}
-	}
-
-	/**
-	 * Hand the event to every listener whose scope matches, naming the
-	 * filter that did — the listener is told why it was called, which is
-	 * what the specification asks of a discovery.
-	 */
-	private void deliver(EndpointEvent event) {
-		EndpointDescription endpoint = event.getEndpoint();
-		eventListeners.forEach((listener, scope) -> {
-			String matched = EndpointScopes.matching(scope, endpoint);
-			if (matched != null) {
-				safely(() -> listener.endpointChanged(event, matched), listener);
-			}
-		});
-		legacyListeners.forEach((listener, scope) -> {
-			String matched = EndpointScopes.matching(scope, endpoint);
-			if (matched == null) {
-				return;
-			}
-			safely(() -> {
-				if (event.getType() == EndpointEvent.REMOVED
-						|| event.getType() == EndpointEvent.MODIFIED_ENDMATCH) {
-					listener.endpointRemoved(endpoint, matched);
-				} else {
-					listener.endpointAdded(endpoint, matched);
-				}
-			}, listener);
-		});
-	}
-
-	/** Everything already known, for a listener that just showed up. */
-	private void replay(Object listener, List<String> scope) {
-		for (EndpointDescription endpoint : arrived.values()) {
-			String matched = EndpointScopes.matching(scope, endpoint);
-			if (matched == null) {
-				continue;
-			}
-			EndpointEvent event = new EndpointEvent(EndpointEvent.ADDED, endpoint);
-			if (listener instanceof EndpointEventListener events) {
-				safely(() -> events.endpointChanged(event, matched), listener);
-			} else if (listener instanceof EndpointListener legacy) {
-				safely(() -> legacy.endpointAdded(endpoint, matched), listener);
-			}
-		}
-	}
-
-
-
-	private static void safely(Runnable delivery, Object listener) {
-		try {
-			delivery.run();
-		} catch (RuntimeException failure) {
-			// One listener that throws must not stop the others hearing.
-			LOG.log(Level.WARNING, "[DDSR] " + listener.getClass().getName() + " threw on an endpoint event",
-					failure);
-		}
-	}
-
-	private static ServiceImplementation implementationOf(ServiceReference reference) {
-		return reference.getProvider() == null || reference.getProvider().getImplementations().isEmpty()
-				? null
-				: reference.getProvider().getImplementations().get(0);
-	}
-
-	private static String referenceIdOf(ServiceLocator locator) {
-		return locator.reference() == null ? null : locator.reference().getId();
 	}
 
 	private static void close(AutoCloseable closeable) {

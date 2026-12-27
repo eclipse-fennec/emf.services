@@ -15,19 +15,19 @@ package org.eclipse.fennec.services.rsa.internal;
 
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.concurrent.atomic.AtomicReference;
 
+import org.eclipse.fennec.services.rsa.upkeep.InOrder;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
-import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -92,100 +92,122 @@ public class Registrations {
 
 	private final AtomicReference<EventAdmin> eventAdmin = new AtomicReference<>();
 
-	private final List<ExportedService> exported = new CopyOnWriteArrayList<>();
+	/** Guarded by {@link #news}, as is the order of the events about them. */
+	private final Set<ExportedService> exported = new LinkedHashSet<>();
 
-	private final List<ImportedService> imported = new CopyOnWriteArrayList<>();
+	private final Set<ImportedService> imported = new LinkedHashSet<>();
+
+	private final InOrder news = new InOrder();
 
 	/** The endpoints that are up, by what they were exported as. */
-	private final Map<ExportKey, LiveExport> live = new LinkedHashMap<>();
+	private final SharedExports shared = new SharedExports();
 
 	private Bundle self;
-
-	/** What makes two exports the same endpoint. */
-	record ExportKey(ServiceReference<?> reference, String exportedAs, String configType) {
-	}
 
 	@Activate
 	void activate(BundleContext context) {
 		self = context.getBundle();
 	}
 
-	/**
-	 * The endpoint for {@code key}: the one already up, or a new one from
-	 * {@code open}. Serialised, so two exports racing for the same key
-	 * cannot both mount. {@code open} failing leaves nothing behind.
-	 */
-	LiveExport acquire(ExportKey key, Supplier<LiveExport> open) {
-		synchronized (live) {
-			LiveExport existing = live.get(key);
-			if (existing != null) {
-				existing.join();
-				return existing;
-			}
-			LiveExport fresh = open.get();
-			fresh.whenLast(() -> {
-				synchronized (live) {
-					live.remove(key, fresh);
-				}
-			});
-			live.put(key, fresh);
-			return fresh;
-		}
+	SharedExports shared() {
+		return shared;
 	}
 
 	Collection<ExportReference> exports() {
-		return List.copyOf(exported);
+		synchronized (news) {
+			return List.copyOf(exported);
+		}
 	}
 
 	Collection<ImportReference> imports() {
-		return List.copyOf(imported);
+		synchronized (news) {
+			return List.copyOf(imported);
+		}
 	}
 
+	/** One that was closed before it got here never was, for anybody listening. */
 	void exported(ExportedService registration) {
-		exported.add(registration);
-		fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.EXPORT_REGISTRATION, self, registration, null),
-				registration.description());
+		synchronized (news) {
+			if (!registration.isOpen()) {
+				return;
+			}
+			exported.add(registration);
+			tell(exportEvent(RemoteServiceAdminEvent.EXPORT_REGISTRATION, registration), registration.description());
+		}
+		news.run();
 	}
 
 	void exportClosed(ExportedService registration) {
-		if (exported.remove(registration)) {
-			fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.EXPORT_UNREGISTRATION, self, registration,
-					null), registration.description());
+		synchronized (news) {
+			if (!exported.remove(registration)) {
+				return;
+			}
+			tell(exportEvent(RemoteServiceAdminEvent.EXPORT_UNREGISTRATION, registration),
+					registration.description());
 		}
+		news.run();
 	}
 
 	void exportUpdated(ExportedService registration) {
-		fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.EXPORT_UPDATE, self, registration, null),
-				registration.description());
-	}
-
-	void importUpdated(ImportedService registration) {
-		fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.IMPORT_UPDATE, self, registration, null),
-				registration.description());
+		tell(exportEvent(RemoteServiceAdminEvent.EXPORT_UPDATE, registration), registration.description());
+		news.run();
 	}
 
 	void exportFailed(ExportedService registration, Throwable failure) {
-		fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.EXPORT_ERROR, self, registration, failure), null);
+		tell(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.EXPORT_ERROR, self, registration, failure), null);
+		news.run();
 	}
 
 	void imported(ImportedService registration) {
-		imported.add(registration);
-		fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.IMPORT_REGISTRATION, self, registration, null),
-				registration.description());
+		synchronized (news) {
+			if (!registration.isOpen()) {
+				return;
+			}
+			imported.add(registration);
+			tell(importEvent(RemoteServiceAdminEvent.IMPORT_REGISTRATION, registration), registration.description());
+		}
+		news.run();
 	}
 
 	void importClosed(ImportedService registration) {
-		if (imported.remove(registration)) {
-			fire(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.IMPORT_UNREGISTRATION, self, registration,
-					null), registration.description());
+		synchronized (news) {
+			if (!imported.remove(registration)) {
+				return;
+			}
+			tell(importEvent(RemoteServiceAdminEvent.IMPORT_UNREGISTRATION, registration),
+					registration.description());
 		}
+		news.run();
+	}
+
+	void importUpdated(ImportedService registration) {
+		tell(importEvent(RemoteServiceAdminEvent.IMPORT_UPDATE, registration), registration.description());
+		news.run();
+	}
+
+	void importFailed(ImportedService registration, Throwable failure) {
+		tell(new RemoteServiceAdminEvent(RemoteServiceAdminEvent.IMPORT_ERROR, self, registration, failure),
+				registration.description());
+		news.run();
+	}
+
+	private RemoteServiceAdminEvent exportEvent(int type, ExportedService registration) {
+		return new RemoteServiceAdminEvent(type, self, registration, null);
+	}
+
+	private RemoteServiceAdminEvent importEvent(int type, ImportedService registration) {
+		return new RemoteServiceAdminEvent(type, self, registration, null);
+	}
+
+	private void tell(RemoteServiceAdminEvent event, EndpointDescription endpoint) {
+		news.add(() -> fire(event, endpoint));
 	}
 
 	private void fire(RemoteServiceAdminEvent event, EndpointDescription endpoint) {
 		for (RemoteServiceAdminListener listener : listeners) {
 			try {
 				listener.remoteAdminEvent(event);
-			} catch (RuntimeException failure) {
+			} catch (RuntimeException | LinkageError failure) {
 				LOG.log(Level.WARNING, "[DDSR] a RemoteServiceAdminListener threw on " + topicOf(event.getType()),
 						failure);
 			}

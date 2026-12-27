@@ -61,7 +61,7 @@ class ImportWhatIsAskedForTest {
 		}
 
 		@Override
-		public AutoCloseable announce(ExportedEndpoint endpoint) {
+		public Announcement announce(ExportedEndpoint endpoint) {
 			return () -> { };
 		}
 

@@ -15,12 +15,15 @@ package org.eclipse.fennec.services.rsa.internal;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
 import org.eclipse.fennec.services.rsa.spi.RsaProperties;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
@@ -58,7 +61,8 @@ final class Endpoints {
 	 *        contract name is not a class.
 	 * @param intents    what the endpoint promises, as
 	 *        {@code service.intents}; the importing side is required to
-	 *        repeat them on the proxy
+	 *        repeat them on the proxy; what the service itself states
+	 *        there is said as well
 	 * @param configProperties what the distribution wants said under its
 	 *        configuration type's prefix — the address, for one
 	 */
@@ -85,7 +89,9 @@ final class Endpoints {
 		properties.put(Constants.OBJECTCLASS, new String[] { exportedAs.getName() });
 		properties.put(RemoteConstants.ENDPOINT_ID, endpointId(implementation));
 		properties.put(RemoteConstants.SERVICE_IMPORTED_CONFIGS, new String[] { configType });
-		properties.put(RemoteConstants.SERVICE_INTENTS, intents.toArray(String[]::new));
+		Set<String> said = new LinkedHashSet<>(OsgiProperties.textsOf(effective.get(RemoteConstants.SERVICE_INTENTS)));
+		said.addAll(intents);
+		properties.put(RemoteConstants.SERVICE_INTENTS, said.toArray(String[]::new));
 		properties.put(RemoteConstants.ENDPOINT_SERVICE_ID, exported.getProperty(Constants.SERVICE_ID));
 		properties.put(RemoteConstants.ENDPOINT_FRAMEWORK_UUID, frameworkUuid);
 		properties.put(RemoteConstants.SERVICE_IMPORTED, Boolean.TRUE.toString());

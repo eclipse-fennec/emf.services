@@ -18,12 +18,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.services.Diagnostic;
+import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.eclipse.fennec.services.client.DdsrClient;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.client.Registration;
 import org.osgi.service.component.ComponentServiceObjects;
 
@@ -120,7 +123,10 @@ public final class Announcements {
 
 		/** Say it anew, keeping the identity the broker knows it by. */
 		public void update() {
-			registration.update();
+			Diagnostic answer = registration.update();
+			if (answer != null && answer.getSeverity() == DiagnosticSeverity.ERROR) {
+				throw new DdsrException(answer);
+			}
 		}
 
 		/**

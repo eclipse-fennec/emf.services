@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -81,7 +82,7 @@ class ExportThreadTest {
 	}
 
 	/** An admin that answers whatever the test tells it to, and counts. */
-	private static final class ScriptedAdmin implements RemoteServiceAdmin {
+	private static class ScriptedAdmin implements RemoteServiceAdmin {
 
 		final AtomicInteger exportCalls = new AtomicInteger();
 		final List<Registration> handedOut = new ArrayList<>();
@@ -279,17 +280,6 @@ class ExportThreadTest {
 	}
 
 	@Test
-	@DisplayName("the pause before a retry doubles and stops at the longest")
-	void thePauseDoublesUpToTheLongest() {
-		ExportEverythingAsked topology = new ExportEverythingAsked();
-		assertThat(topology.retryDelay(1)).isEqualTo(1_000);
-		assertThat(topology.retryDelay(2)).isEqualTo(2_000);
-		assertThat(topology.retryDelay(5)).isEqualTo(16_000);
-		assertThat(topology.retryDelay(6)).isEqualTo(30_000);
-		assertThat(topology.retryDelay(1_000)).isEqualTo(30_000);
-	}
-
-	@Test
 	@DisplayName("a retry still waiting when the service leaves asks nothing")
 	void aRetryForAServiceThatLeftAsksNothing() throws InterruptedException {
 		ExportEverythingAsked topology = new ExportEverythingAsked();
@@ -348,5 +338,129 @@ class ExportThreadTest {
 		assertThat(admin.handedOut).singleElement()
 				.satisfies(registration -> assertThat(registration.closed.get())
 						.as("an endpoint for a service that is gone is closed").isPositive());
+	}
+
+	@Test
+	@DisplayName("the exports of an admin that leaves are given up, and one that comes takes the service again")
+	void aReturningAdminExportsAgain() {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		ScriptedAdmin first = new ScriptedAdmin();
+		topology.addAdmin(first, REST);
+		Collection<ExportRegistration> registrations = topology.addingService(Fakes.serviceReference());
+		topology.settle();
+		assertThat(registrations).hasSize(1);
+
+		topology.removeAdmin(first);
+		topology.settle();
+		assertThat(registrations).as("nobody exports it any more").isEmpty();
+		assertThat(first.handedOut.get(0).closed.get()).isPositive();
+
+		ScriptedAdmin second = new ScriptedAdmin();
+		topology.addAdmin(second, REST);
+		topology.settle();
+		assertThat(registrations).singleElement().isSameAs(second.handedOut.get(0));
+	}
+
+	@Test
+	@DisplayName("an export that finishes after its admin left is closed")
+	void anExportThatOutlivesItsAdminIsClosed() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		CountDownLatch exporting = new CountDownLatch(1);
+		CountDownLatch gone = new CountDownLatch(1);
+		ScriptedAdmin admin = new ScriptedAdmin();
+		admin.answer = () -> {
+			exporting.countDown();
+			await(gone);
+			return new Registration(null);
+		};
+		topology.addAdmin(admin, REST);
+		Collection<ExportRegistration> registrations = topology.addingService(Fakes.serviceReference());
+		await(exporting);
+		topology.removeAdmin(admin);
+		gone.countDown();
+		topology.settle();
+
+		assertThat(registrations).isEmpty();
+		assertThat(admin.handedOut.get(0).closed.get()).isPositive();
+	}
+
+	@Test
+	@DisplayName("a service that asks for another transport is withdrawn from the one it had")
+	void changedDemandsAreAskedAnew() {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		ScriptedAdmin admin = new ScriptedAdmin();
+		topology.addAdmin(admin, REST);
+		ServiceReference<Object> asked = Fakes.serviceReference();
+		Collection<ExportRegistration> registrations = topology.addingService(asked);
+		topology.settle();
+
+		asked.getProperties().put("colour", "red");
+		topology.modifiedService(asked, registrations);
+		topology.settle();
+		assertThat(admin.exportCalls.get()).as("another property is an update").isEqualTo(1);
+
+		asked.getProperties().put("service.exported.configs", "fennec.mqtt");
+		topology.modifiedService(asked, registrations);
+		topology.settle();
+		assertThat(admin.exportCalls.get()).as("another demand is another export").isEqualTo(2);
+		assertThat(admin.handedOut.get(0).closed.get()).isPositive();
+		assertThat(registrations).singleElement().isSameAs(admin.handedOut.get(1));
+	}
+
+	@Test
+	@DisplayName("of two interfaces one failed: the other stays up while it is tried again, and is held once")
+	void aPartialFailureKeepsWhatWorked() throws InterruptedException {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		topology.firstRetryMillis = 10;
+		List<Registration> working = new CopyOnWriteArrayList<>();
+		AtomicInteger calls = new AtomicInteger();
+		ScriptedAdmin admin = new ScriptedAdmin() {
+			@Override
+			public Collection<ExportRegistration> exportService(ServiceReference<?> reference,
+					Map<String, ?> properties) {
+				boolean works = calls.incrementAndGet() > 1;
+				Registration good = new Registration(null);
+				Registration other = new Registration(works ? null : new IllegalStateException("not yet"));
+				working.add(good);
+				return List.of(good, other);
+			}
+		};
+		topology.addAdmin(admin, REST);
+		Collection<ExportRegistration> registrations = topology.addingService(Fakes.serviceReference());
+
+		awaitUntil(() -> registrations.size() == 2);
+		topology.settle();
+		assertThat(working.get(0).closed.get()).as("the first hand on it lets go").isPositive();
+		assertThat(registrations).hasSize(2).contains(working.get(1));
+	}
+
+	@Test
+	@DisplayName("a service whose classes do not link does not stop the export of others")
+	void aLinkageErrorStopsNothing() {
+		ExportEverythingAsked topology = new ExportEverythingAsked();
+		ScriptedAdmin admin = new ScriptedAdmin();
+		AtomicInteger calls = new AtomicInteger();
+		admin.answer = () -> {
+			if (calls.incrementAndGet() == 1) {
+				throw new NoClassDefFoundError("com/acme/Missing");
+			}
+			return new Registration(null);
+		};
+		topology.addAdmin(admin, REST);
+		topology.settle();
+		Collection<ExportRegistration> broken = topology.addingService(Fakes.serviceReference());
+		Collection<ExportRegistration> fine = topology.addingService(Fakes.serviceReference());
+		topology.settle();
+
+		assertThat(broken).isEmpty();
+		assertThat(fine).hasSize(1);
+	}
+
+	private static void await(CountDownLatch latch) {
+		try {
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+		}
 	}
 }

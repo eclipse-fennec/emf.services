@@ -40,28 +40,32 @@ final class ExportedService implements ExportRegistration, ExportReference {
 
 	private final ServiceReference<?> exported;
 	private final LiveExport live;
+	private final Runnable leave;
 	private final Throwable failure;
 	private final Consumer<ExportedService> onUpdate;
 	private final Consumer<ExportedService> onClose;
 	private final AtomicBoolean open = new AtomicBoolean(true);
 
-	private ExportedService(ServiceReference<?> exported, LiveExport live, Throwable failure,
+	private ExportedService(ServiceReference<?> exported, LiveExport live, Runnable leave, Throwable failure,
 			Consumer<ExportedService> onUpdate, Consumer<ExportedService> onClose) {
 		this.exported = exported;
 		this.live = live;
+		this.leave = leave;
 		this.failure = failure;
 		this.onUpdate = onUpdate;
 		this.onClose = onClose;
 	}
 
-	static ExportedService of(ServiceReference<?> exported, LiveExport live, Consumer<ExportedService> onUpdate,
+	/** @param leave lets go of the endpoint, once */
+	static ExportedService of(ServiceReference<?> exported, LiveExport live, Runnable leave,
+			Consumer<ExportedService> onUpdate,
 			Consumer<ExportedService> onClose) {
-		return new ExportedService(exported, live, null, onUpdate, onClose);
+		return new ExportedService(exported, live, leave, null, onUpdate, onClose);
 	}
 
 	/** An export that did not happen, with the reason. */
 	static ExportedService failed(Throwable failure) {
-		return new ExportedService(null, null, failure, ignored -> {
+		return new ExportedService(null, null, null, failure, ignored -> {
 		}, ignored -> {
 		});
 	}
@@ -69,6 +73,10 @@ final class ExportedService implements ExportRegistration, ExportReference {
 	/** The description, whether or not the registration is still open. */
 	EndpointDescription description() {
 		return live == null ? null : live.description();
+	}
+
+	boolean isOpen() {
+		return open.get();
 	}
 
 	@Override
@@ -116,7 +124,7 @@ final class ExportedService implements ExportRegistration, ExportReference {
 		}
 		try {
 			if (live != null) {
-				live.leave();
+				leave.run();
 			}
 		} finally {
 			onClose.accept(this);

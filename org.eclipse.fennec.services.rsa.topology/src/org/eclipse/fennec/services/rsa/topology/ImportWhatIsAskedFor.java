@@ -13,27 +13,34 @@
 
 package org.eclipse.fennec.services.rsa.topology;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.eclipse.fennec.services.Property;
-import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
+import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
+import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
 import org.eclipse.fennec.services.rsa.spi.RsaProperties;
 import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery;
+import org.eclipse.fennec.services.rsa.upkeep.Attempts;
+import org.eclipse.fennec.services.rsa.upkeep.Upkeep;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.hooks.service.ListenerHook;
@@ -46,7 +53,6 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
-import org.osgi.service.remoteserviceadmin.ImportRegistration;
 import org.osgi.service.remoteserviceadmin.RemoteConstants;
 import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
 
@@ -77,7 +83,6 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 	/** {@code (ddsr.contract=Name)} inside a filter, when a listener says so. */
 	private static final Pattern CONTRACT = Pattern.compile("\\(" + RsaProperties.CONTRACT + "=([^)*]+)\\)");
 
-
 	/**
 	 * Every admin in the framework.
 	 *
@@ -93,11 +98,17 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		// Discovery reports a provider once. Whatever appeared while no
 		// admin could take it has been waiting since, and this is the only
 		// moment anyone comes back to it.
-		watches.values().forEach(Watch::importWhatIsWaiting);
+		adminsChanged();
 	}
 
 	void removeAdmin(RemoteServiceAdmin admin) {
 		admins.remove(admin);
+		// Its imports went with it; another admin may take the endpoints.
+		adminsChanged();
+	}
+
+	private void adminsChanged() {
+		standing().forEach(watch -> watch.imports.adminsChanged());
 	}
 
 	private final List<RemoteServiceAdmin> admins = new CopyOnWriteArrayList<>();
@@ -112,12 +123,12 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		// A watch subscribes to the discoveries that exist when it is
 		// created. One that comes up afterwards knows providers the others
 		// do not, so every standing watch subscribes to it too.
-		watches.values().forEach(watch -> watch.subscribeTo(discovery));
+		standing().forEach(watch -> watch.subscribeTo(discovery));
 	}
 
 	void removeDiscovery(ServiceDiscovery discovery) {
 		discoveries.remove(discovery);
-		watches.values().forEach(watch -> watch.subscribed.remove(discovery));
+		standing().forEach(watch -> watch.unsubscribeFrom(discovery));
 	}
 
 	private final List<ServiceDiscovery> discoveries = new CopyOnWriteArrayList<>();
@@ -129,8 +140,35 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		return this;
 	}
 
-	/** One watch per interface asked for, however many listeners ask. */
-	private final Map<String, Watch> watches = new ConcurrentHashMap<>();
+	/** What somebody waits for: the interface it binds, and the contract that is behind it. */
+	private record Wanted(String interfaceName, String contractName) {
+	}
+
+	/**
+	 * Every listener that waits for something that may be remote, and for
+	 * what. Remembered also while the policy is manual, because the framework
+	 * reports a listener once. Guarded by {@link #watches}.
+	 */
+	private final Map<ListenerInfo, Set<Wanted>> asking = new LinkedHashMap<>();
+
+	/**
+	 * One watch per interface and contract asked for, however many listeners
+	 * ask. Guarded by itself, and only for as long as it takes to note who
+	 * asks: starting a watch imports what is there already, which activates the
+	 * consumers waiting for it, and they run code that is not ours. One that
+	 * opened a connection came back here from another thread and both waited for
+	 * each other forever.
+	 */
+	private final Map<Wanted, Watch> watches = new LinkedHashMap<>();
+
+	private List<Watch> standing() {
+		synchronized (watches) {
+			return List.copyOf(watches.values());
+		}
+	}
+
+	/** Package-private so that tests need not wait. */
+	Attempts.Pace pace = Attempts.Pace.DEFAULT;
 
 	private volatile boolean manual;
 
@@ -156,86 +194,96 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			// Whatever is already watched stays: dropping it would
 			// unregister proxies a consumer is using, and manual means
 			// "start nothing new", not "take away what runs".
+			return;
 		}
+		List<ListenerInfo> remembered;
+		synchronized (watches) {
+			remembered = List.copyOf(asking.keySet());
+		}
+		added(remembered);
 	}
 
 	@Override
 	public void added(Collection<ListenerInfo> listeners) {
-		if (manual) {
-			return;
-		}
+		List<Watch> started = new ArrayList<>();
 		for (ListenerInfo listener : listeners) {
-			if (listener.isRemoved() || listener.getFilter() == null) {
+			Set<Wanted> wanted = wantedBy(listener);
+			if (wanted.isEmpty()) {
 				continue;
 			}
-			if (listener.getBundleContext() != null && listener.getBundleContext().getBundle().getBundleId() == 0) {
-				// The system bundle's listeners are the framework's own.
-				continue;
-			}
-			Matcher interfaces = OBJECT_CLASS.matcher(listener.getFilter());
-			while (interfaces.find()) {
-				String interfaceName = interfaces.group(1);
-				if (!RemoteInterfaces.mayBeRemote(interfaceName)) {
+			synchronized (watches) {
+				if (listener.isRemoved()) {
+					// Its removal may have come and gone on another thread.
 					continue;
 				}
-				// The increment belongs with the lookup, not after it: the
-				// count decides when a watch and every import under it are
-				// closed, and a lost increment closed them under a live
-				// consumer (#124).
-				AtomicReference<Watch> created = new AtomicReference<>();
-				Watch watch = watches.computeIfAbsent(interfaceName, name -> {
-					created.set(new Watch(name, contractNameOf(listener.getFilter(), name)));
-					return created.get();
-				});
-				watch.listeners.incrementAndGet();
-				// Started outside the map's lock: starting imports what is
-				// there already, which activates the consumers waiting for
-				// it, and they run code that is not ours. One that opened a
-				// connection came back here from another thread and both
-				// waited for each other forever.
-				if (watch == created.get()) {
-					start(watch);
+				asking.put(listener, wanted);
+				for (Wanted what : wanted) {
+					Watch watch = watches.get(what);
+					if (watch == null && !manual) {
+						watch = new Watch(what);
+						watches.put(what, watch);
+						started.add(watch);
+					}
+					if (watch != null) {
+						watch.listeners.add(listener);
+					}
 				}
 			}
 		}
-	}
-
-	private void start(Watch watch) {
-		try {
-			watch.start();
-		} catch (RuntimeException failure) {
-			// The next listener tries again, instead of finding a watch
-			// that hears nothing.
-			watches.remove(watch.interfaceName, watch);
-			watch.close();
-			throw failure;
-		}
+		started.forEach(Watch::start);
 	}
 
 	@Override
 	public void removed(Collection<ListenerInfo> listeners) {
-		for (ListenerInfo listener : listeners) {
-			if (listener.getFilter() == null) {
-				continue;
-			}
-			Matcher interfaces = OBJECT_CLASS.matcher(listener.getFilter());
-			while (interfaces.find()) {
-				Watch watch = watches.get(interfaces.group(1));
-				if (watch != null && watch.listeners.decrementAndGet() <= 0) {
-					// Nobody is waiting for it any more. What was imported
-					// for them goes too — an imported service without a
-					// consumer is only a proxy that will never be called.
-					watches.remove(watch.interfaceName);
-					watch.close();
+		List<Watch> ended = new ArrayList<>();
+		synchronized (watches) {
+			for (ListenerInfo listener : listeners) {
+				for (Wanted what : asking.getOrDefault(listener, Set.of())) {
+					Watch watch = watches.get(what);
+					if (watch != null && watch.listeners.remove(listener) && watch.listeners.isEmpty()) {
+						// Nobody is waiting for it any more. What was imported
+						// for them goes too — an imported service without a
+						// consumer is only a proxy that will never be called.
+						watches.remove(what);
+						ended.add(watch);
+					}
 				}
+				asking.remove(listener);
 			}
 		}
+		ended.forEach(Watch::close);
 	}
 
 	@Deactivate
 	void deactivate() {
-		watches.values().forEach(Watch::close);
-		watches.clear();
+		List<Watch> ended;
+		synchronized (watches) {
+			ended = List.copyOf(watches.values());
+			watches.clear();
+			asking.clear();
+		}
+		ended.forEach(Watch::close);
+	}
+
+	/** What a listener waits for that another framework could offer. */
+	private static Set<Wanted> wantedBy(ListenerInfo listener) {
+		if (listener.getFilter() == null || listener.isRemoved()) {
+			return Set.of();
+		}
+		BundleContext context = listener.getBundleContext();
+		if (context != null && context.getBundle().getBundleId() == Constants.SYSTEM_BUNDLE_ID) {
+			// The system bundle's listeners are the framework's own.
+			return Set.of();
+		}
+		Set<Wanted> wanted = new LinkedHashSet<>();
+		Matcher interfaces = OBJECT_CLASS.matcher(listener.getFilter());
+		while (interfaces.find()) {
+			String interfaceName = interfaces.group(1);
+			if (RemoteInterfaces.mayBeRemote(interfaceName)) {
+				wanted.add(new Wanted(interfaceName, contractNameOf(listener.getFilter(), interfaceName)));
+			}
+		}
+		return wanted;
 	}
 
 	private static String contractNameOf(String filter, String interfaceName) {
@@ -249,26 +297,24 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 
 	/**
 	 * Everything that is imported because one interface was asked for:
-	 * the discovery watch, and one import per registration it reported.
+	 * a subscription per discovery, each of which may know a different
+	 * provider, and one import per registration they report.
 	 */
-	private final class Watch implements ServiceDiscovery.DiscoveryListener {
+	private final class Watch implements Upkeep.Work<ServiceDiscovery, AutoCloseable> {
 
 		final String interfaceName;
 		final String contractName;
-		final AtomicInteger listeners = new AtomicInteger();
-		private final Map<String, ImportRegistration> imports = new ConcurrentHashMap<>();
-		/** What appeared while no admin could take it. */
-		private final Map<String, ServiceImplementation> waiting = new ConcurrentHashMap<>();
-		/** One subscription per discovery: each may know a different provider. */
-		private final List<AutoCloseable> subscriptions = new CopyOnWriteArrayList<>();
-		/** The discoveries subscribed to: one may arrive while the watch starts. */
-		private final Set<ServiceDiscovery> subscribed = ConcurrentHashMap.newKeySet();
-		private volatile boolean closed;
+		/** Who asks. Guarded by {@link ImportWhatIsAskedFor#watches}. */
+		final Set<ListenerInfo> listeners = new HashSet<>();
+		final Imports imports = new Imports(admins, pace);
+		private final Upkeep<ServiceDiscovery, AutoCloseable> subscriptions = new Upkeep<>(this, pace);
+		/** Which discoveries report a registration: it is there for as long as one of them does. */
+		private final Map<String, Set<ServiceDiscovery>> reported = new ConcurrentHashMap<>();
 
 		/** Only remembers; {@link #start()} is what asks and imports. */
-		Watch(String interfaceName, String contractName) {
-			this.interfaceName = interfaceName;
-			this.contractName = contractName;
+		Watch(Wanted wanted) {
+			this.interfaceName = wanted.interfaceName();
+			this.contractName = wanted.contractName();
 		}
 
 		void start() {
@@ -276,11 +322,68 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			discoveries.forEach(this::subscribeTo);
 		}
 
-		@Override
-		public void appeared(String referenceId, ServiceImplementation implementation) {
-			if (imports.containsKey(referenceId)) {
-				return;
+		/** Once per discovery, whether it was there first or this watch. */
+		void subscribeTo(ServiceDiscovery discovery) {
+			subscriptions.want(idOf(discovery), discovery);
+			if (!discoveries.contains(discovery)) {
+				unsubscribeFrom(discovery);
 			}
+		}
+
+		void unsubscribeFrom(ServiceDiscovery discovery) {
+			subscriptions.drop(idOf(discovery));
+			// Nobody would say any more when these go.
+			reported.forEach((referenceId, reporters) -> {
+				if (reporters.remove(discovery) && reporters.isEmpty()) {
+					gone(referenceId);
+				}
+			});
+		}
+
+		private static String idOf(ServiceDiscovery discovery) {
+			return discovery.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(discovery));
+		}
+
+		@Override
+		public AutoCloseable open(String id, ServiceDiscovery discovery) {
+			return discovery.watch(contractName, new ServiceDiscovery.DiscoveryListener() {
+
+				@Override
+				public void appeared(String referenceId, ServiceImplementation implementation) {
+					reported.computeIfAbsent(referenceId, unknown -> ConcurrentHashMap.newKeySet()).add(discovery);
+					want(referenceId, implementation);
+				}
+
+				@Override
+				public void changed(String referenceId, ServiceImplementation implementation) {
+					if (reported.containsKey(referenceId)) {
+						want(referenceId, implementation);
+					}
+				}
+
+				@Override
+				public void gone(String referenceId) {
+					Watch.this.gone(referenceId);
+				}
+			});
+		}
+
+		@Override
+		public boolean update(String id, AutoCloseable subscription, ServiceDiscovery discovery) {
+			return true;
+		}
+
+		@Override
+		public void close(String id, AutoCloseable subscription) throws Exception {
+			subscription.close();
+		}
+
+		@Override
+		public String describe(String id) {
+			return "watching for " + contractName;
+		}
+
+		private void want(String referenceId, ServiceImplementation implementation) {
 			if (ours(implementation)) {
 				// This framework's own export, heard back through the
 				// registry. Importing it would send a local call out over
@@ -290,98 +393,15 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 				LOG.fine(() -> "[DDSR] not importing " + referenceId + ": this framework exported it");
 				return;
 			}
-			// Claimed before the slow part. A discovery replays what it
-			// already knows and then subscribes, so the replay thread and
-			// the event thread overlap by design — both used to import,
-			// and the loser's registration became a proxy nothing could
-			// close (#124).
-			if (!importing.add(referenceId)) {
-				return;
-			}
-			try {
-				// Whichever admin speaks this endpoint's configuration type
-				// takes it; the others answer null.
-				for (RemoteServiceAdmin admin : admins) {
-					ImportRegistration imported = admin.importService(describe(referenceId, implementation));
-					if (imported != null) {
-						waiting.remove(referenceId);
-						if (withdrawnWhileImporting.remove(referenceId)) {
-							// It went away while we were importing it, and
-							// discovery says a provider is gone only once.
-							closeQuietly(referenceId, imported);
-							return;
-						}
-						imports.put(referenceId, imported);
-						if (closed && imports.remove(referenceId, imported)) {
-							closeQuietly(referenceId, imported);
-						}
-						return;
-					}
-				}
-				// Nobody could, for now. Remembered rather than dropped: the
-				// admin for this flavor is a component like any other and may
-				// still be bringing its transports up.
-				waiting.put(referenceId, implementation);
-			} finally {
-				importing.remove(referenceId);
-			}
+			imports.want(describe(referenceId, implementation));
 		}
 
-		/** Reference ids currently being imported by this watch. */
-		private final Set<String> importing = ConcurrentHashMap.newKeySet();
-
-		/** Ids reported gone while their import was still in flight. */
-		private final Set<String> withdrawnWhileImporting = ConcurrentHashMap.newKeySet();
-
-		private void closeQuietly(String referenceId, ImportRegistration imported) {
-			try {
-				imported.close();
-				LOG.fine(() -> "[DDSR] " + referenceId + " went away while it was being imported");
-			} catch (RuntimeException failure) {
-				LOG.log(Level.WARNING, "[DDSR] closing the import of " + referenceId + " failed", failure);
-			}
-		}
-
-		/** Offer everything that is still waiting to the admins there are now. */
-		void importWhatIsWaiting() {
-			Map<String, ServiceImplementation> pending = Map.copyOf(waiting);
-			pending.forEach(this::appeared);
-		}
-
-		/** Once per discovery, whether it was there first or this watch. */
-		void subscribeTo(ServiceDiscovery discovery) {
-			if (closed || !subscribed.add(discovery)) {
-				return;
-			}
-			subscriptions.add(discovery.watch(contractName, this));
-			if (closed) {
-				unsubscribe();
-			}
-		}
-
-		@Override
-		public void changed(String referenceId, ServiceImplementation implementation) {
-			ImportRegistration imported = imports.get(referenceId);
-			if (imported != null && !imported.update(describe(referenceId, implementation))) {
-				// Update is not implemented yet (#96). Re-importing here
-				// would make the service flicker for its consumers; the
-				// locator underneath already follows the change on its
-				// own, so the proxy keeps working. Nothing to do.
-				LOG.fine(() -> "[DDSR] " + referenceId + " changed; the proxy follows it through its locator");
-			}
-		}
-
-		@Override
-		public void gone(String referenceId) {
-			waiting.remove(referenceId);
-			if (importing.contains(referenceId)) {
-				withdrawnWhileImporting.add(referenceId);
-			}
-			ImportRegistration imported = imports.remove(referenceId);
-			if (imported != null) {
-				imported.close();
+		private void gone(String referenceId) {
+			reported.remove(referenceId);
+			if (imports.imported().contains(referenceId)) {
 				LOG.info("[DDSR] " + referenceId + " is gone; its import is closed");
 			}
+			imports.drop(referenceId);
 		}
 
 		/**
@@ -393,10 +413,14 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		 * import starts.
 		 */
 		private EndpointDescription describe(String referenceId, ServiceImplementation implementation) {
-			Map<String, Object> properties = new LinkedHashMap<>();
+			// What the service says about itself, for a filter to find it by
+			// (100.3). Names differ by more than case, or the description
+			// is refused.
+			Map<String, Object> properties = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+			properties.putAll(OsgiProperties.sharedBy(implementation.getProperties()));
 			properties.put(Constants.OBJECTCLASS, new String[] { interfaceName });
 			properties.put(RemoteConstants.ENDPOINT_ID, referenceId);
-			properties.put(RemoteConstants.SERVICE_IMPORTED_CONFIGS, new String[] { configTypeOf(implementation) });
+			properties.put(RemoteConstants.SERVICE_IMPORTED_CONFIGS, configTypesOf(implementation));
 			properties.put(RsaProperties.CONTRACT, contractName);
 			if (implementation.getImplementationId() != null) {
 				properties.put(RsaProperties.IMPLEMENTATION, implementation.getImplementationId());
@@ -443,40 +467,26 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			return null;
 		}
 
-		private static String configTypeOf(ServiceImplementation implementation) {
+		/** One type per flavor kind it is offered over: a node that speaks one of them can call it. */
+		private static String[] configTypesOf(ServiceImplementation implementation) {
 			// The flavor kind, lower-cased under our prefix: fennec.rest,
 			// fennec.mqtt. Same spelling the distribution providers use.
-			return implementation.getFlavors().isEmpty() || implementation.getFlavors().get(0).getKind() == null
-					? "fennec.rest"
-					: "fennec." + implementation.getFlavors().get(0).getKind().getLiteral().toLowerCase();
+			String[] types = implementation.getFlavors().stream().map(ServiceFlavor::getKind)
+					.filter(Objects::nonNull)
+					.map(kind -> "fennec." + kind.getLiteral().toLowerCase(Locale.ROOT))
+					.distinct()
+					.toArray(String[]::new);
+			return types.length == 0 ? new String[] { "fennec.rest" } : types;
 		}
 
 		void close() {
-			closed = true;
-			imports.forEach((referenceId, imported) -> {
-				if (imports.remove(referenceId, imported)) {
-					imported.close();
-				}
-			});
-			unsubscribe();
-		}
-
-		private void unsubscribe() {
-			for (AutoCloseable subscription : subscriptions) {
-				if (!subscriptions.remove(subscription)) {
-					continue;
-				}
-				try {
-					subscription.close();
-				} catch (Exception failure) {
-					LOG.log(Level.WARNING, "[DDSR] stopping the watch for " + contractName + " failed", failure);
-				}
-			}
+			subscriptions.close();
+			imports.close();
 		}
 	}
 
 	/** For tests: what is currently watched. */
 	List<String> watched() {
-		return List.copyOf(watches.keySet());
+		return standing().stream().map(watch -> watch.interfaceName).toList();
 	}
 }

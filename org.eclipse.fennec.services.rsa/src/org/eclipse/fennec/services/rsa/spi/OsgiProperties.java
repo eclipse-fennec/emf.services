@@ -14,10 +14,16 @@
 package org.eclipse.fennec.services.rsa.spi;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.BoolProperty;
 import org.eclipse.fennec.services.DoubleProperty;
@@ -47,6 +53,8 @@ import org.eclipse.fennec.services.StringProperty;
  * would lose far more.
  */
 public final class OsgiProperties {
+
+	private static final Logger LOG = Logger.getLogger(OsgiProperties.class.getName());
 
 	private OsgiProperties() {
 	}
@@ -84,6 +92,89 @@ public final class OsgiProperties {
 			}
 		}
 		return flat;
+	}
+
+	/**
+	 * What a service says about itself to other nodes: its public properties
+	 * in a form the model has (OSGi Remote Services, 100.3).
+	 *
+	 * <p>Not among them is what belongs to the framework, to the component
+	 * runtime, to Configuration Admin or to the export itself, and nothing
+	 * whose name speaks of a secret. A value the model has no form for is
+	 * left out rather than turned into its text, because a filter written for
+	 * the value would not match the text.
+	 */
+	public static List<Property> shared(Map<String, ?> properties) {
+		List<Property> said = new ArrayList<>();
+		for (Map.Entry<String, ?> entry : new TreeMap<>(properties).entrySet()) {
+			if (!mayBeShared(entry.getKey())) {
+				continue;
+			}
+			Property property = hasForm(entry.getValue()) ? propertyOf(entry.getValue()) : null;
+			if (property == null) {
+				LOG.fine(() -> "[DDSR] the property " + entry.getKey() + " is not said to other nodes: "
+						+ (entry.getValue() == null ? "it has no value"
+								: entry.getValue().getClass().getName() + " has no form there"));
+				continue;
+			}
+			property.setName(entry.getKey());
+			said.add(property);
+		}
+		return said;
+	}
+
+	/** The properties of a remote service that belong on the imported one, the counterpart of {@link #shared}. */
+	public static Map<String, Object> sharedBy(Collection<? extends Property> properties) {
+		Map<String, Object> flat = toOsgi(properties);
+		flat.keySet().removeIf(name -> !mayBeShared(name));
+		return flat;
+	}
+
+	/** Whether a property of this name says something about the service that is meant for other nodes. */
+	static boolean mayBeShared(String name) {
+		String lower = name.toLowerCase(Locale.ROOT);
+		return !NOT_SHARED.contains(lower)
+				&& NOT_SHARED_BELOW.stream().noneMatch(lower::startsWith)
+				&& !lower.endsWith(".target")
+				&& !lower.endsWith(".cardinality.minimum")
+				&& SECRETS.stream().noneMatch(lower::contains);
+	}
+
+	/** Said by the framework or by Configuration Admin, or said elsewhere on an endpoint. */
+	private static final Set<String> NOT_SHARED = Set.of("objectclass", "service.id", "service.bundleid",
+			"service.scope", "service.pid", "service.factorypid", "service.imported", "service.imported.configs",
+			"service.intents", "service.changecount");
+
+	/** Private, of the runtimes, or of the machinery that exports and imports. */
+	private static final List<String> NOT_SHARED_BELOW = List.of(".", "service.exported.", "endpoint.", "component.",
+			"felix.", "ddsr.", "fennec.", "remote.", "osgi.");
+
+	private static final List<String> SECRETS = List.of("password", "passwd", "passphrase", "secret", "credential",
+			"apikey", "api.key", "api-key", "api_key", "private.key", "privatekey");
+
+	private static boolean hasForm(Object value) {
+		if (value instanceof Collection<?> several) {
+			return several.stream().allMatch(String.class::isInstance);
+		}
+		return value instanceof String[] texts && !Arrays.asList(texts).contains(null)
+				|| value instanceof String || value instanceof Integer || value instanceof Long
+				|| value instanceof Double || value instanceof Float || value instanceof Short
+				|| value instanceof Boolean;
+	}
+
+	/** Whether two sets of properties say the same, arrays compared by what is in them. */
+	public static boolean same(Map<String, ?> one, Map<String, ?> other) {
+		return one.keySet().equals(other.keySet()) && one.entrySet().stream()
+				.allMatch(entry -> Objects.deepEquals(entry.getValue(), other.get(entry.getKey())));
+	}
+
+	/** One text, an array or a collection, as a list of texts; empty for anything else. */
+	public static List<String> textsOf(Object value) {
+		if (value instanceof String single) {
+			return List.of(single);
+		}
+		List<String> several = severalOf(value);
+		return several == null ? List.of() : several.stream().filter(Objects::nonNull).toList();
 	}
 
 	private static Property propertyOf(Object value) {

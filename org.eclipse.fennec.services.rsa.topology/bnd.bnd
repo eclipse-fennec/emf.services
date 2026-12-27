@@ -17,6 +17,7 @@ Bundle-Description: \
 	org.eclipse.fennec.services.api;version=snapshot
 
 -testpath: \
+	org.eclipse.fennec.services.client.java;version=snapshot,\
 	${junit},\
 	junit-platform-launcher;version=latest
 

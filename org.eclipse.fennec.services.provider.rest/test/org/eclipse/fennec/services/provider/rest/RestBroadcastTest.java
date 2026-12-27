@@ -78,6 +78,10 @@ class RestBroadcastTest {
 			new Thread(() -> {
 				try {
 					bothThere.await(5, TimeUnit.SECONDS);
+					// What is sent before anybody subscribed is heard by nobody.
+					while (!values.hasSubscribers()) {
+						Thread.sleep(1);
+					}
 				} catch (InterruptedException interrupted) {
 					return;
 				}
@@ -237,6 +241,10 @@ class RestBroadcastTest {
 				new OpenStreams());
 		Stuck slow = new Stuck();
 		Future<?> slowDone = receive(broadcast.receiver(), slow);
+		// It is the first one: the second begins no run it would join late.
+		while (source.runs.get() == 0) {
+			Thread.sleep(1);
+		}
 		source.bothThere.countDown();
 		CountDownLatch connected = new CountDownLatch(1);
 		Future<?> second = receive(broadcast.receiver(), new ByteArrayOutputStream() {

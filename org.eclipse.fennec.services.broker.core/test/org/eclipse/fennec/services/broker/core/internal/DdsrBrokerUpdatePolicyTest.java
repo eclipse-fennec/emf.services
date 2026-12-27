@@ -214,7 +214,7 @@ class DdsrBrokerUpdatePolicyTest {
 		broker.publishImplementation(v1, soleImpl(v1));
 		ServiceProvider v2 = publishSuccessor("2.0.0", UpdatePolicy.EVERGREEN, "1.0.0");
 
-		ServiceImplementation live = referenceOf("1.0.0").getRegistration().getImplementation();
+		ServiceImplementation live = broker.liveRegistration(referenceOf("1.0.0")).getImplementation();
 		assertThat(soleImpl(v2).getReplaces()).isSameAs(live);
 	}
 

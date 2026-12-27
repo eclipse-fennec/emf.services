@@ -13,6 +13,8 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
+import static org.eclipse.fennec.services.ServicesPackage.Literals.SERVICE_INTERFACE__REPLACED_BY;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -151,7 +153,7 @@ final class CatalogStore {
 	 * does not have.
 	 */
 	private Diagnostic placeSuccessor(ServiceInterface entering) {
-		ServiceInterface named = entering.getReplacedBy();
+		ServiceInterface named = (ServiceInterface) BrokerState.unresolved(entering, SERVICE_INTERFACE__REPLACED_BY);
 		if (named == null) {
 			return null;
 		}
@@ -264,7 +266,7 @@ final class CatalogStore {
 			try (Change change = state.change()) {
 				change.remove(state.registry().getCatalog(), inCatalog);
 				for (ServiceInterface other : state.registry().getCatalog()) {
-					if (other.getReplacedBy() == inCatalog) {
+					if (BrokerState.unresolved(other, SERVICE_INTERFACE__REPLACED_BY) == inCatalog) {
 						// It would dangle in the snapshot.
 						other.setReplacedBy(null);
 						change.undo(() -> other.setReplacedBy(inCatalog));
@@ -314,6 +316,11 @@ final class CatalogStore {
 	 * only answered while it addresses one.
 	 */
 	ServiceInterface getCatalogEntry(String name, String fingerprint) {
+		return state.read(() -> Detached.contract(liveEntry(name, fingerprint)));
+	}
+
+	/** The entry itself; what is done with it happens under the lock too. */
+	private ServiceInterface liveEntry(String name, String fingerprint) {
 		state.readLock().lock();
 		try {
 			List<ServiceInterface> named = entriesNamed(name);
@@ -351,7 +358,7 @@ final class CatalogStore {
 			stub.setName(name);
 			return stub;
 		}
-		return getCatalogEntry(name, fingerprint);
+		return liveEntry(name, fingerprint);
 	}
 	List<ServiceInterface> entriesNamed(String name) {
 		List<ServiceInterface> named = new ArrayList<>();

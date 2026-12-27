@@ -159,18 +159,18 @@ class DdsrBrokerOclTest {
 	void consumerCountDerivesFromTheLeases() {
 		ServiceReference ref = publishAndRef("prov-a");
 
-		assertThat(ref.getRegistration().getConsumerCount())
+		assertThat(broker.liveRegistration(ref).getConsumerCount())
 				.as("no session yet")
 				.isZero();
 
 		broker.putSession(session("consumer-1"), List.of(ref.getId()));
 		broker.putSession(session("consumer-2"), List.of(ref.getId()));
-		assertThat(ref.getRegistration().getConsumerCount())
+		assertThat(broker.liveRegistration(ref).getConsumerCount())
 				.as("two leases held")
 				.isEqualTo(2);
 
 		broker.deleteSession("consumer-1");
-		assertThat(ref.getRegistration().getConsumerCount())
+		assertThat(broker.liveRegistration(ref).getConsumerCount())
 				.as("release is visible immediately — derived, never stored")
 				.isEqualTo(1);
 	}

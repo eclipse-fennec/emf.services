@@ -32,6 +32,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -323,6 +325,14 @@ final class BrokerState {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * What a single-valued reference points at, a proxy as the proxy: a
+	 * generated getter would go and load it, with the lock held.
+	 */
+	static EObject unresolved(EObject from, EReference reference) {
+		return (EObject) from.eGet(reference, false);
 	}
 
 	/** How a registration is named in a log line. */

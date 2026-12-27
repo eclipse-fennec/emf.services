@@ -462,4 +462,9 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 		return state.registry();
 	}
 
+	/** The registration itself, with its leases, where a lookup answers with a copy; for the same callers. */
+	ServiceRegistration liveRegistration(ServiceReference reference) {
+		return state.registrationWithReferenceId(reference.getId());
+	}
+
 }

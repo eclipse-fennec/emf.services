@@ -25,6 +25,10 @@ import org.eclipse.fennec.services.ServiceReference;
  * implementation lookup needed to bundle transport details. Mirrors
  * the {@code BrokerLookup} ServiceInterface published by
  * {@code BrokerSelfPublisher}.
+ *
+ * <p>What a lookup answers belongs to the caller: copies as of that
+ * moment, which do not change with the registry. Of a provider they carry
+ * the implementations that were found, not everything it offers.
  */
 public interface BrokerLookup {
 
@@ -48,8 +52,8 @@ public interface BrokerLookup {
 	List<ServiceReference> getAllServiceReferences(String interfaceName, String filter, ConsumerCapability capability);
 
 	/**
-	 * Returns the {@link ServiceImplementation} that owns the given
-	 * reference, or {@code null} if the reference is unknown.
+	 * Returns the {@link ServiceImplementation} a reference was found with,
+	 * or {@code null} if the reference is unknown or not registered any more.
 	 */
 	ServiceImplementation getImplementationForReference(ServiceReference reference);
 }

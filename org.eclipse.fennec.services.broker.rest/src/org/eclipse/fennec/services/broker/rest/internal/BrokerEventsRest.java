@@ -26,9 +26,9 @@ import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.EventDocument;
 import org.eclipse.fennec.services.broker.core.EventSink;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.invocation.Broadcast;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
-import org.eclipse.fennec.services.common.CallPrincipal;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
@@ -136,37 +136,57 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 
 	@Override
 	public void joined(String operation, Map<String, String> parameters) {
-		String consumerId = parameters.get(CONSUMER_ID);
-		if (consumerId == null || consumerId.isBlank()) {
-			return;
-		}
-		if (!CallPrincipal.mayActAs(consumerId)) {
-			// It hears the events, as any verified caller does; whether
-			// another consumer is connected is not its to say.
-			LOG.warning("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + consumerId
-					+ "' — it is not counted as that consumer's connection");
-			return;
-		}
-		if (streamsPerConsumer.merge(consumerId, 1, Integer::sum) == 1) {
-			BrokerSessions bound = sessions.get();
-			if (bound != null) {
-				bound.consumerConnected(consumerId);
+		String consumerId = ownConsumer(parameters);
+		if (consumerId == null) {
+			String named = parameters.get(CONSUMER_ID);
+			if (named != null && !named.isBlank()) {
+				// It hears the events, as any verified caller does; whether
+				// another consumer is connected is not its to say.
+				LOG.warning("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + named
+						+ "' — it is not counted as that consumer's connection");
 			}
+			return;
 		}
+		// Counted and reported in one step: a stream that goes while
+		// another comes must not be reported after it.
+		streamsPerConsumer.compute(consumerId, (id, count) -> {
+			BrokerSessions bound = sessions.get();
+			if (count == null && bound != null) {
+				bound.consumerConnected(id);
+			}
+			return count == null ? 1 : count + 1;
+		});
 	}
 
 	@Override
 	public void left(String operation, Map<String, String> parameters) {
-		String consumerId = parameters.get(CONSUMER_ID);
-		if (consumerId == null || consumerId.isBlank() || !CallPrincipal.mayActAs(consumerId)) {
+		String consumerId = ownConsumer(parameters);
+		if (consumerId == null) {
 			return;
 		}
-		Integer remaining = streamsPerConsumer.computeIfPresent(consumerId,
-				(id, count) -> count <= 1 ? null : count - 1);
-		BrokerSessions bound = sessions.get();
-		if (remaining == null && bound != null) {
-			bound.consumerDisconnected(consumerId);
+		streamsPerConsumer.computeIfPresent(consumerId, (id, count) -> {
+			if (count > 1) {
+				return count - 1;
+			}
+			BrokerSessions bound = sessions.get();
+			if (bound != null) {
+				bound.consumerDisconnected(id);
+			}
+			return null;
+		});
+	}
+
+	/**
+	 * The consumer a receiver says it is, or {@code null} when it names
+	 * none or another than the verified caller: a stream says something about
+	 * the session of its own caller only, as with the session itself.
+	 */
+	private static String ownConsumer(Map<String, String> parameters) {
+		String consumerId = parameters.get(CONSUMER_ID);
+		if (consumerId == null || consumerId.isBlank()) {
+			return null;
 		}
+		return CallPrincipal.mayActAs(consumerId) ? consumerId : null;
 	}
 
 	@Deactivate

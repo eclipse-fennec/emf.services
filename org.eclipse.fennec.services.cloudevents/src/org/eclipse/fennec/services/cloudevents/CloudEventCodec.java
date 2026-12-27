@@ -31,6 +31,7 @@ import java.util.function.UnaryOperator;
 
 import io.cloudevents.model.ce.CloudEvent;
 import io.cloudevents.model.ce.CloudEventsFactory;
+import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
@@ -38,7 +39,6 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonWriter;
 import jakarta.json.spi.JsonProvider;
-import jakarta.json.stream.JsonParsingException;
 
 /**
  * Reads and writes the two content modes of CloudEvents 1.0: structured
@@ -168,6 +168,10 @@ public final class CloudEventCodec {
 		return out.toString().getBytes(StandardCharsets.UTF_8);
 	}
 
+	/** What an extension may be beside a string. */
+	private static final Set<JsonValue.ValueType> EXTENSION_VALUES = Set.of(JsonValue.ValueType.NUMBER,
+			JsonValue.ValueType.TRUE, JsonValue.ValueType.FALSE);
+
 	/**
 	 * The inverse of {@link #writeStructured}. Every attribute that is
 	 * not one of the specification's own becomes an extension, so an
@@ -181,7 +185,7 @@ public final class CloudEventCodec {
 		JsonObject json;
 		try (JsonReader reader = json().createReader(new ByteArrayInputStream(payload))) {
 			json = reader.readObject();
-		} catch (JsonParsingException | IllegalStateException | ClassCastException malformed) {
+		} catch (JsonException | IllegalStateException | ClassCastException malformed) {
 			throw new CloudEventException("not a JSON object: " + malformed.getMessage(), malformed);
 		}
 		CloudEvent envelope = CloudEventsFactory.eINSTANCE.createCloudEvent();
@@ -197,8 +201,14 @@ public final class CloudEventCodec {
 			envelope.setTime(parseTime(time));
 		}
 		for (Map.Entry<String, JsonValue> member : json.entrySet()) {
-			if (!RESERVED.contains(member.getKey()) && member.getValue() instanceof JsonString text) {
+			JsonValue value = member.getValue();
+			if (RESERVED.contains(member.getKey())) {
+				continue;
+			}
+			if (value instanceof JsonString text) {
 				envelope.getExtensions().put(member.getKey(), text.getString());
+			} else if (EXTENSION_VALUES.contains(value.getValueType())) {
+				envelope.getExtensions().put(member.getKey(), value.toString());
 			}
 		}
 		byte[] data = null;
@@ -229,7 +239,7 @@ public final class CloudEventCodec {
 	private static JsonValue jsonValue(byte[] data) {
 		try (JsonReader reader = json().createReader(new ByteArrayInputStream(data))) {
 			return reader.readValue();
-		} catch (JsonParsingException | IllegalStateException notJson) {
+		} catch (JsonException | IllegalStateException notJson) {
 			throw new CloudEventException("the data is declared JSON and is not: " + notJson.getMessage(),
 					notJson);
 		}
@@ -249,7 +259,7 @@ public final class CloudEventCodec {
 			try (JsonReader reader = json().createReader(new StringReader(content))) {
 				reader.readValue();
 				return content.getBytes(StandardCharsets.UTF_8);
-			} catch (JsonParsingException | IllegalStateException justAString) {
+			} catch (JsonException | IllegalStateException justAString) {
 				// Falls through: it only looked like a document.
 			}
 		}

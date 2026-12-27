@@ -9,7 +9,11 @@ Bundle-Description: \
 	go.
 
 -buildpath: \
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	osgi.cmpn;version=latest,\
 	org.osgi.service.component.annotations;version=latest,\
 	org.osgi.service.component;version=latest,\

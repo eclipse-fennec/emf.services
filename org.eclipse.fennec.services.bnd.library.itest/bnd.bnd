@@ -11,7 +11,11 @@ Bundle-Description: \
 Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.annotation.Testable;CONCRETE}
 
 -buildpath: \
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	${junit}
 
 # The library's files, and the base version they have to agree with, as

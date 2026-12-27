@@ -12,7 +12,11 @@ Bundle-Description: \
 	and the role interfaces with it (#187).
 
 -buildpath: \
-	osgi.core;version=latest
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest
 
 # Plain JUnit against a fake BundleContext: the publisher is a thread
 # and a registration, and neither needs a framework to exercise.

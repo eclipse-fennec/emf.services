@@ -28,7 +28,11 @@ Bundle-Description: \
 	org.osgi.util.pushstream;version=latest,\
 	org.osgi.util.promise;version=latest,\
 	org.osgi.util.function;version=latest,\
-	osgi.core;version=latest
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest
 
 # Plain JUnit 5: the dispatcher takes its publisher and its service as
 # seams, so what it decides is exercised without a broker.

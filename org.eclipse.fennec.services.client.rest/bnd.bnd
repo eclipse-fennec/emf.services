@@ -1,4 +1,4 @@
-Bundle-Name: Gecko DDSR Java Client — REST Flavor
+Bundle-Name: Fennec Services Java Client — REST Flavor
 Bundle-Description: \
 	Registers BrokerCatalog, BrokerImplementations and BrokerLookup as OSGi \
 	services that proxy operations to a remote DDSR broker over HTTP+XMI \

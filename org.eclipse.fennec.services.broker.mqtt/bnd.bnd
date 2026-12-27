@@ -1,4 +1,4 @@
-Bundle-Name: Gecko DDSR Broker MQTT Event Transport
+Bundle-Name: Fennec Services Broker Messaging Event Transport
 Bundle-Description: \
 	Publishes broker lifecycle events to an MQTT topic. One implementation \
 	of the transport-agnostic EventSink from broker.core — the broker knows \

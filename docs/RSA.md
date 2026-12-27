@@ -277,6 +277,16 @@ written: `fennec.mqtt` without `mqtt.url`, `http.port` 0 without a
 configuration type this project does not ship gives a warning, because
 another bundle may bring it.
 
+Rarely needed, all on the same PID:
+
+| Property | Default | |
+| --- | --- | --- |
+| `default.version` | `1.0.0` | the version of a contract that names none; both roles |
+| `public.host` | `localhost` | the host name in a derived `public.url` |
+| `http.host` | `0.0.0.0` | the interface the node binds |
+| `http.id` | `ddsrHttp` | ties the whiteboard to the HTTP service the node writes; matters only with several HTTP services in one framework |
+| `manage.http` | `true` | `false` where something else configures HTTP and the whiteboard; then state `public.url` |
+
 A node's **identity** is said in the same place — its client
 credentials, and for a serving node the issuer it accepts:
 

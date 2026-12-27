@@ -31,6 +31,5 @@ This information will help us triage your report more quickly.
 
 ## Supported Versions
 
-Only the most recent release of Eclipse Fennec EMF OSGi receives security updates:
-
-* Latest release (currently the 1.0.x stream)
+Only the most recent release of Eclipse Fennec Services receives security updates.
+There is no release yet; until there is one, fixes go to the `snapshot` branch.

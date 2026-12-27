@@ -134,7 +134,7 @@ invoker and a proxy factory, all carrying
 The two targets are how a node says whether it shows a token: both
 references are mandatory, so a transport configured for
 `(fennec.tokens=oauth)` exists only once that supplier does
-([Client framework guide](CLIENT_FRAMEWORK_GUIDE.md) §5.4a).
+([Client framework guide](CLIENT_FRAMEWORK_GUIDE.md#talking-to-a-secured-broker)).
 
 The HTTP client does nothing on its own. **It follows no redirect:** a
 `3xx` is a failure, and neither the call nor its credentials go to an
@@ -570,25 +570,23 @@ itself, as the examples do.
 
 ## A launch that only talks to a broker
 
-`org.eclipse.fennec.services.broker.api` carries the four role
-interfaces and nothing else. A framework that only *talks* to a broker
-takes that bundle and gets no broker: the implementation lives in
-`…broker.core`, and a launch without it has none.
+`org.eclipse.fennec.services.api` carries the role interfaces of the
+broker. A framework that only *talks* to a broker takes that bundle and
+gets no broker: the implementation lives in `…broker.core`, and a launch
+without it has none.
 
-Every launch also wants `org.eclipse.fennec.services.shutdown`. It is
-one component with no configuration, and it makes an externally
-terminated JVM stop the framework instead of dying, so that every
-`@Deactivate` runs. Without it a provider killed with SIGTERM never
-withdraws, and its consumers are never told.
+The client and the broker see to it that a JVM that is terminated from
+outside stops the framework instead of dying, so that every
+`@Deactivate` runs. A provider that gets a SIGTERM withdraws, and its
+consumers are told. Nothing has to be installed for it.
 
 ## `broker.rest` — the broker's REST face
 
-Serves `/registry`, `/references` (with the heartbeat endpoint),
-`/consumers` and `/events`. `/catalog` and `/implementations` are **not**
-hand-written resources: they are two factory configurations of the
-generic distribution below, serving the broker's own contract from a
-model document. The broker describes its own wire the same way a
-provider does.
+Only `/registry` and `/consumers` are hand-written resources.
+`/catalog`, `/implementations`, `/references`, `/events` and `/models` are
+factory configurations of the generic distribution below, serving the
+broker's own contracts from model documents. The broker describes its
+own wire the same way a provider does.
 
 The bundle ships a configurator document. What a deployment usually
 touches, all through environment variables:
@@ -627,6 +625,7 @@ and wakes the one whose URL is set. Each has a connection of its own.
 | `username`, `.password` | empty |
 | `client.id` | empty — `ddsr-broker-` and the first eight characters of the framework's UUID, so two brokers on one MQTT broker never share one |
 | `qos` | `0` |
+| `publish.timeout.millis` | `5000` — how long to wait until the messaging broker has taken an event, before it counts as lost |
 
 Production launches ship the MQTT and AMQP bindings unconfigured. See
 [Eventing](EVENTING.md) for the topic layout and what is guaranteed.
@@ -869,11 +868,8 @@ Scenario P of the host harness runs it and reads the result back:
                 — argument and result travelled as protobuf
 ```
 
-One thing the example could not use: the m2t interface template maps
-the model's primitive type names to Java, and an `eType` that is an
-`EClass` has no such mapping yet, so it generates an empty type. The
-`PersonStore` interface is therefore hand-written and says why — the
-template gap belongs to [#25](https://github.com/eclipse-fennec/emf.services/issues/25).
+The `PersonStore` interface of the example is written by hand. It can be
+[generated](CODE_GENERATION.md) from the contract as well.
 
 ## And the envelope around it
 

@@ -37,8 +37,8 @@ public interface DdsrConsumer {
 
 	/**
 	 * Look up all references for {@code interfaceName}, optionally
-	 * narrowed by an LDAP {@code filter} (currently passed through to
-	 * the broker; broker support is no-op as of writing).
+	 * narrowed by an LDAP {@code filter} over the properties of the
+	 * reference, which the broker evaluates.
 	 *
 	 * <p>The consumer's installed flavor plugins determine what gets
 	 * returned: a REST-only client gets only REST-flavored implementations.

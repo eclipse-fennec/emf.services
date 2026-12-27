@@ -1,8 +1,7 @@
 # itest — the cross-language harness (FR-P4)
 
 Automated end-to-end probes of both language tracks against a real
-broker. Requirements and decisions:
-[docs/DECISIONS_PARITY.md](../docs/DECISIONS_PARITY.md) (D10, D14–D16).
+broker. What it covers and why is in [docs/HARNESS.md](../docs/HARNESS.md).
 
 ## Scenarios
 
@@ -90,8 +89,7 @@ broker. Requirements and decisions:
   The mTLS half runs whatever `HARNESS_AUTH` says.
 - **C (podman only) — the MQTT wire proof:** a Mosquitto container; the
   TS `MqttEventSource` receives and decodes the broker-shaped message
-  over real MQTT/TCP (topics `<prefix>/<interface>` and
-  `<prefix>/_unknown`) — since #101 a CloudEvent in structured mode
+  over real MQTT/TCP (topic `ddsr/events`) — since #101 a CloudEvent in structured mode
   carrying the event document.
 
 - **F — the same identity starts on a new port:** a second instance of

@@ -1,8 +1,8 @@
 # Eclipse Fennec Services (working name DDSR) — architecture (state of the prototype iteration)
 
 A snapshot of the state after the cross-language demo. It complements
-`CLIENT_FRAMEWORK_GUIDE.md` and `REQUIREMENTS.md` — where those two
-contradict it, this document wins.
+[CLIENT_FRAMEWORK_GUIDE.md](CLIENT_FRAMEWORK_GUIDE.md) — where that one
+contradicts it, this document wins.
 
 ---
 
@@ -87,13 +87,10 @@ org.eclipse.fennec.services.model               # ecore-generated model classes
                                    #     (cross-refs run positionally)
                                    #   - ServiceReference.id: stays iD (UUID)
 
-org.eclipse.fennec.services.broker.api          # the API ONLY (#105): a launch that
-                                   #   only talks TO a broker takes this bundle
-                                   #   and does not get a broker with it
-
-org.eclipse.fennec.services.shutdown            # one component: a clean framework stop
-                                   #   on SIGTERM. Into every launch; it used to sit
-                                   #   in broker.core and worked there by accident
+org.eclipse.fennec.services.api                 # the contract the others agree on: the
+                                   #   role interfaces of the broker, diagnostics,
+                                   #   fingerprints, seams. A launch that only talks
+                                   #   TO a broker takes this and gets no broker
 
 org.eclipse.fennec.services.broker.core         # the broker itself
                                    #   role interfaces:

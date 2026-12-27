@@ -3,7 +3,7 @@
 **Status:** broker side implemented (§11); consumer reaction to `UPGRADE_AVAILABLE` and version negotiation (§5) are outstanding.
 **Last updated:** 2026-09-15.
 
-Governs how the broker deals with new versions of a service API, whether and when old versions disappear, and how consumers find out. Complements the architecture description in [ARCHITECTURE.md](ARCHITECTURE.md), and incidentally settles OPEN_ISSUES A1 (SSE/event stream), C2 (provider-aware lookup) and C3 (stale providers).
+Governs how the broker deals with new versions of a service API, whether and when old versions disappear, and how consumers find out. Complements the architecture description in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -46,7 +46,7 @@ The new version coexists with the old one; the old one is marked `deprecated=tru
 - `find("Payment")` returns **v2** (deprecated is filtered out by default).
 - `find("Payment", versionRange="[1.0,2.0)")` still returns v1 (an explicit reference to the old range).
 - The broker sends `ServiceEvent.UPGRADE_AVAILABLE` to every consumer that, according to the heartbeat map, still holds references to v1.
-- Greedy consumers (capability `ddsr.consumer.greedy=true`) rebind automatically when the event arrives.
+- Greedy consumers (configured with `greedy.rebind=true`) rebind automatically when the event arrives.
 - Once the heartbeat map shows no consumer holding a v1 reference, the broker sends `RETIRED` to nobody (there is nobody left) and removes v1 from the registry.
 - **No hard timeout.** v1 may live for as long as it likes, as long as consumers are on it.
 
@@ -67,7 +67,7 @@ The new version is published; after a short failover window the old one is retir
 
 ## 3. Trigger model — everything over events, no polling
 
-Consumers learn about policy changes through the event stream (a stage-3 feature, OPEN_ISSUES A1). Polling is explicitly not foreseen — we want reactive consumers.
+Consumers learn about policy changes through the event stream (a stage-3 feature). Polling is explicitly not foreseen — we want reactive consumers.
 
 **Event types the broker sends:**
 
@@ -78,16 +78,16 @@ Consumers learn about policy changes through the event stream (a stage-3 feature
 | `RETIRED` | after the old implementation was actually removed | a cleanup hint; no action required (it should have rebound long since) |
 | `REGISTERED` | on a new implementation publish (whatever the policy) | information for interested subscribers |
 
-**Greediness as a consumer property** (`ddsr.consumer.greedy`, default `false`):
+**Greediness as a consumer property** (`greedy.rebind` on PID `org.eclipse.fennec.services.client`, `greedyRebind` in TypeScript; default `false`):
 
-- `greedy=true`: the consumer facade rebinds on `UPGRADE_AVAILABLE` automatically. Suitable for long-running services that always want "the newest API".
-- `greedy=false`: the consumer facade passes the event through to the application code, which decides for itself (the default — more defensive).
+- `true`: the consumer facade rebinds on `UPGRADE_AVAILABLE` automatically. Suitable for long-running services that always want "the newest API".
+- `false`: the consumer facade passes the event through to the application code, which decides for itself (the default — more defensive).
 
 `UNREGISTERING` does not depend on greediness; the consumer **must** react in any case.
 
 ## 4. Heartbeat protocol (prerequisite for drain and C3)
 
-The broker has to know reliably which consumer holds which references, otherwise neither `DEPRECATE_AND_DRAIN` auto-retire nor general stale cleanup (OPEN_ISSUES C3) works.
+The broker has to know reliably which consumer holds which references, otherwise neither `DEPRECATE_AND_DRAIN` auto-retire nor general stale cleanup works.
 
 > **Made precise in [ACQUISITION.md](ACQUISITION.md):** the session owns the leases (a registration only gets the derived view), acquire/release/heartbeat collapse into one idempotent full replace at `PUT /consumers/{id}`, leases are deliberately not persisted (mind the restart grace rule for auto-retire), and `ServiceReference.usingProviders` is deprecated (M5). The sketch below stays as the origin; where the two disagree, ACQUISITION.md wins.
 
@@ -112,7 +112,7 @@ Map<ConsumerId, ConsumerState>
 - On a regular shutdown the consumer sends a `ConsumerShutdown` event to the broker (all active references are released). That makes a drain prompt without the 20-minute wait.
 - Best effort — if the consumer crashes, the heartbeat timeout takes over.
 
-**Solving OPEN_ISSUES C3 as a side effect:** the same protocol applied to the provider side gives us provider reachability probing. A provider sends a `ProviderHeartbeat` every 10 minutes; after 20 minutes without one the broker retires the provider entry including all of its implementations.
+**Provider liveness as a side effect:** the same protocol applied to the provider side gives us provider reachability probing. A provider reports each registration with `PUT /references/{id}/heartbeat` every 30 seconds (`provider.heartbeat.seconds`); after two missed ones the broker withdraws the registration with the reason `PROVIDER_LOST`.
 
 **Trade-off:** a dead consumer is counted as a live reference holder for up to 20 minutes. Not ideal for drain semantics, but pragmatic — the alternative model (a round trip to the broker per `getService`/`ungetService`) would be an order of magnitude more traffic for marginally more accuracy.
 
@@ -124,7 +124,7 @@ So that consumers in `EVERGREEN` setups can ask for a specific version, the look
 - `find("Payment", versionRange="[2.0,3.0)")` — an explicit range in OSGi version range syntax.
 - `ConsumerCapability.supportedVersions : Map<InterfaceName, VersionRange>` — a consumer can declare a range per interface that the broker applies to all its lookups automatically (as it does for `supportedFlavors`).
 
-**Deprecation filter:** by default `deprecated=true` implementations are removed from the lookup result. With `find("Payment", includeDeprecated=true)` a consumer can see deprecated versions as well (a management use case, migration tooling).
+**Deprecation filter:** by default `deprecated=true` implementations are removed from the lookup result. There is no lookup that includes them; the registry snapshot (`GET /registry`) shows them.
 
 ## 6. Relation to the hook architecture
 
@@ -149,7 +149,7 @@ The stream termination mechanism itself is specified in `WIRE_CHANNELS.md`.
 The features build on each other. Suggested order:
 
 1. **The heartbeat protocol** (solves C3, is the prerequisite for everything else). Valuable standalone.
-2. **The event stream** (OPEN_ISSUES A1). The prerequisite for any active notification. Once the stream channel extension from `WIRE_CHANNELS.md` is there, it becomes a concrete event channel.
+2. **The event stream**. The prerequisite for any active notification. Once the stream channel extension from `WIRE_CHANNELS.md` is there, it becomes a concrete event channel.
 3. **The policy annotation on the model** (`ServiceInterface.updatePolicy`, `ServiceImplementation.updatePolicy`, the `replaces` reference, the `deprecated` flag, `cutoverGraceMillis`). A model extension; build it straight into the v2 workspace.
 4. **Broker logic per policy**, in the order EVERGREEN → DEPRECATE_AND_DRAIN → HARD_CUTOVER. EVERGREEN is trivial (today's dedup logic without the retire). DEPRECATE_AND_DRAIN needs the deprecation filter plus a drain watcher. HARD_CUTOVER needs a failover window timer plus `UNREGISTERING` distribution.
 5. **The version range at lookup** — can come earlier, it is orthogonal.
@@ -166,8 +166,7 @@ The features build on each other. Suggested order:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — the broker as it stands today, especially §2.6 (dedup, reindex)
 - [WIRE_CHANNELS.md](WIRE_CHANNELS.md) — the channel model, stream termination, the capability/requirement system
-- OPEN_ISSUES.md — A1 (SSE/event stream), C2 (provider-aware lookup), C3 (stale providers)
-- REQUIREMENTS.md — the stage-2 DoD and the cross-language demo flow
+- [ACQUISITION.md](ACQUISITION.md) — sessions, leases and heartbeats as built
 
 ## 11. Implementation status (2026-09-15, issue #45)
 
@@ -190,6 +189,6 @@ The broker implements §2 as soon as a publish carries `ServiceImplementation.re
 - `deprecated=true`/`replacedBy` on the *interface* are not touched by the policy path — that stays `deprecateCatalogEntry`. The visibility rule works on the registration, not on the catalog.
 - A predecessor in the cold cache is not drained; the publish is then an ordinary publish.
 - No `UPGRADE_AVAILABLE` on `HARD_CUTOVER` (§3 foresees the hint only for a drain); `RETIRED` is emitted only by the policy path, an explicit withdraw stays at the plain `UNREGISTERING`.
-- Greedy rebind in the consumer (§3) is implemented in both SDKs: `greedy_rebind` (Java, PID `org.eclipse.fennec.services.client`) or `greedyRebind` (TS) makes a locator move to the successor on its next call after `UPGRADE_AVAILABLE`; without the option the binding stays until the broker retires it (CLIENT_FRAMEWORK_GUIDE §5.3/§6).
-- The provider heartbeat (§4, #52) is implemented — as its own light path rather than a provider session: `PUT /references/{id}/heartbeat?intervalSeconds=N` per registration, opt-in (whoever never heartbeats is never retired for silence). The broker retires after `2 × interval` of silence (`liveness.sweep.seconds`, default 5 s) with `UNREGISTERING` + `RETIRED`, reason `PROVIDER_LOST`. A lost predecessor of a supersession = retired (the drain ends), a lost successor = the drain is aborted and the predecessor becomes visible again. SDKs: `provider_heartbeat_seconds` (Java, default 30) / `providerHeartbeatSeconds` (TS); a 404 on the heartbeat means "the broker does not know us any more" and triggers a republish with a rebind of the `Registration` handle. The promised interval survives a restart of the broker in a file beside the snapshot (#399): restored registrations have `2 × interval` from the start of the broker, so a provider that does not come back is retired as well. A provider that modifies its registration in place has been heard from, as with a heartbeat (#403). A deviation from the sketch above: 30 s instead of a 10 minute default, because otherwise a dead endpoint stays resolvable for consumers far too long. Harness scenario H (`kill -9`) proves the path end to end. A provider says its interval with the publish already (`POST /implementations?heartbeatIntervalSeconds=N`), so one that stops before its first heartbeat is retired too; without the parameter supervision starts with the first heartbeat. The broker takes no interval longer than `heartbeat.interval.max.seconds` (one day by default): it answers 215, HTTP 400.
+- Greedy rebind in the consumer (§3) is implemented in both SDKs: `greedy.rebind` (Java, PID `org.eclipse.fennec.services.client`) or `greedyRebind` (TS) makes a locator move to the successor on its next call after `UPGRADE_AVAILABLE`; without the option the binding stays until the broker retires it (CLIENT_FRAMEWORK_GUIDE).
+- The provider heartbeat (§4, #52) is implemented — as its own light path rather than a provider session: `PUT /references/{id}/heartbeat?intervalSeconds=N` per registration, opt-in (whoever never heartbeats is never retired for silence). The broker retires after `2 × interval` of silence (`liveness.sweep.seconds`, default 5 s) with `UNREGISTERING` + `RETIRED`, reason `PROVIDER_LOST`. A lost predecessor of a supersession = retired (the drain ends), a lost successor = the drain is aborted and the predecessor becomes visible again. SDKs: `provider.heartbeat.seconds` (Java, default 30) / `providerHeartbeatSeconds` (TS); a 404 on the heartbeat means "the broker does not know us any more" and triggers a republish with a rebind of the `Registration` handle. The promised interval survives a restart of the broker in a file beside the snapshot (#399): restored registrations have `2 × interval` from the start of the broker, so a provider that does not come back is retired as well. A provider that modifies its registration in place has been heard from, as with a heartbeat (#403). A deviation from the sketch above: 30 s instead of a 10 minute default, because otherwise a dead endpoint stays resolvable for consumers far too long. Harness scenario H (`kill -9`) proves the path end to end. A provider says its interval with the publish already (`POST /implementations?heartbeatIntervalSeconds=N`), so one that stops before its first heartbeat is retired too; without the parameter supervision starts with the first heartbeat. The broker takes no interval longer than `heartbeat.interval.max.seconds` (one day by default): it answers 215, HTTP 400.
 - Still open: `versionRange`/`includeDeprecated` at lookup (§5), `PublishHook` enforcement (§6).

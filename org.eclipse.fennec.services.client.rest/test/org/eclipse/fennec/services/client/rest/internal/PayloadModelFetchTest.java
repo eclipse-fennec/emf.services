@@ -14,6 +14,10 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,6 +26,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
@@ -31,11 +38,15 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
+import org.eclipse.fennec.emf.osgi.configurator.EPackageConfigurator;
 import org.eclipse.fennec.services.ModelReference;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
 
 /**
  * A consumer that has only the contract reads its payloads once the
@@ -173,6 +184,74 @@ class PayloadModelFetchTest {
 		} finally {
 			EPackage.Registry.INSTANCE.remove(READINGS, other);
 		}
+	}
+
+	@Test
+	void aModelStaysUntilTheLastNodeThatUsesItIsGone() throws IOException {
+		holdReadingsAndUnits();
+		PayloadModelFetch other = new PayloadModelFetch((nsURI, fingerprint) -> {
+			throw new AssertionError("the framework has it already");
+		}, EPackage.Registry.INSTANCE::getEPackage, null);
+		fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+		other.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+
+		fetch.deactivate();
+
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).as("the other node still reads it").isNotNull();
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(UNITS)).as("and what it refers to").isNotNull();
+
+		other.deactivate();
+
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).isNull();
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(UNITS)).isNull();
+	}
+
+	@Test
+	void whatIsTriggeredByRegisteringAModelMayLookUpItself() throws Exception {
+		holdReadingsAndUnits();
+		BundleContext context = mock(BundleContext.class);
+		Bundle bundle = mock(Bundle.class);
+		when(context.getBundle()).thenReturn(bundle);
+		when(context.getServiceReferences(eq(EPackage.class), any())).thenReturn(List.of());
+		// Another thread, as when a bundle that waited for the model starts
+		// and looks something up while this thread still registers it.
+		when(context.registerService(eq(EPackage.class), any(EPackage.class), any())).thenAnswer(call -> {
+			CompletableFuture.runAsync(() -> fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings"))))
+				.get(5, TimeUnit.SECONDS);
+			return mock(ServiceRegistration.class);
+		});
+		when(context.registerService(eq(EPackageConfigurator.class), any(EPackageConfigurator.class), any()))
+			.thenAnswer(call -> mock(ServiceRegistration.class));
+		fetch = new PayloadModelFetch((nsURI, fingerprint) -> Optional.ofNullable(broker.get(nsURI)), local::get,
+				context);
+
+		fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+
+		assertThat(fetch.fetched()).containsExactlyInAnyOrder(READINGS, UNITS);
+	}
+
+	@Test
+	void aSlowBrokerDoesNotHoldUpWhoBringsTheModel() throws Exception {
+		holdReadingsAndUnits();
+		CountDownLatch onItsWay = new CountDownLatch(1);
+		CountDownLatch answer = new CountDownLatch(1);
+		fetch = new PayloadModelFetch((nsURI, fingerprint) -> {
+			onItsWay.countDown();
+			try {
+				answer.await(20, TimeUnit.SECONDS);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+			}
+			return Optional.empty();
+		}, local::get, null);
+		CompletableFuture<Void> lookup = CompletableFuture
+			.runAsync(() -> fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings"))));
+		assertThat(onItsWay.await(5, TimeUnit.SECONDS)).isTrue();
+
+		CompletableFuture.runAsync(() -> fetch.yieldTo(READINGS, "the generated model")).get(5, TimeUnit.SECONDS);
+
+		answer.countDown();
+		lookup.get(5, TimeUnit.SECONDS);
 	}
 
 	private void holdReadingsAndUnits() throws IOException {

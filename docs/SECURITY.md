@@ -119,7 +119,10 @@ The concrete schemes:
   in TypeScript the REST plugin's `apiKeys: (host, scheme) => key`. The
   key goes where the scheme says, on calls to that endpoint only, when no
   bearer token is used; a guarded call without one fails before it is
-  sent, naming what to configure.
+  sent, naming what to configure. In Java `host` is required: `*` sends
+  the key to every endpoint that offers such a scheme, and is logged as a
+  warning. When several keys fit, the one that names host and scheme most
+  exactly is used.
 
 Scopes are the contract's vocabulary, as in OpenAPI: `payment:write`
 is a name the credential must carry. Mapping a scope to roles, groups

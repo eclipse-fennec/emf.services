@@ -80,7 +80,33 @@ class RestServiceInvokerApiKeyTest {
 		ConfiguredApiKey any = new ConfiguredApiKey("*", null, "k");
 
 		assertThat(any.key("http://a:1", "x")).isEqualTo("k");
-		assertThat(new ConfiguredApiKey(null, "api_key", "k").key("http://a:1", "other")).isNull();
+		assertThat(new ConfiguredApiKey("*", "api_key", "k").key("http://a:1", "other")).isNull();
+	}
+
+	@Test
+	void aKeyIsConfiguredForAHost() {
+		assertThatThrownBy(() -> new ConfiguredApiKey(null, "api_key", "k")).hasMessageContaining("host");
+		assertThatThrownBy(() -> new ConfiguredApiKey(" ", "api_key", "k")).hasMessageContaining("host");
+	}
+
+	@Test
+	void theKeyThatNamesTheEndpointMostExactlyIsUsed() {
+		RestTransport transport = new RestTransport();
+		transport.addApiKey(new ConfiguredApiKey("*", "*", "any"));
+		transport.addApiKey(new ConfiguredApiKey("*", "api_key", "any host"));
+		transport.addApiKey(new ConfiguredApiKey("http://petstore:8080", "api_key", "its own"));
+		transport.addApiKey(new ConfiguredApiKey("http://petstore:8080", "*", "any scheme"));
+
+		assertThat(transport.apiKey("http://petstore:8080", "api_key")).isEqualTo("its own");
+		assertThat(transport.apiKey("http://petstore:8080", "other")).isEqualTo("any scheme");
+		assertThat(transport.apiKey("http://elsewhere", "api_key")).isEqualTo("any host");
+	}
+
+	@Test
+	void theHostIsReadFromAnEndpointWithPathParameters() {
+		assertThat(RestServiceInvoker.hostOf("http://petstore:8080/pet/{petId}")).isEqualTo("http://petstore:8080");
+		assertThat(RestServiceInvoker.hostOf("https://petstore?x={y}")).isEqualTo("https://petstore");
+		assertThat(RestServiceInvoker.hostOf("https://petstore")).isEqualTo("https://petstore");
 	}
 
 	@Test

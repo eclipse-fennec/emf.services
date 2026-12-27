@@ -18,6 +18,8 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -94,6 +97,10 @@ import jakarta.ws.rs.core.Response;
  * in the global registry, not in a registry emf.osgi configures, and its
  * configurator takes out only itself.
  *
+ * <p><strong>Nodes share what they fetched.</strong> A framework can read
+ * only one package per nsURI, so a second node finds the model the first one
+ * fetched. It goes with the last node that uses it.
+ *
  * <p>A model the broker does not have is logged, not thrown: the
  * operations that carry no payload of it still work, and the one that
  * does fails where its payload is read, naming the package.
@@ -117,13 +124,38 @@ public final class PayloadModelFetch {
 	private final Known known;
 	private final BundleContext context;
 
-	/** Fetched and registered here, by nsURI. */
-	private final Map<String, Registered> registered = new ConcurrentHashMap<>();
+	/** Guards the map below and what its values hold. Only for a look and a change: nothing else is called under it. */
+	private static final Object STATE = new Object();
+
+	/** Fetched by any node of this framework and registered, by nsURI. */
+	private static final Map<String, Fetched> FETCHED = new HashMap<>();
+
+	/**
+	 * Held while models are fetched, so that two lookups do not each get a
+	 * copy of one package. Never while something is registered: that runs
+	 * other bundles' code, which may be waiting for a lookup.
+	 */
+	private static final ReentrantLock FETCHING = new ReentrantLock();
+
+	/** Guarded by {@link #STATE}. */
+	private boolean closed;
 
 	/** nsURI + " " + fingerprint the broker did not have: said once at WARNING. */
 	private final Set<String> missing = ConcurrentHashMap.newKeySet();
 
-	private record Registered(EPackage ePackage, List<ServiceRegistration<?>> services) {
+	private static final class Fetched {
+
+		final EPackage ePackage;
+		/** The nsURIs it refers to; whoever uses this one uses them as well. */
+		final Set<String> refersTo;
+		final Set<PayloadModelFetch> users = new HashSet<>();
+		List<ServiceRegistration<?>> services = List.of();
+		boolean withdrawn;
+
+		Fetched(EPackage ePackage, Set<String> refersTo) {
+			this.ePackage = ePackage;
+			this.refersTo = refersTo;
+		}
 	}
 
 	@Activate
@@ -164,12 +196,17 @@ public final class PayloadModelFetch {
 			return;
 		}
 		ServiceReference<?> reference = event.getServiceReference();
-		for (String nsURI : nsURIsOf(reference.getProperty(EMFNamespaces.EMF_MODEL_NSURI))) {
-			Registered own = registered.get(nsURI);
-			if (own != null && own.services().stream().noneMatch(service -> reference.equals(service.getReference()))) {
-				yieldTo(nsURI, "an EPackage service of bundle " + reference.getBundle().getSymbolicName());
-			}
+		if (isOurs(reference)) {
+			return;
 		}
+		for (String nsURI : nsURIsOf(reference.getProperty(EMFNamespaces.EMF_MODEL_NSURI))) {
+			yieldTo(nsURI, "an EPackage service of bundle " + reference.getBundle().getSymbolicName());
+		}
+	}
+
+	/** This class registers the only EPackage services of this bundle. */
+	private boolean isOurs(ServiceReference<?> reference) {
+		return context.getBundle().equals(reference.getBundle());
 	}
 
 	private static List<String> nsURIsOf(Object property) {
@@ -190,8 +227,11 @@ public final class PayloadModelFetch {
 	 * its services go, and it leaves the global registry if it is still the
 	 * one there.
 	 */
-	synchronized void yieldTo(String nsURI, String other) {
-		Registered own = registered.remove(nsURI);
+	void yieldTo(String nsURI, String other) {
+		Fetched own;
+		synchronized (STATE) {
+			own = FETCHED.remove(nsURI);
+		}
 		if (own == null) {
 			return;
 		}
@@ -199,25 +239,39 @@ public final class PayloadModelFetch {
 		LOG.info(() -> "[DDSR-Client] payload model " + nsURI + " fetched from the broker gives way to " + other);
 	}
 
-	private static void withdraw(String nsURI, Registered own) {
-		for (ServiceRegistration<?> service : own.services()) {
+	private static void withdraw(String nsURI, Fetched own) {
+		List<ServiceRegistration<?>> services;
+		synchronized (STATE) {
+			own.withdrawn = true;
+			services = own.services;
+			own.services = List.of();
+		}
+		unregister(services);
+		EPackage.Registry.INSTANCE.remove(nsURI, own.ePackage);
+	}
+
+	private static void unregister(List<ServiceRegistration<?>> services) {
+		for (ServiceRegistration<?> service : services) {
 			try {
 				service.unregister();
 			} catch (IllegalStateException alreadyGone) {
 				// the framework is stopping
 			}
 		}
-		EPackage.Registry.INSTANCE.remove(nsURI, own.ePackage());
 	}
 
 	/** Gives way to every package someone else has put into the global registry since it was fetched. */
 	private void yieldToTheGlobalRegistry() {
-		for (Map.Entry<String, Registered> entry : List.copyOf(registered.entrySet())) {
-			Object now = EPackage.Registry.INSTANCE.get(entry.getKey());
-			if (now != null && now != entry.getValue().ePackage()) {
-				yieldTo(entry.getKey(), "the package in the global registry");
-			}
+		Map<String, Fetched> all;
+		synchronized (STATE) {
+			all = Map.copyOf(FETCHED);
 		}
+		all.forEach((nsURI, own) -> {
+			Object now = EPackage.Registry.INSTANCE.get(nsURI);
+			if (now != null && now != own.ePackage) {
+				yieldTo(nsURI, "the package in the global registry");
+			}
+		});
 	}
 
 	/** The largest model a broker can be configured to take ({@code DDSR_MODELS_MAX_BYTES}). */
@@ -287,7 +341,7 @@ public final class PayloadModelFetch {
 	}
 
 	@Deactivate
-	synchronized void deactivate() {
+	void deactivate() {
 		if (context != null) {
 			try {
 				context.removeServiceListener(arrivals);
@@ -295,21 +349,55 @@ public final class PayloadModelFetch {
 				// the framework is stopping
 			}
 		}
-		registered.forEach(PayloadModelFetch::withdraw);
-		registered.clear();
+		Map<String, Fetched> unused = new HashMap<>();
+		synchronized (STATE) {
+			closed = true;
+			FETCHED.forEach((nsURI, own) -> {
+				if (own.users.remove(this) && own.users.isEmpty()) {
+					unused.put(nsURI, own);
+				}
+			});
+			FETCHED.keySet().removeAll(unused.keySet());
+		}
+		unused.forEach(PayloadModelFetch::withdraw);
 	}
 
-	/** nsURIs fetched and registered so far, for tests and diagnostics. */
+	/** nsURIs of the fetched packages this node uses, for tests and diagnostics. */
 	Set<String> fetched() {
-		return Set.copyOf(registered.keySet());
+		synchronized (STATE) {
+			Set<String> used = new HashSet<>();
+			FETCHED.forEach((nsURI, own) -> {
+				if (own.users.contains(this)) {
+					used.add(nsURI);
+				}
+			});
+			return used;
+		}
 	}
 
 	/**
 	 * Fetches and registers what these contracts pin and this framework
 	 * cannot read. Cheap when nothing is missing: no broker call is made.
 	 */
-	public synchronized void ensure(Collection<ServiceInterface> contracts) {
+	public void ensure(Collection<ServiceInterface> contracts) {
 		yieldToTheGlobalRegistry();
+		if (wanted(contracts).isEmpty()) {
+			return;
+		}
+		Map<String, Fetched> fresh;
+		Map<String, String> fingerprints = new LinkedHashMap<>();
+		FETCHING.lock();
+		try {
+			// Asked again: whoever held the lock may have brought it.
+			fresh = fetchAll(wanted(contracts), fingerprints);
+		} finally {
+			FETCHING.unlock();
+		}
+		fresh.forEach((nsURI, own) -> register(nsURI, own, fingerprints.get(nsURI)));
+	}
+
+	/** What these contracts pin and this framework lacks; of what is fetched already, this node becomes a user. */
+	private Map<String, String> wanted(Collection<ServiceInterface> contracts) {
 		Map<String, String> wanted = new LinkedHashMap<>();
 		for (ServiceInterface contract : contracts) {
 			if (contract == null) {
@@ -317,20 +405,38 @@ public final class PayloadModelFetch {
 			}
 			for (ModelReference model : contract.getModels()) {
 				String nsURI = model.getNsURI();
-				if (nsURI != null && !nsURI.isBlank() && lacks(nsURI)) {
+				if (nsURI != null && !nsURI.isBlank() && use(nsURI) == null && known.apply(nsURI) == null) {
 					wanted.putIfAbsent(nsURI, model.getFingerprint());
 				}
 			}
 		}
+		return wanted;
+	}
+
+	/** The fetched package of this nsURI, which this node uses from now on, or {@code null}. */
+	private EPackage use(String nsURI) {
+		synchronized (STATE) {
+			Fetched own = FETCHED.get(nsURI);
+			if (own == null) {
+				return null;
+			}
+			if (!closed && own.users.add(this)) {
+				own.refersTo.forEach(this::use);
+			}
+			return own.ePackage;
+		}
+	}
+
+	private Map<String, Fetched> fetchAll(Map<String, String> wanted, Map<String, String> fingerprints) {
 		if (wanted.isEmpty()) {
-			return;
+			return Map.of();
 		}
 		ResourceSet resources = new ResourceSetImpl();
 		resources.setPackageRegistry(new EPackageRegistryImpl(EPackage.Registry.INSTANCE));
 		resources.getResourceFactoryRegistry().getExtensionToFactoryMap()
 				.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new EcoreResourceFactoryImpl());
 		Map<String, EPackage> batch = new LinkedHashMap<>();
-		Map<String, String> fingerprints = new LinkedHashMap<>();
+		Map<String, Set<String>> references = new LinkedHashMap<>();
 		Deque<Map.Entry<String, String>> queue = new ArrayDeque<>(wanted.entrySet());
 		while (!queue.isEmpty()) {
 			Map.Entry<String, String> next = queue.poll();
@@ -348,7 +454,8 @@ public final class PayloadModelFetch {
 			}
 			// What it refers to by nsURI: from this framework when it has
 			// it, otherwise from the broker in the version its source has.
-			for (String referred : referredNsURIs(ePackage.get().eResource())) {
+			references.put(nsURI, referredNsURIs(ePackage.get().eResource()));
+			for (String referred : references.get(nsURI)) {
 				if (batch.containsKey(referred)) {
 					continue;
 				}
@@ -361,21 +468,28 @@ public final class PayloadModelFetch {
 			}
 		}
 		EcoreUtil.resolveAll(resources);
+		Map<String, Fetched> fresh = new LinkedHashMap<>();
 		batch.forEach((nsURI, ePackage) -> {
 			// Asked again: the framework may have got its own meanwhile.
-			if (known.apply(nsURI) == null) {
-				register(nsURI, ePackage, fingerprints.get(nsURI));
+			if (known.apply(nsURI) != null) {
+				return;
 			}
+			Fetched own = new Fetched(ePackage, references.get(nsURI));
+			synchronized (STATE) {
+				if (closed) {
+					return;
+				}
+				own.users.add(this);
+				FETCHED.put(nsURI, own);
+			}
+			fresh.put(nsURI, own);
 		});
-	}
-
-	private boolean lacks(String nsURI) {
-		return !registered.containsKey(nsURI) && known.apply(nsURI) == null;
+		return fresh;
 	}
 
 	private EPackage localPackage(String nsURI) {
-		Registered own = registered.get(nsURI);
-		return own != null ? own.ePackage() : known.apply(nsURI);
+		EPackage own = use(nsURI);
+		return own != null ? own : known.apply(nsURI);
 	}
 
 	private Optional<EPackage> fetch(ResourceSet resources, String nsURI, String fingerprint) {
@@ -419,7 +533,8 @@ public final class PayloadModelFetch {
 	 *                    {@code emf.fingerprint} like every other EPackage
 	 *                    service (#359)
 	 */
-	private void register(String nsURI, EPackage ePackage, String fingerprint) {
+	private void register(String nsURI, Fetched own, String fingerprint) {
+		EPackage ePackage = own.ePackage;
 		Map<String, Object> properties = new LinkedHashMap<>();
 		if (ePackage.getName() != null) {
 			properties.put(EMFNamespaces.EMF_NAME, ePackage.getName());
@@ -434,8 +549,41 @@ public final class PayloadModelFetch {
 				: List.of(context.registerService(EPackageConfigurator.class, new Configurator(ePackage),
 						FrameworkUtil.asDictionary(properties)),
 						context.registerService(EPackage.class, ePackage, FrameworkUtil.asDictionary(properties)));
-		registered.put(nsURI, new Registered(ePackage, services));
+		boolean tooLate;
+		synchronized (STATE) {
+			tooLate = own.withdrawn;
+			own.services = tooLate ? List.of() : services;
+		}
+		if (tooLate) {
+			// It had to give way while it was being registered.
+			unregister(services);
+			EPackage.Registry.INSTANCE.remove(nsURI, ePackage);
+			return;
+		}
 		LOG.info(() -> "[DDSR-Client] payload model " + nsURI + " fetched from the broker and registered");
+		ServiceReference<?> other = foreignService(nsURI);
+		if (other != null) {
+			// It came between the last look and the moment this one could hear of it.
+			yieldTo(nsURI, "an EPackage service of bundle " + other.getBundle());
+		}
+	}
+
+	/** An EPackage service of this nsURI that is not one of these, or {@code null}. */
+	private ServiceReference<?> foreignService(String nsURI) {
+		if (context == null) {
+			return null;
+		}
+		try {
+			for (ServiceReference<?> reference : context.getServiceReferences(EPackage.class,
+					"(" + EMFNamespaces.EMF_MODEL_NSURI + "=" + escape(nsURI) + ")")) {
+				if (!isOurs(reference)) {
+					return reference;
+				}
+			}
+		} catch (InvalidSyntaxException notAFilter) {
+			LOG.log(Level.FINE, "[DDSR-Client] nsURI not usable in a filter: " + nsURI, notAFilter);
+		}
+		return null;
 	}
 
 	/** Puts the fetched package into every registry emf.osgi configures, and takes it out again. */

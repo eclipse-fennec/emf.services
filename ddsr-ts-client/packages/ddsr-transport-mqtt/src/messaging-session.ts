@@ -35,6 +35,7 @@ import {
   CE_EXTENSION_CORRELATION_ID,
   newEnvelope,
   DdsrTransportError,
+  FailureForCaller,
   leavable,
   readStructured,
   stop,
@@ -550,7 +551,7 @@ export async function respondSession(session: RespondedSession): Promise<void> {
 
   const broken = (): void => {
     if (ended) return;
-    void publish(session.failure(new Error('the provider stopped'))).catch(() => undefined);
+    void publish(session.failure(new FailureForCaller('the provider stopped'))).catch(() => undefined);
     void end(false);
   };
 

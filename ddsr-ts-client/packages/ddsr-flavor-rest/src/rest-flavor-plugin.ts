@@ -14,7 +14,7 @@
 import type { FlavorPlugin, TokenSupplier } from '@ddsr/client';
 import {
   CE_EXTENSION_CORRELATION_ID, CE_HEADER_PREFIX, CE_TYPE_INVOKE, DdsrClientError, DdsrServiceError,
-  DdsrTransportError, apiKeyScheme, bearerScheme, demandsAuthentication, describing, isUnderBroker, leavable,
+  DdsrTransportError, apiKeyScheme, atOwnBroker, bearerScheme, demandsAuthentication, describing, isUnderBroker, leavable,
   newEnvelope, providerToken, toArray, toHeaders,
 } from '@ddsr/client';
 import type {
@@ -135,6 +135,20 @@ export class RestFlavorPlugin implements FlavorPlugin {
     this.brokers.set(brokerUrl, tokens);
   }
 
+  /** The announced address, or for what asks for the token of an own broker that broker's (`atOwnBroker`). */
+  private addressOf(flavor: ServiceFlavor, url: string): string {
+    for (const brokerUrl of this.brokers.keys()) {
+      if (isUnderBroker(url, brokerUrl)) return url;
+    }
+    for (const [brokerUrl, tokens] of this.brokers) {
+      for (const supplier of [tokens, this.tokenSupplier]) {
+        const here = atOwnBroker(url, flavor, brokerUrl, supplier);
+        if (here !== url) return here;
+      }
+    }
+    return url;
+  }
+
   /**
    * The token a call to this target carries: the broker's for what the
    * broker serves itself, by address, and for a provider what
@@ -204,6 +218,7 @@ export class RestFlavorPlugin implements FlavorPlugin {
     // A stream (Parameter.delivery) comes back as Server-Sent Events,
     // sent when the first value is asked for (#252).
     const streamed = streams(operation);
+    request.url = this.addressOf(flavor, request.url);
     const bearer = await this.bearerFor(flavor, operation, request.url);
     const key = bearer ? undefined : await this.apiKeyFor(flavor, operation, request.url);
     if (key?.in === 'QUERY') {

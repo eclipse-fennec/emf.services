@@ -405,6 +405,32 @@ public final class RestTransport {
 		return ProviderTokens.tokenFor(flavor, operation, providerTokens, "REST transport");
 	}
 
+	/**
+	 * Where a call goes: to the announced address, but for a contract that
+	 * asks for the token of this node's own broker to that broker itself.
+	 *
+	 * <p>A broker announces what it serves under its public address, and a
+	 * node beside it may use another one ({@code broker.url}). The token must
+	 * not follow whatever address a document names, so the call goes to the
+	 * broker this node knows, with the announced path. Whoever else announces
+	 * the broker's audience gets neither the call nor the token.
+	 */
+	String addressOf(ServiceFlavor flavor, String announced) {
+		URI broker = baseUrl;
+		if (broker == null || isBroker(announced)
+				|| !ProviderTokens.asksForTheBrokersToken(flavor, brokerTokens)
+						&& !ProviderTokens.asksForTheBrokersToken(flavor, providerTokens)) {
+			return announced;
+		}
+		int authority = announced.indexOf("://");
+		int path = authority < 0 ? -1 : announced.indexOf('/', authority + 3);
+		if (path < 0) {
+			return announced;
+		}
+		String here = broker.getScheme() + "://" + broker.getRawAuthority() + announced.substring(path);
+		return isBroker(here) ? here : announced;
+	}
+
 	/** Whether an endpoint, path templates included, is served by this node's own broker. */
 	boolean isBroker(String url) {
 		try {

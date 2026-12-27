@@ -325,6 +325,24 @@ describe('RestFlavorPlugin bearer', () => {
     expect(seen().Authorization).toBe('Bearer broker-token');
   });
 
+  it('calls what asks for the broker\'s token at the client\'s own broker, wherever it is announced', async () => {
+    let called = '';
+    const fetchFn = (async (url: string) => {
+      called = String(url);
+      return new Response('990.0', { status: 200, headers: { 'Content-Type': 'text/plain' } });
+    }) as unknown as typeof fetch;
+    const tokens = Object.assign(async () => 'broker-token', { brokerAudiences: () => ['payments'] });
+    const plugin = new RestFlavorPlugin({ fetchFn });
+    const { operation, flavor, opFlavor } = guarded();
+    const announced = new URL(flavor.host + (flavor.basePath ?? ''));
+
+    plugin.callsBroker(`http://inside.test:8887${announced.pathname}`, tokens);
+    await plugin.invoke(operation, { amount: 10 }, flavor, opFlavor);
+
+    expect(new URL(called).origin).toBe('http://inside.test:8887');
+    expect(new URL(called).pathname.startsWith(announced.pathname)).toBe(true);
+  });
+
   it('calls a target without a scheme without a token', async () => {
     const { fetchFn, seen } = recording();
     const plugin = new RestFlavorPlugin({ fetchFn, tokenSupplier: async () => 'broker-token' });

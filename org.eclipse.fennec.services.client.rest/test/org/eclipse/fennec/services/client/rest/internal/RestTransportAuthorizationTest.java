@@ -19,7 +19,11 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.net.URI;
+import java.util.Set;
 
+import org.eclipse.fennec.services.BearerTokenScheme;
+import org.eclipse.fennec.services.RestFlavor;
+import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +83,41 @@ class RestTransportAuthorizationTest {
 		assertThat(transport.isBroker("http://broker.test:8887/ddsr/rest/conditions/{id}")).isTrue();
 		assertThat(transport.isBroker("http://payments.test:9091/ddsr/rest/conditions/{id}")).isFalse();
 		assertThat(transport.isBroker("not a url")).isFalse();
+	}
+
+	@Test
+	void whatAsksForTheBrokersTokenIsCalledAtTheNodesOwnBroker() throws Exception {
+		RestTransport transport = transport(new TokenSupplier() {
+			@Override
+			public String token() {
+				return "t0k3n";
+			}
+
+			@Override
+			public Set<String> brokerAudiences() {
+				return Set.of("ddsr-broker");
+			}
+		});
+
+		assertThat(transport.addressOf(asking("ddsr-broker"), "https://gateway.test/ddsr/rest/conditions/{id}?a=b"))
+				.as("announced under the broker's public address")
+				.isEqualTo("http://broker.test:8887/ddsr/rest/conditions/{id}?a=b");
+		assertThat(transport.addressOf(asking("ddsr-broker"), "http://payments.test:9091/payments"))
+				.as("no path of the broker's").isEqualTo("http://payments.test:9091/payments");
+		assertThat(transport.addressOf(asking("ddsr-broker"), "http://payments.test/ddsr/rest/../x"))
+				.isEqualTo("http://payments.test/ddsr/rest/../x");
+		assertThat(transport.addressOf(asking("payments"), "http://payments.test/ddsr/rest/payments"))
+				.as("a provider with an audience of its own").isEqualTo("http://payments.test/ddsr/rest/payments");
+		assertThat(transport.addressOf(ServicesFactory.eINSTANCE.createRestFlavor(), "http://payments.test/ddsr/rest/x"))
+				.as("an open provider").isEqualTo("http://payments.test/ddsr/rest/x");
+	}
+
+	private static RestFlavor asking(String audience) {
+		BearerTokenScheme scheme = ServicesFactory.eINSTANCE.createBearerTokenScheme();
+		scheme.getAudiences().add(audience);
+		RestFlavor flavor = ServicesFactory.eINSTANCE.createRestFlavor();
+		flavor.getSecuritySchemes().add(scheme);
+		return flavor;
 	}
 
 	@Test

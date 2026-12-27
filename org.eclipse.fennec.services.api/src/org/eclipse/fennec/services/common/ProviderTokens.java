@@ -50,6 +50,20 @@ public final class ProviderTokens {
 	}
 
 	/**
+	 * Whether a flavor asks for the token this node shows its own broker and
+	 * for no other: what is served beside the broker does. Such a call has
+	 * one place it may go to, the broker itself.
+	 */
+	public static boolean asksForTheBrokersToken(ServiceFlavor flavor, TokenSupplier tokens) {
+		BearerTokenScheme scheme = SecurityRequirements.bearerScheme(flavor);
+		if (scheme == null || scheme.getAudiences().isEmpty()) {
+			return false;
+		}
+		Set<String> brokers = tokens.brokerAudiences();
+		return scheme.getAudiences().stream().allMatch(audience -> audience != null && brokers.contains(audience.strip()));
+	}
+
+	/**
 	 * @param flavor what the provider announced
 	 * @param operation the operation about to be called
 	 * @param tokens this node's supplier for providers
@@ -93,6 +107,6 @@ public final class ProviderTokens {
 				+ (announced.size() == 1 ? "the audience " : "the audiences ") + String.join(", ", announced)
 				+ ", and this node shows a token of " + String.join(", ", brokers) + " to its own broker. The provider "
 				+ "has to name one audience of its own (audiences); a contract served beside the broker is called "
-				+ "with the broker's token when its address is under this node's broker.url");
+				+ "with the broker's token when the path of its address is under the one of this node's broker.url");
 	}
 }

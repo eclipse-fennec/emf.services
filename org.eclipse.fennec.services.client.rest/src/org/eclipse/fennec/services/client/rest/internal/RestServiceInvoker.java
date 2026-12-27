@@ -284,8 +284,8 @@ public final class RestServiceInvoker implements ServiceInvoker {
 		if (op == null) {
 			throw new DdsrException("operation '" + operationName + "' has no REST flavor on this service");
 		}
-		String url = locator.endpointFor(operationName).orElseThrow(
-				() -> new DdsrException("cannot build URL for '" + operationName + "' — RestFlavor.host is missing"));
+		String url = tx.addressOf(rf, locator.endpointFor(operationName).orElseThrow(
+				() -> new DdsrException("cannot build URL for '" + operationName + "' — RestFlavor.host is missing")));
 
 		Map<String, Object> safeArgs = args != null ? args : Map.of();
 		WebTarget target = tx.targetFor(url);

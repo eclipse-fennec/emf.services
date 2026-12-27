@@ -299,7 +299,9 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			Class<?> element = AsyncReturns.rawOf(AsyncReturns.valueType(method.getGenericReturnType()));
 			Flow.Publisher<Object> answered;
 			try {
-				answered = invokerFor.apply(locator, true).invokeStream(locator, method.getName(), buildArgMap(method, args));
+				ServiceLocator target = target();
+				answered = invokerFor.apply(target, true).invokeStream(target, method.getName(),
+						buildArgMap(target, method, args));
 			} catch (RuntimeException unstartable) {
 				answered = Flows.failed(unstartable);
 			}
@@ -329,7 +331,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			CompletableFuture<Object> outcome = new CompletableFuture<>();
 			CompletionStage<Object> answered;
 			try {
-				answered = callLater(method, buildArgMap(method, args), true);
+				answered = callLater(method, args, true);
 			} catch (RuntimeException unstartable) {
 				answered = CompletableFuture.failedFuture(unstartable);
 			}
@@ -358,11 +360,13 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		 * thread of the factory's and never on the one that delivered the
 		 * failure.
 		 */
-		private CompletionStage<Object> callLater(Method method, Map<String, Object> argMap, boolean mayRetry) {
+		private CompletionStage<Object> callLater(Method method, Object[] args, boolean mayRetry) {
 			Executor blocking = calls.get();
+			ServiceLocator target = target();
 			CompletionStage<Object> answered;
 			try {
-				answered = invokerFor.apply(locator, false).invokeAsync(locator, method.getName(), argMap, blocking);
+				answered = invokerFor.apply(target, false).invokeAsync(target, method.getName(),
+						buildArgMap(target, method, args), blocking);
 			} catch (RuntimeException unstartable) {
 				answered = CompletableFuture.failedFuture(unstartable);
 			}
@@ -371,12 +375,39 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			}
 			return answered.exceptionallyComposeAsync(failure -> {
 				Throwable cause = unwrapped(failure);
-				if (cause instanceof DdsrException transport && transport.isTransportFailure()
-						&& locator instanceof TrackedServiceLocator tracked && tracked.rebind(true)) {
-					return callLater(method, argMap, false);
+				if (cause instanceof DdsrException failed && movesAwayFrom(target, failed)) {
+					return callLater(method, args, false);
 				}
 				return CompletableFuture.failedFuture(cause);
 			}, blocking);
+		}
+
+		/**
+		 * What this call is made with: one registration, however often the
+		 * locator rebinds before the call is through.
+		 */
+		private ServiceLocator target() {
+			return locator instanceof TrackedServiceLocator tracked ? tracked.bound() : locator;
+		}
+
+		/**
+		 * After a transport failure the locator binds away from the
+		 * registration that did not answer.
+		 *
+		 * @return whether another one is there now
+		 */
+		private boolean movesAwayFrom(ServiceLocator failed, DdsrException failure) {
+			if (!failure.isTransportFailure() || !(locator instanceof TrackedServiceLocator tracked)) {
+				return false;
+			}
+			try {
+				return tracked.rebindFrom(failed.reference() == null ? null : failed.reference().getId());
+			} catch (RuntimeException noLookup) {
+				// The caller is told why its call failed, not that the broker
+				// could not be asked for another provider.
+				failure.addSuppressed(noLookup);
+				return false;
+			}
 		}
 
 		private static Throwable unwrapped(Throwable failure) {
@@ -421,22 +452,22 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		}
 
 		private Object call(Method method, Object[] args) {
-			Map<String, Object> argMap = buildArgMap(method, args);
-			Object result;
+			ServiceLocator target = target();
 			try {
-				result = invokerFor.apply(locator, false).invoke(locator, method.getName(), argMap);
+				return callAt(target, method, args);
 			} catch (DdsrException failure) {
 				// #59: the registered provider did not answer. Rebind away from
 				// it and retry exactly once; a second failure is the caller's.
-				if (!failure.isTransportFailure() || !(locator instanceof TrackedServiceLocator tracked)
-						|| !tracked.rebind(true)) {
+				if (!movesAwayFrom(target, failure)) {
 					throw failure;
 				}
-				// Asked again after the rebind: the service it bound to now
-				// may be reachable a different way than the one that failed.
-				result = invokerFor.apply(locator, false).invoke(locator, method.getName(), argMap);
+				return callAt(target(), method, args);
 			}
-			return result;
+		}
+
+		/** The invoker is asked for per target: another service may be reachable another way. */
+		private Object callAt(ServiceLocator target, Method method, Object[] args) {
+			return invokerFor.apply(target, false).invoke(target, method.getName(), buildArgMap(target, method, args));
 		}
 
 		private Object handleObjectMethod(Method method, Object[] args) {
@@ -460,11 +491,11 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		 * by their index, independent of any {@code -parameters} javac
 		 * flag.
 		 */
-		private Map<String, Object> buildArgMap(Method method, Object[] args) {
+		private Map<String, Object> buildArgMap(ServiceLocator target, Method method, Object[] args) {
 			if (args == null || args.length == 0) {
 				return Map.of();
 			}
-			List<String> names = modelParameterNames(method.getName());
+			List<String> names = modelParameterNames(target, method.getName());
 			if (names == null) {
 				throw new DdsrException("no DDSR operation metadata for '" + method.getName()
 						+ "' on " + serviceInterface.getName() + " — cannot map arguments");
@@ -481,12 +512,12 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			return m;
 		}
 
-		private List<String> modelParameterNames(String operationName) {
+		private static List<String> modelParameterNames(ServiceLocator target, String operationName) {
 			// 1. Prefer the direct link if the publisher wired
 			//    OperationFlavor.operation → ServiceOperation. Any flavor:
 			//    which transport it is decides where a call travels, not
 			//    what the call is called.
-			ServiceImplementation impl = locator.implementation();
+			ServiceImplementation impl = target.implementation();
 			if (impl != null) {
 				for (ServiceFlavor flavor : impl.getFlavors()) {
 					for (ServiceOperationFlavor of : flavor.getOperationFlavors()) {

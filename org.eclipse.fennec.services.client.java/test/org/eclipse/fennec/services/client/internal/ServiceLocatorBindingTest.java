@@ -111,7 +111,7 @@ class ServiceLocatorBindingTest {
 				(name, filter) -> List.of(new ServiceLocatorImpl.Resolved(fresh, freshImpl)),
 				"Payment", null);
 
-		assertThat(locator.rebind(true)).isTrue();
+		assertThat(locator.rebindFrom("ref-1")).isTrue();
 
 		assertThat(locator.reference().getId()).isEqualTo("ref-9");
 		assertThat(locator.implementation().getName()).isEqualTo("payments-9");
@@ -130,7 +130,7 @@ class ServiceLocatorBindingTest {
 		gone.setReference(F.createServiceReference());
 		locator.onEvent(gone, false);
 
-		assertThat(locator.rebind(true)).isFalse();
+		assertThat(locator.rebindFrom("ref-1")).isFalse();
 
 		assertThat(locator.reference().getId()).isEqualTo("ref-1");
 		assertThat(locator.state())

@@ -32,7 +32,7 @@ package org.eclipse.fennec.services.client;
  *       consumer rebinds on next use, a non-greedy one keeps the binding
  *       until the broker retires it.</li>
  *   <li>A transport failure on invocation — the proxy asks the locator
- *       to rebind away from the failed registration and retries once (#59).</li>
+ *       to rebind away from the registration that failed (#59).</li>
  * </ul>
  * Rebinding is lazy: nothing talks to the broker until the locator is
  * used again. {@link #reference()} returns the last known reference
@@ -61,11 +61,24 @@ public interface TrackedServiceLocator extends ServiceLocator {
 	String filter();
 
 	/**
-	 * Re-resolves against the broker now. With {@code excludeCurrent} the
-	 * registration this locator is bound to is skipped even if the broker
-	 * still lists it (transport failure, greedy upgrade).
+	 * What this locator is bound to now, as one value that does not change:
+	 * a call reads reference, flavor and address from it and cannot get
+	 * them from two registrations when the locator rebinds meanwhile. Binds
+	 * first if the locator is not live.
 	 *
-	 * @return whether the locator is bound to a live registration afterwards
+	 * @throws DdsrServiceUnavailableException when nothing implements the
+	 *         interface right now
 	 */
-	boolean rebind(boolean excludeCurrent);
+	ServiceLocator bound();
+
+	/**
+	 * Binds away from a registration that did not answer. Several calls can
+	 * fail on the same one at once: the first moves the binding, the others
+	 * find it moved and leave it where it is.
+	 *
+	 * @param failedReferenceId the reference the failed call was made with,
+	 *        from {@link #bound()}
+	 * @return whether the locator is bound to another, live registration now
+	 */
+	boolean rebindFrom(String failedReferenceId);
 }

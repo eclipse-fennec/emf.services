@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -58,7 +59,7 @@ public final class Flavors {
 			return kinds;
 		}
 		for (String token : csv.split(",")) {
-			String name = token.trim().toUpperCase();
+			String name = token.trim().toUpperCase(Locale.ROOT);
 			if (name.isEmpty()) {
 				continue;
 			}

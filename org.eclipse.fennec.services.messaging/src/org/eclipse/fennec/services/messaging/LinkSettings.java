@@ -44,15 +44,18 @@ import org.osgi.framework.Constants;
  *                           a name and a password, or empty
  * @param password           the password
  * @param maxBodyBytes       the largest document a message of this link
- *                           carries; zero or less leaves the instance's
- *                           own limit
+ *                           carries; zero or less is one megabyte
  * @param mqttVersion        which MQTT this link speaks on an MQTT broker:
  *                           3 (3.1.1, the default — also for 0) or 5.
  *                           Means nothing on AMQP
+ * @param maxSessions        how many sessions of one served channel may be
+ *                           open at once; zero or less leaves the
+ *                           instance's own limit
  */
 public record LinkSettings(String name, String url, String clientId, String keystore,
 		String keystorePassword, String truststore, String truststorePassword, String exchange,
-		String username, String password, long maxBodyBytes, int mqttVersion, Reconnect reconnect) {
+		String username, String password, long maxBodyBytes, int mqttVersion, Reconnect reconnect,
+		int maxSessions) {
 
 	/**
 	 * How long a link keeps trying to reach its broker (#297). The
@@ -88,6 +91,9 @@ public record LinkSettings(String name, String url, String clientId, String keys
 	 * of attributes and extensions, none of them long.
 	 */
 	static final long ENVELOPE_BYTES = 16 * 1024;
+
+	/** The largest document a link carries unless it is told otherwise: one megabyte. */
+	static final long DEFAULT_BODY_BYTES = 1024 * 1024;
 
 	/** MQTT 3.1.1 — what an MQTT link speaks unless it is told otherwise. */
 	static final String MQTT3_FACTORY_PID = "org.gecko.messaging.mqtt3";
@@ -135,7 +141,7 @@ public record LinkSettings(String name, String url, String clientId, String keys
 	public LinkSettings(String name, String url, String clientId, String keystore, String keystorePassword,
 			String truststore, String truststorePassword) {
 		this(name, url, clientId, keystore, keystorePassword, truststore, truststorePassword, null, null,
-				null, 0, 0, null);
+				null, 0, 0, null, 0);
 	}
 
 	public LinkSettings {
@@ -152,7 +158,7 @@ public record LinkSettings(String name, String url, String clientId, String keys
 
 	/** A link without a certificate of its own. */
 	public static LinkSettings of(String name, String url, String clientId) {
-		return new LinkSettings(name, url, clientId, null, null, null, null, null, null, null, 0, 0, null);
+		return new LinkSettings(name, url, clientId, null, null, null, null, null, null, null, 0, 0, null, 0);
 	}
 
 	/**
@@ -161,17 +167,16 @@ public record LinkSettings(String name, String url, String clientId, String keys
 	 */
 	public LinkSettings as(String username, String password) {
 		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
-				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect);
+				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect, maxSessions);
 	}
 
 	/**
 	 * The same link, carrying documents up to this size (#219). Zero or
-	 * less leaves the instance's own limit, which is one megabyte per
-	 * message.
+	 * less is the default, one megabyte.
 	 */
 	public LinkSettings carrying(long maxBodyBytes) {
 		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
-				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect);
+				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect, maxSessions);
 	}
 
 	/**
@@ -190,19 +195,25 @@ public record LinkSettings(String name, String url, String clientId, String keys
 	 */
 	public LinkSettings speaking(int version) {
 		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
-				truststorePassword, exchange, username, password, maxBodyBytes, version, reconnect);
+				truststorePassword, exchange, username, password, maxBodyBytes, version, reconnect, maxSessions);
 	}
 
 	/** The same link, giving up on its broker as this says (#297). */
 	public LinkSettings reconnecting(Reconnect reconnect) {
 		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
-				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect);
+				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect, maxSessions);
+	}
+
+	/** The same link, with this many sessions open at once on each channel it serves. */
+	public LinkSettings holding(int maxSessions) {
+		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
+				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect, maxSessions);
 	}
 
 	/** The same link, on this exchange. */
 	public LinkSettings onExchange(String exchange) {
 		return new LinkSettings(name, url, clientId, keystore, keystorePassword, truststore,
-				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect);
+				truststorePassword, exchange, username, password, maxBodyBytes, mqttVersion, reconnect, maxSessions);
 	}
 
 	/**
@@ -215,7 +226,7 @@ public record LinkSettings(String name, String url, String clientId, String keys
 		case "tcp", "ssl", "ws", "wss" -> mqttVersion == 5 ? MQTT5_FACTORY_PID : MQTT3_FACTORY_PID;
 		case "amqp", "amqps" -> AMQP_FACTORY_PID;
 		default -> throw new IllegalArgumentException("no messaging binding for a '" + scheme
-				+ "' broker: " + url);
+				+ "' broker: " + address(url));
 		};
 	}
 
@@ -260,13 +271,21 @@ public record LinkSettings(String name, String url, String clientId, String keys
 		// project's own dispatch; a session is held to the same rule.
 		// What may be written where is the messaging broker's ACL.
 		configuration.put("replyToAllowed", "*");
-		if (maxBodyBytes > 0) {
-			// The instance bounds the message, the deployment states the
-			// document. A document that is not text travels in the
-			// envelope as base64 — four bytes for every three — so the
-			// message that carries the largest document allowed is that
-			// much larger, plus the envelope around it.
-			configuration.put("maxMessageSize", (maxBodyBytes + 2) / 3 * 4 + ENVELOPE_BYTES);
+		// The instance bounds the message, the deployment states the
+		// document. A document that is not text travels in the envelope as
+		// base64 — four bytes for every three — so the message that carries
+		// the largest document allowed is that much larger, plus the
+		// envelope around it. Said for the default as well: the instance's
+		// own megabyte is one for the whole message.
+		long document = maxBodyBytes > 0 ? maxBodyBytes : DEFAULT_BODY_BYTES;
+		configuration.put("maxMessageSize", (document + 2) / 3 * 4 + ENVELOPE_BYTES);
+		// Whatever handles a message may wait — for the caller of a stream
+		// to take a value, for a service that is slow. With a few threads
+		// for a whole connection the first few that wait hold up everybody
+		// else; a virtual thread for each holds up nobody.
+		configuration.put("workerThreads", "virtual");
+		if (maxSessions > 0) {
+			configuration.put("maxSessions", maxSessions);
 		}
 		if (reconnect != null) {
 			reconnect.into(configuration);
@@ -308,16 +327,22 @@ public record LinkSettings(String name, String url, String clientId, String keys
 	}
 
 	/**
-	 * The URL without what an AMQP URL may carry before the host: user
-	 * and password.
+	 * The URL without what it may carry before the host: user and
+	 * password.
 	 */
 	public String address() {
-		int scheme = url.indexOf("://");
-		int at = url.indexOf('@', scheme < 0 ? 0 : scheme + 3);
-		int path = url.indexOf('/', scheme < 0 ? 0 : scheme + 3);
-		if (scheme < 0 || at < 0 || (path >= 0 && path < at)) {
-			return url;
+		return address(url);
+	}
+
+	/** A broker URL as it may be logged: without user and password. */
+	public static String address(String url) {
+		if (url == null) {
+			return null;
 		}
-		return url.substring(0, scheme + 3) + url.substring(at + 1);
+		int scheme = url.indexOf("://");
+		int host = scheme < 0 ? 0 : scheme + 3;
+		int path = url.indexOf('/', host);
+		int at = url.lastIndexOf('@', path < 0 ? url.length() : path);
+		return at < host ? url : url.substring(0, host) + url.substring(at + 1);
 	}
 }

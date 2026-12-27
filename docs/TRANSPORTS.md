@@ -321,10 +321,11 @@ empty; a new one is taken while calls are under way, see
 
 | Property | Default |
 | --- | --- |
-| `reply.timeout.seconds` | `10` |
+| `reply.timeout.seconds` | `10` — for the answer, and with a named reply tree for its subscription and the hand-over as well |
 | `connect.timeout.seconds` | `30` — how long a call waits for the connection to the messaging broker; the first call to a broker opens it, and that is waited for on its own before the reply timeout starts (#286) |
 | `broadcast.buffer` | `256` — how many values of a broadcast wait for a slow receiver before the contract's overflow policy decides |
 | `max.body.bytes` | `0` — an answer's document up to 1 MiB |
+| `stream.window` | `16` — how many values the streams of one MQTT connection may have waiting unread, together; `0` for no limit |
 | `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL (`ssl://`, `amqps://`) |
 
@@ -333,6 +334,19 @@ The RSA roles take the first three under the same names
 
 A user and a password are stated here and never in a broker URL: the
 URL is what a flavor announces to every consumer.
+
+An implementation that announces both an MQTT and an AMQP flavor is
+called over the first whose binding this launch carries.
+
+**How streams share a connection.** An MQTT broker counts what a
+connection has not confirmed (`max_inflight_messages` of Mosquitto, 20 by
+default), and a value is confirmed when it is taken. Readers that pause
+would fill that together, and then the broker holds back the answers to
+other calls as well. So the streams of a connection share
+`stream.window`: a new one gets half of what is left, at least one, and
+its provider sends no further ahead than that. Raise it together with the
+broker's limit when streams should be faster. AMQP counts per
+subscription, so nothing is shared there.
 
 Which protocols the invoker can actually speak is a matter of what the
 launch carries: the `mqtt3` binding with Paho, the `amqp` binding with
@@ -398,6 +412,20 @@ is connected, and publishes every value on the operation's channel; a
 receiver subscribes there through a buffer of its own under the
 contract's overflow policy
 ([Wire format](WIRE_FORMAT.md#a-stream-every-receiver-shares)).
+It is asked again after the connection was lost, when the service is
+replaced, and when a service arrives that was not there before. When the
+contract is no longer served, the receivers are told and their streams
+complete.
+
+The service behind a contract is taken from the registry once and used
+for all calls until it goes or a higher ranked one comes; a component of
+prototype scope is one instance per contract, not one per call. An
+answer goes only where the flavor names a place for answers: a call that
+names another address there is dropped, and not carried out. A flavor
+whose broker URL is of the other protocol, or whose channel has a
+wildcard in it, is not served. While the messaging broker refuses one of
+the contract's subscriptions, the contract is withdrawn; it is asked for
+again every 30 seconds and with every new connection.
 
 Over REST both kinds are Server-Sent Events: a `STREAM` is the answer to
 its call, a `BROADCAST` goes from one run of the service to every open
@@ -416,6 +444,7 @@ be empty)
 
 | Property | Default |
 | --- | --- |
+| `max.open.streams` | `256` — how many streams this node serves at once; one more is refused with 503 |
 | `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL |
 | `max.body.bytes` | `0` — a call's document up to 1 MiB |

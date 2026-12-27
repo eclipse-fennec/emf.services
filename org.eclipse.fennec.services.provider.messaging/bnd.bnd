@@ -33,6 +33,8 @@ Bundle-Description: \
 # Plain JUnit 5: the dispatcher takes its publisher and its service as
 # seams, so what it decides is exercised without a broker.
 -testpath: \
+	org.eclipse.fennec.services.runtime;version=snapshot,\
+	org.osgi.util.tracker;version=latest,\
 	${junit},\
 	junit-platform-launcher;version=latest,\
 	org.osgi.util.pushstream;version=latest,\

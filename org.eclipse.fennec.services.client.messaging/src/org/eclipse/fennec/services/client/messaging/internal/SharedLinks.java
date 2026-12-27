@@ -41,6 +41,12 @@ final class SharedLinks<L> {
 
 		@Override
 		void close();
+
+		/**
+		 * Done with a connection that is of no use, because its broker was
+		 * never there: it is closed when nobody else waits for it any more.
+		 */
+		void abandon();
 	}
 
 	private record Key(Object era, String address) {
@@ -54,6 +60,9 @@ final class SharedLinks<L> {
 
 		private int users;
 
+		/** Of no use to those who had it so far. */
+		private boolean abandoned;
+
 		Entry(Key key, L link) {
 			this.key = key;
 			this.link = link;
@@ -66,6 +75,8 @@ final class SharedLinks<L> {
 	private final Consumer<L> whenUnused;
 
 	private Object current;
+
+	private boolean closed;
 
 	/**
 	 * @param whenUnused called, outside any lock, for a connection of a past
@@ -101,6 +112,8 @@ final class SharedLinks<L> {
 	 * which lets the framework run anybody's code, and a call made there
 	 * takes a connection as well. Of two that are opened at once the later
 	 * one is closed again.
+	 *
+	 * @throws IllegalStateException after {@link #closeAll}
 	 */
 	Use<L> take(Object era, String address, Supplier<L> open) {
 		Key key = new Key(era, address);
@@ -109,7 +122,13 @@ final class SharedLinks<L> {
 			return there;
 		}
 		L opened = open.get();
-		Use<L> use = use(key, opened);
+		Use<L> use;
+		try {
+			use = use(key, opened);
+		} catch (IllegalStateException closing) {
+			whenUnused.accept(opened);
+			throw closing;
+		}
 		if (use.link() != opened) {
 			whenUnused.accept(opened);
 		}
@@ -119,6 +138,9 @@ final class SharedLinks<L> {
 	/** The connection that is there, else the opened one if there is any. */
 	private Use<L> use(Key key, L opened) {
 		synchronized (entries) {
+			if (closed) {
+				throw new IllegalStateException("this invoker is closed");
+			}
 			Entry<L> entry = entries.get(key);
 			if (entry == null) {
 				if (opened == null) {
@@ -128,6 +150,7 @@ final class SharedLinks<L> {
 				entries.put(key, entry);
 			}
 			entry.users++;
+			entry.abandoned = false;
 			return new Taken(entry);
 		}
 	}
@@ -143,9 +166,10 @@ final class SharedLinks<L> {
 		}
 	}
 
-	/** Takes out every connection, of any era; they are the caller's to close. */
-	List<L> removeAll() {
+	/** Takes out every connection, of any era; they are the caller's to close. None is opened after this. */
+	List<L> closeAll() {
 		synchronized (entries) {
+			closed = true;
 			List<L> all = entries.values().stream().map(entry -> entry.link).toList();
 			entries.clear();
 			return all;
@@ -169,13 +193,23 @@ final class SharedLinks<L> {
 
 		@Override
 		public void close() {
+			done(false);
+		}
+
+		@Override
+		public void abandon() {
+			done(true);
+		}
+
+		private void done(boolean useless) {
 			synchronized (entries) {
 				if (done) {
 					return;
 				}
 				done = true;
 				entry.users--;
-				if (entry.users > 0 || entry.key.era() == current || !entries.remove(entry.key, entry)) {
+				entry.abandoned |= useless;
+				if (entry.users > 0 || entry.key.era() == current && !entry.abandoned || !entries.remove(entry.key, entry)) {
 					return;
 				}
 			}

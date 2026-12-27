@@ -101,12 +101,31 @@ public interface MessagingDistribution {
 		List<String> channels();
 
 		/**
-		 * Be told once the channels are subscribed on the broker — at
-		 * once when they already are. Announcing belongs here: a
+		 * Be told when the channels are subscribed on the broker — at
+		 * once when they already are, and again each time they are back
+		 * after {@link #whenInterrupted}. Announcing belongs here: a
 		 * consumer that is told about a service calls it, and a call to
 		 * a channel nobody listens on yet is answered by nobody.
 		 */
 		void whenListening(Runnable listening);
+
+		/**
+		 * Be told when the broker takes a subscription of this contract away
+		 * while the connection stands — its access rules changed: calls no
+		 * longer arrive, and whoever told consumers about this contract takes
+		 * it back until {@link #whenListening} says it is there again.
+		 */
+		default void whenInterrupted(Consumer<Throwable> interrupted) {
+			// a distribution that cannot tell
+		}
+
+		/**
+		 * The service behind the contract came, went or is another one. Calls
+		 * notice by themselves; a broadcast is asked of the new one.
+		 */
+		default void serviceChanged() {
+			// a distribution without broadcasts
+		}
 
 		/**
 		 * Be told when the connection gives up on its broker (#297): the

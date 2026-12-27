@@ -15,6 +15,8 @@ package org.eclipse.fennec.services.client.messaging.internal;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,18 +25,21 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
+import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocation;
@@ -52,18 +57,21 @@ import org.eclipse.fennec.services.common.ProviderTokens;
 import org.eclipse.fennec.services.common.ProviderTokens.NoTokenException;
 import org.eclipse.fennec.services.common.TlsContexts;
 import org.eclipse.fennec.services.common.TokenSupplier;
+import org.eclipse.fennec.services.flavor.messaging.MessagingFlavors;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.messaging.LinkSettings.Reconnect;
 import org.eclipse.fennec.services.messaging.MessagingLink;
+import org.eclipse.fennec.services.messaging.MessagingLink.NotSentException;
 import org.eclipse.fennec.services.telemetry.CallSpan;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.telemetry.TraceCarrier;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.gecko.messaging.api.annotations.RequireMessaging;
+import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.ComponentServiceObjects;
@@ -116,13 +124,18 @@ import io.cloudevents.model.ce.CloudEvent;
  */
 @Designate(ocd = MessagingServiceInvoker.Config.class)
 @Component(service = ServiceInvoker.class,
-		configurationPid = "org.eclipse.fennec.services.client.messaging.invoker",
+		configurationPid = MessagingServiceInvoker.PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE,
 		property = { ServiceInvoker.FLAVOR_PROPERTY + "=MQTT", ServiceInvoker.FLAVOR_PROPERTY + "=AMQP" })
 @RequireMessaging
 public class MessagingServiceInvoker implements ServiceInvoker {
 
 	private static final Logger LOG = Logger.getLogger(MessagingServiceInvoker.class.getName());
+
+	static final String PID = "org.eclipse.fennec.services.client.messaging.invoker";
+
+	/** What the names of this invoker's connections begin with. */
+	private static final String LINK_NAME = "fennec.services.invoker.";
 
 	@ObjectClassDefinition(name = "Fennec Services Messaging Invoker",
 			description = "How this runtime calls services announced over a messaging broker (MQTT, AMQP).")
@@ -200,6 +213,14 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 						+ "Zero or less leaves the messaging instance's own size.")
 		int broadcast_buffer() default 256;
 
+		@AttributeDefinition(name = "Unread stream values", required = false,
+				description = "How many values the streams of one MQTT connection may have waiting unread, "
+						+ "together. A broker holds back everything for a connection with too much unconfirmed "
+						+ "(max_inflight_messages of Mosquitto, 20), answers included; stay below that. Each new "
+						+ "stream gets half of what is left, at least one. Raise it with the broker's limit for "
+						+ "faster streams; zero or less for no limit.")
+		int stream_window() default 16;
+
 		@AttributeDefinition(name = "Tokens for providers", required = false,
 				description = "Which token supplier calls to providers whose flavor names a bearer scheme "
 						+ "take their tokens from, asked per audience (#345): (fennec.tokens=oauth) or "
@@ -207,7 +228,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		String provider_tokens_target() default NO_TOKENS;
 	}
 
-	/** The supplier of a node that shows no token, the default (it lives in client.rest). */
+	/** The supplier of a node that shows no token, the default (it lives in client.java). */
 	static final String NO_TOKENS = "(" + TokenSupplier.KIND + "=" + TokenSupplier.KIND_NONE + ")";
 
 	/**
@@ -265,7 +286,31 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * One inbox per link and reply subtree, shared by every call that
 	 * uses it — only where the way back is in the envelope.
 	 */
-	private final Map<InboxKey, ReplyInbox> inboxes = new LinkedHashMap<>();
+	private final Map<InboxKey, CompletableFuture<ReplyInbox>> inboxes = new LinkedHashMap<>();
+
+	private final StreamWindow streams = new StreamWindow();
+
+	/**
+	 * Where a caller is told its answer, and where a subscription is waited
+	 * for: never a thread that brings the answers of other calls.
+	 */
+	private static final Executor ASIDE = task -> Thread.ofVirtual().name("fennec-messaging-call").start(task);
+
+	/** Opens a connection; a test puts its own here. */
+	interface Links {
+
+		MessagingLink open(BundleContext context, LinkSettings settings);
+	}
+
+	private final Links opening;
+
+	public MessagingServiceInvoker() {
+		this(MessagingLink::open);
+	}
+
+	MessagingServiceInvoker(Links opening) {
+		this.opening = opening;
+	}
 
 	/**
 	 * A configuration and what follows from it. A call takes it once and
@@ -327,20 +372,23 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 	@Deactivate
 	void deactivate() {
-		links.removeAll().forEach(this::closeOf);
+		links.closeAll().forEach(this::closeOf);
 	}
 
-	/** Closes a link and forgets the inboxes that were subscribed on it. */
+	/** Closes a link, and fails the calls that wait for an answer on it. */
 	private void closeOf(MessagingLink link) {
+		List<CompletableFuture<ReplyInbox>> gone = new ArrayList<>();
 		synchronized (inboxes) {
-			inboxes.keySet().removeIf(key -> key.link() == link);
+			inboxes.entrySet().removeIf(entry -> entry.getKey().link() == link && gone.add(entry.getValue()));
 		}
 		link.close();
+		gone.forEach(inbox -> inbox.thenAccept(
+				there -> there.fail(new IllegalStateException("the connection was closed"))));
 	}
 
 	/** One call, written and addressed: what both shapes of a call start from. */
 	private record Prepared(Setup setup, MessagingRoute route, MessagingRoute.Operation placed, ServiceOperation operation,
-			CloudEvent request, byte[] document, String replyTopic) {
+			CloudEvent request, byte[] document) {
 
 		Config config() {
 			return setup.config();
@@ -356,7 +404,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			throw new DdsrException("locator and operationName must not be null");
 		}
 		Setup now = setup;
-		MessagingRoute route = MessagingRoute.of(locator.implementation());
+		MessagingRoute route = MessagingRoute.of(locator.implementation(), flavor -> speaks(flavor, now.config()));
 		if (route == null) {
 			throw new DdsrException("this service does not expose a flavor that travels over messaging");
 		}
@@ -373,7 +421,6 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		CloudEvent request;
 		byte[] document;
-		String replyTopic = null;
 		try {
 			ServiceInvocation invocation = Invocations.invocation(operation,
 					args == null ? Map.of() : args);
@@ -392,8 +439,8 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 				// The reply channel has to be known before the call exists,
 				// because the call carries it — so the envelope is built
 				// first and its own id names the channel it answers on.
-				replyTopic = route.replyChannel(placed, now.consumer(), request.getEventId());
-				request.getExtensions().put(CloudEvents.EXTENSION_REPLY_TO, replyTopic);
+				request.getExtensions().put(CloudEvents.EXTENSION_REPLY_TO,
+						route.replyChannel(placed, now.consumer(), request.getEventId()));
 			}
 		} catch (DdsrException refused) {
 			throw refused;
@@ -401,7 +448,16 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			throw new DdsrException("could not write the call to " + operationName + ": "
 					+ unwritable.getMessage(), unwritable);
 		}
-		return new Prepared(now, route, placed, operation, request, document, replyTopic);
+		return new Prepared(now, route, placed, operation, request, document);
+	}
+
+	/** Whether the binding for a flavor's protocol is in this framework. */
+	private boolean speaks(MessagingFlavor flavor, Config config) {
+		String binding = MessagingFlavors.isAmqp(flavor) ? "org.gecko.messaging.amqp"
+				: config.mqtt_version() == 5 ? "org.gecko.messaging.mqtt" : "org.gecko.messaging.mqtt3";
+		Bundle[] installed = context.getBundles();
+		return installed != null
+				&& Arrays.stream(installed).anyMatch(bundle -> binding.equals(bundle.getSymbolicName()));
 	}
 
 	/**
@@ -432,8 +488,6 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		ServiceOperation operation = prepared.operation();
 		CloudEvent request = prepared.request();
 		byte[] document = prepared.document();
-		String replyTopic = prepared.replyTopic();
-
 		Config config = prepared.config();
 		long timeout = TimeUnit.SECONDS.toMillis(config.reply_timeout_seconds());
 		// The trace context travels in the envelope's extensions, which is
@@ -454,27 +508,26 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 					.attribute(ClientOrigin.ATTRIBUTE, source);
 			try {
 				CloudEventCodec.Message call = new CloudEventCodec.Message(request, document);
-				CloudEventCodec.Message answer = placed.namesReplyChannel()
-						? viaInbox(use.link(), prepared, call, replyTopic, timeout)
-						: use.link().request(placed.channel(), call, placed.qos(), timeout);
-				return valueOf(answer, prepared, operationName);
+				Asked asked = ask(use.link(), prepared, call, timeout);
+				try {
+					return valueOf(asked.answer().get(), prepared, operationName, true);
+				} catch (ExecutionException unanswered) {
+					throw failed(asked.why(unwrapped(unanswered.getCause())), operationName, prepared);
+				} catch (InterruptedException interrupted) {
+					asked.answer().cancel(false);
+					throw interrupted;
+				}
 			} catch (InterruptedException interrupted) {
 				Thread.currentThread().interrupt();
 				DdsrException failed = DdsrException.unanswered("waiting for the answer to "
 						+ operationName + " was interrupted", interrupted, false);
 				span.failed(failed);
 				throw failed;
-			} catch (TimeoutException silent) {
-				DdsrException failed = DdsrException.unanswered("no answer to " + operationName + " on "
-						+ placed.channel() + " within " + config.reply_timeout_seconds() + "s", silent, false);
-				span.failed(failed);
-				throw failed;
 			} catch (DdsrException alreadyOurs) {
 				span.failed(alreadyOurs);
 				throw alreadyOurs;
 			} catch (Exception failed) {
-				DdsrException transport = DdsrException.unanswered("calling " + operationName
-						+ " over " + route.protocol() + " failed: " + failed.getMessage(), failed, false);
+				DdsrException transport = failed(failed, operationName, prepared);
 				span.failed(transport);
 				throw transport;
 			}
@@ -487,8 +540,9 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * <p>Over a messaging broker a call is two messages, and the second
 	 * is delivered: nothing has to wait for it. The connection is told
 	 * when it is there, the request is published, and the stage
-	 * completes on the thread that brings the answer. {@code blocking}
-	 * is never used — that is the point.
+	 * completes on a thread of its own when the answer is there: whatever
+	 * the caller does then holds up no other call. {@code blocking} is
+	 * never used — that is the point.
 	 *
 	 * <p>The span covers handing the call over, not the answer: a scope
 	 * is closed on the thread it was opened on. What travels in the
@@ -518,32 +572,42 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		CloudEventCodec.Message call = new CloudEventCodec.Message(request, prepared.document());
 		return linkLater(prepared)
 				.thenCompose(use -> answerOn(use, prepared, call, timeout))
-				.handle((answer, failure) -> {
+				.handleAsync((answer, failure) -> {
 					if (failure != null) {
 						throw failed(unwrapped(failure), operationName, prepared);
 					}
 					try {
-						return valueOf(answer, prepared, operationName);
+						return valueOf(answer, prepared, operationName, true);
 					} catch (DdsrException alreadyOurs) {
 						throw alreadyOurs;
 					} catch (Exception unreadable) {
 						throw failed(unreadable, operationName, prepared);
 					}
-				});
+				}, ASIDE);
 	}
 
 	/** The answer to a call on this link, which is given back when the answer is there or will not come. */
 	private CompletionStage<CloudEventCodec.Message> answerOn(SharedLinks.Use<MessagingLink> use, Prepared prepared,
 			CloudEventCodec.Message call, long timeout) {
-		MessagingRoute.Operation placed = prepared.placed();
 		try {
-			return (placed.namesReplyChannel() ? viaInboxLater(use.link(), prepared, call, timeout)
-					: use.link().requestLater(placed.channel(), call, placed.qos(), timeout))
-							.whenComplete((answer, failure) -> use.close());
+			Asked asked = ask(use.link(), prepared, call, timeout);
+			return asked.answer().handle((answer, failure) -> {
+				use.close();
+				if (failure != null) {
+					throw new CompletionException(asked.why(unwrapped(failure)));
+				}
+				return answer;
+			});
 		} catch (RuntimeException refused) {
 			use.close();
 			throw refused;
 		}
+	}
+
+	/** A session of the messaging library carries a stream, over MQTT and AMQP alike. */
+	@Override
+	public boolean carriesStreams() {
+		return true;
 	}
 
 	/**
@@ -556,15 +620,10 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * recognised by its code as in a single answer. A subscriber that
 	 * cancels closes the session, and the provider's stream stops; one
 	 * that goes away without a word is ended by the provider when the
-	 * session's lease runs out. What is not taken yet waits in the
-	 * session's buffer, and the broker's window holds back the rest.
+	 * session's lease runs out. The provider sends no more than the
+	 * window of this stream ahead of what was taken, see
+	 * {@link StreamWindow}.
 	 */
-	/** A session of the messaging library carries a stream, over MQTT and AMQP alike. */
-	@Override
-	public boolean carriesStreams() {
-		return true;
-	}
-
 	@Override
 	public Flow.Publisher<Object> invokeStream(ServiceLocator locator, String operationName,
 			Map<String, Object> args) {
@@ -602,11 +661,10 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			linkLater(prepared).whenComplete((use, unreachable) -> {
 				Flow.Publisher<CloudEventCodec.Message> answers = unreachable != null
 						? Flows.failed(unwrapped(unreachable))
-						: UntilOver.of(use.link().openSession(placed.channel(), call, placed.qos(),
-								prepared.route().sessionChannelPrefix(placed), timeout), use::close);
+						: session(use, prepared, call, timeout);
 				Flow.Publisher<Object> values = Flows.map(answers, answer -> {
 					try {
-						return valueOf(answer, prepared, operationName);
+						return valueOf(answer, prepared, operationName, false);
 					} catch (RuntimeException alreadyTelling) {
 						throw alreadyTelling;
 					} catch (Exception unreadable) {
@@ -617,6 +675,21 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 						.subscribe(subscriber);
 			});
 		};
+	}
+
+	/** The session of one stream, with its share of the connection's window for as long as it lasts. */
+	private Flow.Publisher<CloudEventCodec.Message> session(SharedLinks.Use<MessagingLink> use, Prepared prepared,
+			CloudEventCodec.Message call, long timeout) {
+		MessagingRoute.Operation placed = prepared.placed();
+		// AMQP has a window per subscription: a stream nobody reads holds
+		// back only itself there.
+		StreamWindow.Share share = streams.share(use.link(),
+				MessagingFlavors.isAmqp(prepared.route().flavor()) ? 0 : prepared.config().stream_window());
+		return UntilOver.of(use.link().openSession(placed.channel(), call, placed.qos(),
+				prepared.route().sessionChannelPrefix(placed), share.size(), timeout), () -> {
+					share.close();
+					use.close();
+				});
 	}
 
 	/**
@@ -653,7 +726,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			}
 			try {
 				AutoCloseable subscribed = use.link().subscribe(channel, placed.qos(), buffer,
-						(topic, message) -> opening.received(message), opening::overflowed);
+						(topic, message) -> opening.received(message), opening::interrupted);
 				return () -> {
 					try {
 						subscribed.close();
@@ -673,6 +746,10 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		if (failure instanceof DdsrException alreadyOurs) {
 			return alreadyOurs;
 		}
+		if (failure instanceof NotSentException) {
+			return DdsrException.notSent("calling " + operationName + " over " + prepared.route().protocol()
+					+ " failed: " + failure.getMessage(), failure);
+		}
 		if (failure instanceof TimeoutException) {
 			return DdsrException.unanswered("no answer to " + operationName + " on "
 					+ prepared.placed().channel() + " within " + prepared.config().reply_timeout_seconds() + "s",
@@ -684,35 +761,65 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 	private static Throwable unwrapped(Throwable failure) {
 		Throwable current = failure;
-		while (current instanceof CompletionException && current.getCause() != null) {
+		while ((current instanceof CompletionException || current instanceof ExecutionException) && current.getCause() != null) {
 			current = current.getCause();
 		}
 		return current;
 	}
 
-	/** The flavor names a place for answers: be told in this consumer's inbox there. */
-	private CompletionStage<CloudEventCodec.Message> viaInboxLater(MessagingLink link, Prepared prepared,
-			CloudEventCodec.Message call, long timeout) {
-		MessagingRoute.Operation placed = prepared.placed();
-		String id = prepared.request().getEventId();
-		ReplyInbox inbox;
-		try {
-			inbox = inboxFor(link, prepared.route().replySubtree(placed, prepared.consumer()),
-					prepared.route().replyFilter(placed, prepared.consumer()), placed.qos());
-		} catch (RuntimeException unsubscribable) {
-			return CompletableFuture.failedFuture(unsubscribable);
+	/**
+	 * A call on its way.
+	 *
+	 * @param answer the answer; what completes it may be a thread of the
+	 *               connection, so nothing slow follows it directly
+	 * @param left   whether the call was handed to the connection
+	 */
+	private record Asked(CompletableFuture<CloudEventCodec.Message> answer, AtomicBoolean left) {
+
+		/** Why there is no answer: a call that ran out of time before it was sent was not sent. */
+		Throwable why(Throwable failure) {
+			return failure instanceof TimeoutException && left.compareAndSet(false, true)
+					? new NotSentException("its reply channel was not subscribed in time")
+					: failure;
 		}
-		CompletableFuture<CloudEventCodec.Message> answer = inbox.expect(id);
-		// Never retained: a call is a transition. A request the broker
-		// did not take has no answer to wait for.
-		link.publishLater(placed.channel(), call, placed.qos()).whenComplete((sent, unsent) -> {
-			if (unsent != null) {
-				answer.completeExceptionally(unsent);
-			}
-		});
-		// The subscription stays: it is this consumer's inbox, not this
-		// call's. What goes is the expectation of an answer.
-		return answer.orTimeout(timeout, TimeUnit.MILLISECONDS).whenComplete((arrived, failure) -> inbox.forget(id));
+	}
+
+	/** Sends a call; the time runs for everything together. */
+	private Asked ask(MessagingLink link, Prepared prepared, CloudEventCodec.Message call, long timeout) {
+		MessagingRoute.Operation placed = prepared.placed();
+		if (!placed.namesReplyChannel()) {
+			// A little longer than the connection waits itself, so that its
+			// timeout, which names the reason, is the one that is reported.
+			return new Asked(link.requestLater(placed.channel(), call, placed.qos(), timeout).toCompletableFuture()
+					.orTimeout(timeout + 1_000, TimeUnit.MILLISECONDS), new AtomicBoolean(true));
+		}
+		String id = prepared.request().getEventId();
+		Asked asked = new Asked(new CompletableFuture<>(), new AtomicBoolean());
+		CompletableFuture<CloudEventCodec.Message> answer = asked.answer();
+		inboxFor(link, prepared.route().replySubtree(placed, prepared.consumer()),
+				prepared.route().replyFilter(placed, prepared.consumer()), placed.qos())
+						.whenComplete((inbox, unsubscribable) -> {
+							if (unsubscribable != null) {
+								answer.completeExceptionally(unwrapped(unsubscribable));
+								return;
+							}
+							if (answer.isDone() || !asked.left().compareAndSet(false, true)) {
+								return;
+							}
+							inbox.expect(id, answer);
+							// The subscription stays: it is this consumer's inbox,
+							// not this call's. What goes is the expectation.
+							answer.whenComplete((arrived, failure) -> inbox.forget(id));
+							link.publishLater(placed.channel(), call, placed.qos()).whenComplete((sent, unsent) -> {
+								if (unsent != null) {
+									// A request the broker did not take has no
+									// answer to wait for.
+									answer.completeExceptionally(unwrapped(unsent));
+								}
+							});
+						});
+		answer.orTimeout(timeout, TimeUnit.MILLISECONDS);
+		return asked;
 	}
 
 	/**
@@ -727,14 +834,14 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			return CompletableFuture.failedFuture(unreachable);
 		}
 		long timeout = prepared.config().connect_timeout_seconds();
-		return use.link().whenConnected(timeout, TimeUnit.SECONDS).handle((ready, failure) -> {
+		return use.link().whenConnected(timeout, TimeUnit.SECONDS).handleAsync((ready, failure) -> {
 			if (failure == null) {
 				return use;
 			}
 			neverThere(use);
-			throw DdsrException.notSent("cannot reach the broker at " + prepared.route().broker() + " within "
+			throw DdsrException.notSent("cannot reach the broker at " + LinkSettings.address(prepared.route().broker()) + " within "
 					+ timeout + "s", null);
-		});
+		}, ASIDE);
 	}
 
 	/** The link to the broker this service announces, connected or not yet; the caller gives it back. */
@@ -747,7 +854,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		try {
 			return links.take(prepared.setup(), linkKey(route), () -> open(route, prepared.config()));
 		} catch (RuntimeException unreachable) {
-			throw DdsrException.notSent("cannot reach the broker at " + route.broker() + ": "
+			throw DdsrException.notSent("cannot reach the broker at " + LinkSettings.address(route.broker()) + ": "
 					+ unreachable.getMessage(), unreachable);
 		}
 	}
@@ -756,13 +863,15 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * Gives back a link that did not connect in time. One whose broker was
 	 * never there is taken away again, because an announcement naming a
 	 * dead address must not leave a connection attempt behind for every
-	 * such address a registry ever listed.
+	 * such address a registry ever listed — but not from under another
+	 * call that still waits for it.
 	 */
 	private void neverThere(SharedLinks.Use<MessagingLink> use) {
-		if (!use.link().hasBeenConnected() && links.remove(use.link())) {
-			closeOf(use.link());
+		if (use.link().hasBeenConnected()) {
+			use.close();
+		} else {
+			use.abandon();
 		}
-		use.close();
 	}
 
 	private static String linkKey(MessagingRoute route) {
@@ -771,8 +880,8 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 	private MessagingLink open(MessagingRoute route, Config config) {
 		String id = UUID.randomUUID().toString().substring(0, 8);
-		MessagingLink link = MessagingLink.open(context,
-				new LinkSettings("fennec.services.invoker." + id, route.broker(), "ddsr-consumer-" + id,
+		MessagingLink link = opening.open(context,
+				new LinkSettings(LINK_NAME + id, route.broker(), "ddsr-consumer-" + id,
 						config.tls_keystore(), config._tls_keystore_password(),
 						config.tls_truststore(), config._tls_truststore_password())
 						.onExchange(route.exchange()).as(config.username(), config._password())
@@ -784,36 +893,12 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		// call meanwhile fails as one to an unreachable broker does.
 		link.onGivenUp(cause -> {
 			if (links.remove(link)) {
-				LOG.warning("[DDSR-MSG] the link to " + route.broker() + " gave up (" + cause
+				LOG.warning("[DDSR-MSG] the link to " + LinkSettings.address(route.broker()) + " gave up (" + cause
 						+ "); the next call opens a new one");
 				closeOf(link);
 			}
 		});
 		return link;
-	}
-
-	/** The flavor names a place for answers: wait in this consumer's inbox there for the one that correlates. */
-	private CloudEventCodec.Message viaInbox(MessagingLink link, Prepared prepared,
-			CloudEventCodec.Message call, String replyTopic, long timeout) throws Exception {
-		MessagingRoute route = prepared.route();
-		MessagingRoute.Operation placed = prepared.placed();
-		CloudEvent request = call.attributes();
-		ReplyInbox inbox = inboxFor(link, route.replySubtree(placed, prepared.consumer()),
-				route.replyFilter(placed, prepared.consumer()), placed.qos());
-		inbox.expect(request.getEventId());
-		try {
-			// Never retained: a call is a transition.
-			link.publish(placed.channel(), call, placed.qos(), timeout);
-			CloudEventCodec.Message answer = inbox.await(request.getEventId(), timeout, TimeUnit.MILLISECONDS);
-			if (answer == null) {
-				throw new TimeoutException("nothing arrived on " + replyTopic);
-			}
-			return answer;
-		} finally {
-			// The subscription stays: it is this consumer's inbox, not this
-			// call's. What goes is the expectation of an answer.
-			inbox.forget(request.getEventId());
-		}
 	}
 
 	/**
@@ -837,28 +922,68 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * calls apart. Several calls in flight then cost several entries in
 	 * a map instead of several subscribe/unsubscribe round trips.
 	 */
-	private ReplyInbox inboxFor(MessagingLink link, String subtree, String filter, int qos) {
+	private CompletableFuture<ReplyInbox> inboxFor(MessagingLink link, String subtree, String filter, int qos) {
+		// Per link, because the subscription is the link's: on another
+		// broker, or on the link that follows this one, it is another.
+		InboxKey key = new InboxKey(link, subtree);
+		CompletableFuture<ReplyInbox> made = new CompletableFuture<>();
 		synchronized (inboxes) {
-			// Per link, because the subscription is the link's: on another
-			// broker, or on the link that follows this one, it is another.
-			InboxKey key = new InboxKey(link, subtree);
-			ReplyInbox inbox = inboxes.get(key);
-			if (inbox != null) {
-				return inbox;
+			CompletableFuture<ReplyInbox> there = inboxes.putIfAbsent(key, made);
+			if (there != null) {
+				return there;
 			}
+		}
+		// A round trip to the broker, which only the calls that need this
+		// inbox wait for.
+		ASIDE.execute(() -> {
 			ReplyInbox fresh = new ReplyInbox(subtree, filter);
+			AtomicReference<AutoCloseable> subscription = new AtomicReference<>();
 			try {
 				// In place when this returns, because the link is connected
 				// — and restored by the link after every loss, so the inbox
 				// outlives the connection it was opened on.
-				link.subscribe(fresh.filter(), qos, (topic, received) -> fresh.deliver(received));
+				subscription.set(link.subscribe(filter, qos, (topic, received) -> fresh.deliver(received),
+						new MessagingLink.Watcher() {
+
+							@Override
+							public void lost(Throwable why) {
+								// The next call subscribes again.
+								forget(key, made);
+								fresh.fail(new IllegalStateException("the broker stopped the answers on " + filter
+										+ ": " + why.getMessage(), why));
+								closeQuietly(subscription.get());
+							}
+
+							@Override
+							public void restored() {
+								// not this inbox any more
+							}
+						}));
 			} catch (RuntimeException unsubscribable) {
-				throw DdsrException.notSent("could not listen for answers on " + fresh.filter()
-						+ ": " + unsubscribable.getMessage(), unsubscribable);
+				forget(key, made);
+				made.completeExceptionally(DdsrException.notSent("could not listen for answers on " + filter
+						+ ": " + unsubscribable.getMessage(), unsubscribable));
+				return;
 			}
-			inboxes.put(key, fresh);
-			LOG.info("[DDSR-MSG] listening for answers on " + fresh.filter());
-			return fresh;
+			LOG.info("[DDSR-MSG] listening for answers on " + filter);
+			made.complete(fresh);
+		});
+		return made;
+	}
+
+	private void forget(InboxKey key, CompletableFuture<ReplyInbox> inbox) {
+		synchronized (inboxes) {
+			inboxes.remove(key, inbox);
+		}
+	}
+
+	private static void closeQuietly(AutoCloseable subscription) {
+		if (subscription != null) {
+			try {
+				subscription.close();
+			} catch (Exception alreadyClosed) {
+				// closing is all that was wanted
+			}
 		}
 	}
 
@@ -879,8 +1004,14 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		return new DdsrException(operationName + " failed: " + diagnostic.getMessage());
 	}
 
-	/** What the answer says, or why there is none. */
-	private Object valueOf(CloudEventCodec.Message message, Prepared prepared, String operationName)
+	/**
+	 * What the answer says, or why there is none.
+	 *
+	 * @param single whether it is the one answer to a call, which names the
+	 *               call. The values of a stream name their session, and the
+	 *               messaging library sorted them by it.
+	 */
+	private Object valueOf(CloudEventCodec.Message message, Prepared prepared, String operationName, boolean single)
 			throws Exception {
 		CloudEvent request = prepared.request();
 		ServiceOperation operation = prepared.operation();
@@ -892,7 +1023,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			throw new DdsrException("the answer to " + operationName + " carried no document");
 		}
 		String correlation = MessagingRoute.correlationOf(message.attributes());
-		if (correlation != null && !correlation.equals(request.getEventId())) {
+		if (single && correlation != null && !correlation.equals(request.getEventId())) {
 			// Matched by the inbox or by the protocol, so this should not
 			// happen — which is exactly why it is worth saying when it does.
 			LOG.warning("[DDSR-MSG] the answer to " + request.getEventId() + " says it correlates with "
@@ -924,7 +1055,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 */
 	private SharedLinks.Use<MessagingLink> linkFor(Prepared prepared) {
 		SharedLinks.Use<MessagingLink> use = take(prepared);
-		String url = prepared.route().broker();
+		String url = LinkSettings.address(prepared.route().broker());
 		long timeout = prepared.config().connect_timeout_seconds();
 		// Waited for outside the lock: the link is a Gecko instance that SCR
 		// activates on the thread delivering configuration events, and a

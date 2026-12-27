@@ -119,7 +119,7 @@ class BroadcastReceiverTest {
 		Recorder recorder = new Recorder();
 		receiver(recorder);
 
-		opened.get().overflowed(new IllegalStateException("buffer full"));
+		opened.get().interrupted(new IllegalStateException("buffer full"));
 
 		assertThat(recorder.ended.get(1, TimeUnit.SECONDS)).isInstanceOf(DdsrException.class)
 				.hasMessageContaining("fell behind");

@@ -14,12 +14,8 @@
 package org.eclipse.fennec.services.client.messaging.internal;
 
 import java.util.Map;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
@@ -73,47 +69,24 @@ final class ReplyInbox {
 		this.filter = filter;
 	}
 
+	/** Fails every call that waits: nothing arrives here any more. */
+	void fail(Throwable why) {
+		waiting.values().forEach(answer -> answer.completeExceptionally(why));
+	}
+
 	/** The filter that covers every answer to this consumer. */
 	String filter() {
 		return filter;
 	}
 
-	/**
-	 * Expect the answer to this call.
-	 *
-	 * @return completes with the answer when it arrives — for a caller
-	 *         that would rather be told than wait
-	 */
-	CompletableFuture<CloudEventCodec.Message> expect(String requestId) {
-		CompletableFuture<CloudEventCodec.Message> answer = new CompletableFuture<>();
+	/** Expect the answer to this call: the given future completes with it. */
+	void expect(String requestId, CompletableFuture<CloudEventCodec.Message> answer) {
 		waiting.put(requestId, answer);
-		return answer;
 	}
 
 	/** Stop expecting it — answered, timed out or given up on. */
 	void forget(String requestId) {
 		waiting.remove(requestId);
-	}
-
-	/**
-	 * Wait for the answer to one call.
-	 *
-	 * @return the message, or {@code null} when the wait ran out
-	 */
-	CloudEventCodec.Message await(String requestId, long timeout, TimeUnit unit) throws InterruptedException {
-		CompletableFuture<CloudEventCodec.Message> answer = waiting.get(requestId);
-		if (answer == null) {
-			throw new IllegalStateException("no call is waiting for " + requestId);
-		}
-		try {
-			return answer.get(timeout, unit);
-		} catch (TimeoutException silence) {
-			return null;
-		} catch (ExecutionException | CancellationException given) {
-			// Nothing completes an expectation with a failure but its
-			// own caller giving up; either way there is no answer.
-			return null;
-		}
 	}
 
 	/**

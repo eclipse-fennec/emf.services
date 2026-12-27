@@ -14,16 +14,25 @@
 package org.eclipse.fennec.services.provider.messaging;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Flow;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -135,6 +144,31 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 						+ "one megabyte per message; a larger value also raises what this node's "
 						+ "connection accepts and sends. The messaging broker has a limit of its own.")
 		long max_body_bytes() default 0;
+
+		@AttributeDefinition(name = "Open streams", required = false,
+				description = "How many streams (operations that answer with many values) this node sends at "
+						+ "once over all its messaging connections. One more is refused, and its caller told "
+						+ "so. Zero or less for no limit.")
+		int max_open_streams() default 256;
+	}
+
+	/** Opens a connection; a test puts its own here. */
+	interface Links {
+
+		MessagingLink open(BundleContext context, LinkSettings settings);
+	}
+
+	private final Links links;
+
+	/** The streams being sent now. */
+	private final AtomicInteger openStreams = new AtomicInteger();
+
+	public MessagingDistributionComponent() {
+		this(MessagingLink::open);
+	}
+
+	MessagingDistributionComponent(Links links) {
+		this.links = links;
 	}
 
 	private volatile BundleContext context;
@@ -190,6 +224,15 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 	/** One connection per broker and exchange, and how many exports hold it. */
 	private final Map<String, Connection> connections = new LinkedHashMap<>();
 
+	/** Guarded by {@link #connections}: this component is going, nothing is opened any more. */
+	private boolean closed;
+
+	/** How long the receivers' last message may take when a contract is no longer served. */
+	private static final long GOODBYE_MILLIS = 2_000;
+
+	/** Sources of broadcasts are asked here: what they do then is their own affair. */
+	private static final Executor SOURCES = task -> Thread.ofVirtual().name("fennec-messaging-broadcast").start(task);
+
 	@Override
 	public Served serve(ServiceFlavor flavor, Object service, String name) {
 		return serve(flavor, () -> service, name);
@@ -205,6 +248,7 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 			throw new IllegalArgumentException("an export over " + route.protocol()
 					+ " needs a broker to listen on, and " + flavor.getName() + " announces none");
 		}
+		route.requireServable();
 		// A contract that demands a caller is served only under a flavor
 		// that says who checks — never open by omission: the messaging
 		// broker on the connection (SECURITY.md §2, ConnectionScheme), or
@@ -219,6 +263,8 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 		List<String> channels = new ArrayList<>();
 		List<AutoCloseable> subscriptions = new ArrayList<>();
+		List<BroadcastChannel> broadcasts = new ArrayList<>();
+		Interruptions interruptions = new Interruptions();
 		try {
 			// On a connected link each of these is in place when it
 			// returns. On one still coming up it is a wish the link makes
@@ -233,95 +279,139 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 				if (dispatcher.broadcasts(channel)) {
 					// A stream every receiver shares (#252): nobody calls it,
 					// the service is asked once and what it sends is published.
-					subscriptions.add(broadcast(link, dispatcher, channel));
+					int qos = dispatcher.qosFor(channel);
+					BroadcastChannel broadcast = new BroadcastChannel(channel, service,
+							source -> dispatcher.broadcast(channel, source), dispatcher::broadcastEnd,
+							message -> link.publishLater(channel, message, qos), link::isConnected, SOURCES);
+					broadcasts.add(broadcast);
+					subscriptions.add(link.onConnected(again -> broadcast.check()));
 					channels.add(channel);
 					continue;
 				}
 				subscriptions.add(dispatcher.streams(channel)
 						? link.serveSessions(channel, dispatcher.sessionChannelPrefix(channel), dispatcher.qosFor(channel),
-								dispatcher::onSession)
+								(received, call) -> streaming(dispatcher, received, call))
 						: link.serve(channel, dispatcher.qosFor(channel),
-								(received, call, reply) -> dispatcher.onRequest(received, call, reply::send)));
+								(received, call, reply) -> dispatcher.onRequest(received, call, reply::send),
+								interruptions.watching(channel)));
 				channels.add(channel);
 			}
 		} catch (RuntimeException failed) {
 			closeQuietly(subscriptions);
+			broadcasts.forEach(BroadcastChannel::close);
 			release(connection);
 			throw new IllegalStateException("could not listen for " + name + " on " + link.url(), failed);
 		}
 		LOG.info("[DDSR-MSG] serving " + name + " over " + route.protocol() + " on " + link.url() + " — "
 				+ channels);
-		return new MessagingServed(channels, subscriptions, connection);
+		return new MessagingServed(channels, subscriptions, broadcasts, interruptions, connection);
 	}
 
 	/**
-	 * Publishes a stream every receiver shares (#252), from the first
-	 * connection on: the service is called once and every value goes out
-	 * on the channel at the source's pace — the next is asked for when
-	 * the broker has the one before, never when a receiver is ready, so
-	 * no receiver slows the others down. A value that finds no connection
-	 * is lost, as it is for a receiver that was not there. The end, or
-	 * the failure, is the last message.
+	 * The messages of one session, asked of the service when they are asked
+	 * for - a session that ends before that costs nothing - and counted while
+	 * they are sent.
 	 */
-	private static AutoCloseable broadcast(MessagingLink link, MessagingOperationDispatcher dispatcher,
-			String channel) {
-		int qos = dispatcher.qosFor(channel);
-		AtomicBoolean open = new AtomicBoolean(true);
-		AtomicBoolean started = new AtomicBoolean();
-		AtomicReference<Flow.Subscription> running = new AtomicReference<>();
-		Flow.Subscriber<CloudEventCodec.Message> publisher = new Flow.Subscriber<>() {
+	private Flow.Publisher<CloudEventCodec.Message> streaming(MessagingOperationDispatcher dispatcher, String channel,
+			CloudEventCodec.Message call) {
+		return subscriber -> {
+			int limit = config.max_open_streams();
+			if (openStreams.incrementAndGet() > limit && limit > 0) {
+				openStreams.decrementAndGet();
+				LOG.warning("[DDSR-MSG] a stream on " + channel + " refused: " + limit
+						+ " are open already (max.open.streams of " + PID + ")");
+				dispatcher.refusedSession(call, "too many open streams, try again later").subscribe(subscriber);
+				return;
+			}
+			AtomicBoolean counted = new AtomicBoolean(true);
+			dispatcher.onSession(channel, call).subscribe(new Counted(subscriber, () -> {
+				if (counted.compareAndSet(true, false)) {
+					openStreams.decrementAndGet();
+				}
+			}));
+		};
+	}
 
-			@Override
-			public void onSubscribe(Flow.Subscription subscription) {
-				running.set(subscription);
-				if (open.get()) {
-					subscription.request(1);
-				} else {
+	/** A subscriber as it is, with somebody told when its stream is over. */
+	private record Counted(Flow.Subscriber<? super CloudEventCodec.Message> subscriber, Runnable over)
+			implements Flow.Subscriber<CloudEventCodec.Message> {
+
+		@Override
+		public void onSubscribe(Flow.Subscription subscription) {
+			subscriber.onSubscribe(new Flow.Subscription() {
+
+				@Override
+				public void request(long n) {
+					subscription.request(n);
+				}
+
+				@Override
+				public void cancel() {
+					over.run();
 					subscription.cancel();
 				}
-			}
+			});
+		}
 
-			@Override
-			public void onNext(CloudEventCodec.Message message) {
-				link.publishLater(channel, message, qos).whenComplete((sent, lost) -> {
-					if (lost != null) {
-						LOG.fine(() -> "[DDSR-MSG] a value of the broadcast on " + channel + " was lost: " + lost);
+		@Override
+		public void onNext(CloudEventCodec.Message message) {
+			subscriber.onNext(message);
+		}
+
+		@Override
+		public void onError(Throwable failure) {
+			over.run();
+			subscriber.onError(failure);
+		}
+
+		@Override
+		public void onComplete() {
+			over.run();
+			subscriber.onComplete();
+		}
+	}
+
+	/** Which channels of a contract the broker took away, and who wants to know. */
+	private static final class Interruptions {
+
+		private final Set<String> lost = new HashSet<>();
+
+		private final List<Runnable> restored = new CopyOnWriteArrayList<>();
+
+		private final List<Consumer<Throwable>> interrupted = new CopyOnWriteArrayList<>();
+
+		synchronized boolean none() {
+			return lost.isEmpty();
+		}
+
+		private synchronized boolean change(String channel, boolean gone) {
+			boolean before = lost.isEmpty();
+			if (gone) {
+				lost.add(channel);
+			} else {
+				lost.remove(channel);
+			}
+			return before != lost.isEmpty();
+		}
+
+		MessagingLink.Watcher watching(String channel) {
+			return new MessagingLink.Watcher() {
+
+				@Override
+				public void lost(Throwable why) {
+					if (change(channel, true)) {
+						interrupted.forEach(told -> told.accept(why));
 					}
-					if (open.get()) {
-						running.get().request(1);
+				}
+
+				@Override
+				public void restored() {
+					if (change(channel, false)) {
+						restored.forEach(Runnable::run);
 					}
-				});
-			}
-
-			@Override
-			public void onError(Throwable failure) {
-				if (failure instanceof MessagingOperationDispatcher.BroadcastFailed failed) {
-					link.publishLater(channel, failed.last(), qos);
-				} else {
-					LOG.log(Level.WARNING, "[DDSR-MSG] the broadcast on " + channel + " could not go on", failure);
 				}
-			}
-
-			@Override
-			public void onComplete() {
-				LOG.info("[DDSR-MSG] the broadcast on " + channel + " is over");
-				link.publishLater(channel, dispatcher.broadcastEnd(), qos);
-			}
-		};
-		AutoCloseable connects = link.onConnected(again -> {
-			if (open.get() && started.compareAndSet(false, true)) {
-				dispatcher.broadcast(channel).subscribe(publisher);
-			}
-		});
-		return () -> {
-			if (open.compareAndSet(true, false)) {
-				Flow.Subscription subscription = running.get();
-				if (subscription != null) {
-					subscription.cancel();
-				}
-				connects.close();
-			}
-		};
+			};
+		}
 	}
 
 	@Override
@@ -363,37 +453,53 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 	@Deactivate
 	void deactivate() {
+		List<Connection> open;
 		synchronized (connections) {
-			for (Connection connection : connections.values()) {
-				connection.link.close();
-			}
+			closed = true;
+			open = List.copyOf(connections.values());
 			connections.clear();
 		}
+		open.forEach(connection -> connection.link.close());
 	}
 
+	/**
+	 * The connection to a broker, held once more. Opened and closed without
+	 * the lock: both run code of the framework and of whoever listens to it,
+	 * and every other export would wait for that.
+	 */
 	private Connection connect(String url, String exchange) {
 		String key = url + " " + (exchange == null || exchange.isBlank() ? "" : exchange);
+		Connection there = held(key, null);
+		if (there != null) {
+			return there;
+		}
+		Connection opened = new Connection(key, open(url, exchange));
+		try {
+			there = held(key, opened);
+		} catch (IllegalStateException closing) {
+			opened.link.close();
+			throw closing;
+		}
+		if (there != opened) {
+			opened.link.close();
+		}
+		return there;
+	}
+
+	/** The connection that is there, else the opened one if there is any. */
+	private Connection held(String key, Connection opened) {
 		synchronized (connections) {
+			if (closed) {
+				throw new IllegalStateException("this distribution is closed");
+			}
 			Connection connection = connections.get(key);
-			if (connection != null && connection.link.hasGivenUp()) {
+			if (connection == null || connection.link.hasGivenUp()) {
 				// Dead (#297): whoever holds it is told and lets it go; a new
 				// holder gets a new connection.
-				connection = null;
-			}
-			if (connection == null) {
-				String id = UUID.randomUUID().toString().substring(0, 8);
-				Config who = config;
-				try {
-					connection = new Connection(key, MessagingLink.open(context,
-							new LinkSettings("fennec.services.provider." + id, url, "ddsr-provider-" + id,
-									who.tls_keystore(), who._tls_keystore_password(), who.tls_truststore(),
-									who._tls_truststore_password())
-									.onExchange(exchange).as(who.username(), who._password())
-									.carrying(who.max_body_bytes()).speaking(who.mqtt_version())
-				.reconnecting(new Reconnect(who.reconnect_max_attempts(), who.reconnect_max_delay_seconds()))));
-				} catch (RuntimeException unreachable) {
-					throw new IllegalStateException("cannot connect to the broker at " + url, unreachable);
+				if (opened == null) {
+					return null;
 				}
+				connection = opened;
 				connections.put(key, connection);
 			}
 			connection.holders++;
@@ -401,12 +507,33 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 		}
 	}
 
+	private MessagingLink open(String url, String exchange) {
+		String id = UUID.randomUUID().toString().substring(0, 8);
+		Config who = config;
+		try {
+			return links.open(context,
+					new LinkSettings("fennec.services.provider." + id, url, "ddsr-provider-" + id,
+							who.tls_keystore(), who._tls_keystore_password(), who.tls_truststore(),
+							who._tls_truststore_password())
+							.onExchange(exchange).as(who.username(), who._password())
+							.carrying(who.max_body_bytes()).speaking(who.mqtt_version())
+							.holding(who.max_open_streams() > 0 ? who.max_open_streams() : Integer.MAX_VALUE)
+							.reconnecting(new Reconnect(who.reconnect_max_attempts(),
+									who.reconnect_max_delay_seconds())));
+		} catch (RuntimeException unreachable) {
+			throw new IllegalStateException("cannot connect to the broker at " + LinkSettings.address(url),
+					unreachable);
+		}
+	}
+
 	private void release(Connection connection) {
 		synchronized (connections) {
-			if (--connection.holders <= 0 && connections.remove(connection.key, connection)) {
-				connection.link.close();
+			if (--connection.holders > 0) {
+				return;
 			}
+			connections.remove(connection.key, connection);
 		}
+		connection.link.close();
 	}
 
 	/** One link, and the exports that hold it open. */
@@ -430,13 +557,20 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 
 		private final List<AutoCloseable> subscriptions;
 
+		private final List<BroadcastChannel> broadcasts;
+
+		private final Interruptions interruptions;
+
 		private final Connection connection;
 
 		private final List<AutoCloseable> listeners = new ArrayList<>();
 
 		private final AtomicBoolean open = new AtomicBoolean(true);
 
-		MessagingServed(List<String> channels, List<AutoCloseable> subscriptions, Connection connection) {
+		MessagingServed(List<String> channels, List<AutoCloseable> subscriptions, List<BroadcastChannel> broadcasts,
+				Interruptions interruptions, Connection connection) {
+			this.broadcasts = List.copyOf(broadcasts);
+			this.interruptions = interruptions;
 			this.channels = List.copyOf(channels);
 			this.subscriptions = List.copyOf(subscriptions);
 			this.connection = connection;
@@ -454,12 +588,34 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 			// here means subscribed there.
 			AtomicBoolean told = new AtomicBoolean();
 			AutoCloseable connects = connection.link.onConnected(again -> {
-				if (open.get() && told.compareAndSet(false, true)) {
+				if (open.get() && interruptions.none() && told.compareAndSet(false, true)) {
+					listening.run();
+				}
+			});
+			interruptions.restored.add(() -> {
+				if (open.get()) {
+					told.set(true);
 					listening.run();
 				}
 			});
 			synchronized (listeners) {
 				listeners.add(connects);
+			}
+		}
+
+		@Override
+		public void whenInterrupted(Consumer<Throwable> interrupted) {
+			interruptions.interrupted.add(why -> {
+				if (open.get()) {
+					interrupted.accept(why);
+				}
+			});
+		}
+
+		@Override
+		public void serviceChanged() {
+			if (open.get()) {
+				broadcasts.forEach(BroadcastChannel::check);
 			}
 		}
 
@@ -483,8 +639,28 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 					listeners.clear();
 				}
 				closeQuietly(subscriptions);
+				sayGoodbye(broadcasts);
 				release(connection);
 			}
+		}
+	}
+
+	/**
+	 * Receivers of a broadcast hear that it is over, which nothing else would
+	 * tell them. Waited for a moment, because the connection may go next.
+	 */
+	private static void sayGoodbye(List<BroadcastChannel> broadcasts) {
+		CompletableFuture<?>[] told = broadcasts.stream().map(BroadcastChannel::close)
+				.map(CompletionStage::toCompletableFuture).toArray(CompletableFuture[]::new);
+		if (told.length == 0) {
+			return;
+		}
+		try {
+			CompletableFuture.allOf(told).get(GOODBYE_MILLIS, TimeUnit.MILLISECONDS);
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+		} catch (ExecutionException | TimeoutException untold) {
+			LOG.fine(() -> "[DDSR-MSG] the end of a broadcast did not reach the broker: " + untold);
 		}
 	}
 }

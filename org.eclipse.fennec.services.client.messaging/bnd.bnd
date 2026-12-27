@@ -18,6 +18,7 @@ Bundle-Description: \
 	org.gecko.messaging.api;version=latest,\
 	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.services.runtime;version=snapshot,\
 	org.eclipse.fennec.services.api;version=snapshot,\
 	osgi.core;version=latest,\
 	org.eclipse.fennec.services.cloudevents;version=snapshot,\
@@ -28,6 +29,12 @@ Bundle-Description: \
 # Plain JUnit: the source takes its subscriber as a constructor argument,
 # so it is exercised without a broker or an OSGi runtime.
 -testpath: \
+	org.eclipse.fennec.services.runtime;version=snapshot,\
+	org.osgi.util.tracker;version=latest,\
+	org.osgi.util.promise;version=latest,\
+	org.osgi.util.pushstream;version=latest,\
+	org.osgi.util.function;version=latest,\
+	org.osgi.service.cm;version=latest,\
 	jakarta.json-api;version=latest,\
 	org.eclipse.parsson.jakarta.json;version=latest,\
 	${junit},\

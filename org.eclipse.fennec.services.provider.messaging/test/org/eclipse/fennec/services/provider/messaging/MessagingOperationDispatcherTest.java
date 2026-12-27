@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Flow;
 import java.util.concurrent.SubmissionPublisher;
@@ -122,6 +123,11 @@ class MessagingOperationDispatcherTest {
 	/** What the dispatcher handed back, call by call. */
 	private final List<CloudEventCodec.Message> sent = new ArrayList<>();
 
+	private CompletionStage<Void> answered(CloudEventCodec.Message answer) {
+		sent.add(answer);
+		return CompletableFuture.completedFuture(null);
+	}
+
 	private final ResourceSetObjects resourceSets = new ResourceSetObjects();
 
 	private MessagingFlavor payments() {
@@ -219,7 +225,7 @@ class MessagingOperationDispatcherTest {
 		Watching watching = new Watching();
 
 		dispatcher(flavor, watching).onRequest("ddsr/rpc/payments/charge", tracedCall(flavor, "ddsr/rpc/payments/charge/reply/11", 12.5,
-						"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"), sent::add);
+						"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"), this::answered);
 
 		assertThat(watching.served)
 			.as("named by contract and operation, which is what a reader groups by")
@@ -240,7 +246,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = payments();
 		Watching watching = new Watching();
 
-		dispatcher(flavor, watching).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/12", 500), sent::add);
+		dispatcher(flavor, watching).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/12", 500), this::answered);
 
 		assertThat(watching.failure).contains("insufficient funds");
 		assertThat(answerIn(sent.get(0)).getDiagnostic())
@@ -282,7 +288,7 @@ class MessagingOperationDispatcherTest {
 		assertThat(dispatcher.channels()).containsExactly("ddsr/rpc/payments/charge");
 		assertThat(dispatcher.qosFor("ddsr/rpc/payments/charge")).isEqualTo(1);
 
-		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/7", 12.5), sent::add);
+		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/7", 12.5), this::answered);
 
 		assertThat(sent)
 			.as("handed to the way back the connection supplied — where that leads is the connection's")
@@ -296,7 +302,7 @@ class MessagingOperationDispatcherTest {
 		CloudEventCodec.Message request = call(flavor, "ddsr/rpc/payments/charge/reply/9", 1);
 		String requestId = request.attributes().getEventId();
 
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", request, sent::add);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", request, this::answered);
 
 		CloudEvent answer = sent.get(0).attributes();
 		assertThat(MessagingRoute.correlationOf(answer)).isEqualTo(requestId);
@@ -309,7 +315,7 @@ class MessagingOperationDispatcherTest {
 	void a_failing_service_answers_with_a_diagnostic_rather_than_silence() throws Exception {
 		MessagingFlavor flavor = payments();
 
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/3", 500), sent::add);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/3", 500), this::answered);
 
 		ServiceInvocationResult answer = answerIn(sent.get(0));
 		assertThat(answer.getDiagnostic()).isNotNull();
@@ -376,7 +382,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = paymentsDeclaringInsufficientFunds();
 
 		new MessagingOperationDispatcher(flavor, ThrowingPayments::new, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/4", 5), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/4", 5), this::answered);
 
 		Diagnostic diagnostic = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(diagnostic.getCode()).isEqualTo(402);
@@ -396,9 +402,9 @@ class MessagingOperationDispatcherTest {
 		};
 
 		new MessagingOperationDispatcher(flavor, () -> handler, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/6", 5), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/6", 5), this::answered);
 		new MessagingOperationDispatcher(flavor, () -> handler, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/7", 50), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/7", 50), this::answered);
 
 		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo("charge:5.0");
 		assertThat(answerIn(sent.get(1)).getDiagnostic().getCode())
@@ -410,7 +416,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = paymentsDeclaringInsufficientFunds();
 
 		new MessagingOperationDispatcher(flavor, ReportingPayments::new, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/5", 5), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/5", 5), this::answered);
 
 		ServiceInvocationResult answer = answerIn(sent.get(0));
 		assertThat(answer.getDiagnostic()).isNotNull();
@@ -424,7 +430,7 @@ class MessagingOperationDispatcherTest {
 	void an_error_the_contract_does_not_declare_has_no_code() throws Exception {
 		MessagingFlavor flavor = paymentsDeclaringInsufficientFunds();
 
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/6", 500), sent::add);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/6", 500), this::answered);
 
 		assertThat(answerIn(sent.get(0)).getDiagnostic().getCode())
 			.as("IllegalStateException is nothing the contract announced")
@@ -453,7 +459,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = payments();
 
 		new MessagingOperationDispatcher(flavor, LaterPayments::new, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/8", 12.5), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/8", 12.5), this::answered);
 
 		assertThat(sent).as("the dispatch came back without an answer, and without waiting for one").isEmpty();
 		LaterPayments.PENDING.complete(1000.0);
@@ -476,7 +482,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = paymentsDeclaringInsufficientFunds();
 
 		new MessagingOperationDispatcher(flavor, LaterRefusingPayments::new, "/provider/Payment", resourceSets)
-				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/9", 5), sent::add);
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/9", 5), this::answered);
 
 		Diagnostic diagnostic = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(diagnostic.getCode()).as("the declared error, under its code").isEqualTo(402);
@@ -752,8 +758,8 @@ class MessagingOperationDispatcherTest {
 		CloudEventCodec.Message empty = new CloudEventCodec.Message(
 				CloudEvents.newEnvelope(CloudEvents.TYPE_INVOKE, "/consumer/probe", "application/xml"), null);
 
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", foreign, sent::add);
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", empty, sent::add);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", foreign, this::answered);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", empty, this::answered);
 
 		assertThat(sent)
 			.as("there is nothing to answer to, and a subscription must survive it")
@@ -766,7 +772,7 @@ class MessagingOperationDispatcherTest {
 		MessagingOperationDispatcher dispatcher = new MessagingOperationDispatcher(flavor, () -> null,
 				"/provider/Payment", resourceSets);
 
-		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "r/1", 1), sent::add);
+		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "r/1", 1), this::answered);
 
 		assertThat(answerIn(sent.get(0)).getDiagnostic().getMessage())
 			.contains("no service implements this contract");
@@ -781,6 +787,66 @@ class MessagingOperationDispatcherTest {
 		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "r/1", 1), answer -> {
 			throw new IllegalStateException("the request named no reply address");
 		});
+	}
+
+	@Test
+	void an_answer_that_fails_later_is_not_followed_by_another() throws Exception {
+		CompletableFuture<Void> handing = new CompletableFuture<>();
+		MessagingFlavor flavor = payments();
+
+		// Whether it arrived nobody knows; the caller must not get two.
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "r/1", 1), answer -> {
+			sent.add(answer);
+			return handing;
+		});
+		handing.completeExceptionally(new IllegalStateException("connection lost"));
+
+		assertThat(sent).hasSize(1);
+	}
+
+	@Test
+	void an_answer_refused_on_the_spot_is_followed_by_the_reason() throws Exception {
+		MessagingFlavor flavor = payments();
+
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/charge", call(flavor, "r/1", 1), answer -> {
+			sent.add(answer);
+			return sent.size() == 1 ? CompletableFuture.failedFuture(new IllegalStateException("too large"))
+					: CompletableFuture.completedFuture(null);
+		});
+
+		assertThat(sent).hasSize(2);
+		assertThat(answerIn(sent.get(1)).getDiagnostic().getMessage()).contains("too large");
+	}
+
+	@Test
+	void an_answer_goes_only_where_the_flavor_names_a_place_for_it() throws Exception {
+		MessagingFlavor flavor = payments();
+		flavor.setReplyChannel("ddsr/res");
+		AtomicInteger asked = new AtomicInteger();
+		MessagingOperationDispatcher dispatcher = new MessagingOperationDispatcher(flavor, () -> {
+			asked.incrementAndGet();
+			return new Payments();
+		}, "/provider/Payment", resourceSets);
+
+		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "plant/valve", 1), this::answered);
+		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/resolute/x", 1), this::answered);
+		assertThat(sent).isEmpty();
+		assertThat(asked).as("nor is it carried out").hasValue(0);
+
+		dispatcher.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/res/me/1", 1), this::answered);
+		assertThat(sent).hasSize(1);
+	}
+
+	@Test
+	void whoever_may_not_call_does_not_get_its_document_read() throws Exception {
+		MessagingFlavor flavor = guardedPayments();
+		CloudEventCodec.Message unreadable = new CloudEventCodec.Message(
+				MessagingRoute.request("/consumer/probe", "charge", "application/xml", "r/1"),
+				"no document".getBytes(StandardCharsets.UTF_8));
+
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", unreadable, this::answered);
+
+		assertThat(answerIn(sent.get(0)).getDiagnostic().getCode()).isEqualTo(401);
 	}
 
 	@Test
@@ -801,7 +867,7 @@ class MessagingOperationDispatcherTest {
 
 		assertThat(dispatcher.channels()).containsExactly("ddsr.rpc.payments.charge");
 
-		dispatcher.onRequest("ddsr.rpc.payments.charge", call(mqtt, null, 10.0), sent::add);
+		dispatcher.onRequest("ddsr.rpc.payments.charge", call(mqtt, null, 10.0), this::answered);
 
 		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo(990.0);
 		assertThat(sent.get(0).attributes().getDataschema())
@@ -813,7 +879,7 @@ class MessagingOperationDispatcherTest {
 	void a_topic_this_contract_does_not_answer_on_is_ignored() throws Exception {
 		MessagingFlavor flavor = payments();
 
-		dispatcher(flavor).onRequest("ddsr/rpc/payments/refund", call(flavor, "ddsr/rpc/payments/charge/reply/1", 1), sent::add);
+		dispatcher(flavor).onRequest("ddsr/rpc/payments/refund", call(flavor, "ddsr/rpc/payments/charge/reply/1", 1), this::answered);
 
 		assertThat(sent).isEmpty();
 	}
@@ -877,7 +943,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = guardedPayments();
 		WatchedPayments.seen = null;
 
-		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), sent::add);
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), this::answered);
 
 		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(refused.getCode()).isEqualTo(401);
@@ -889,7 +955,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = guardedPayments();
 
 		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-reader"),
-				sent::add);
+				this::answered);
 
 		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(refused.getCode()).isEqualTo(403);
@@ -901,7 +967,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = guardedPayments();
 
 		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"),
-				sent::add);
+				this::answered);
 
 		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo(990.0);
 		assertThat(WatchedPayments.seen.getSubject()).isEqualTo("shop");
@@ -912,7 +978,7 @@ class MessagingOperationDispatcherTest {
 	void a_token_that_does_not_verify_is_401_and_says_nothing_of_why() throws Exception {
 		MessagingFlavor flavor = guardedPayments();
 
-		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "bad"), sent::add);
+		guarded(flavor, VERIFIER).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "bad"), this::answered);
 
 		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(refused.getCode()).isEqualTo(401);
@@ -925,7 +991,7 @@ class MessagingOperationDispatcherTest {
 
 		guarded(flavor, token -> {
 			throw new IllegalStateException("Connection refused");
-		}).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"), sent::add);
+		}).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"), this::answered);
 
 		Diagnostic refused = answerIn(sent.get(0)).getDiagnostic();
 		assertThat(refused.getCode()).isEqualTo(503);
@@ -937,7 +1003,7 @@ class MessagingOperationDispatcherTest {
 		MessagingFlavor flavor = guardedPayments();
 
 		guarded(flavor, null).onRequest("ddsr/rpc/payments/charge", callWith(flavor, "shop:payment-writer"),
-				sent::add);
+				this::answered);
 
 		assertThat(answerIn(sent.get(0)).getDiagnostic().getCode()).isEqualTo(401);
 	}
@@ -946,7 +1012,7 @@ class MessagingOperationDispatcherTest {
 	void without_a_bearer_scheme_the_connection_is_trusted_as_before() throws Exception {
 		MessagingFlavor flavor = payments();
 
-		guarded(flavor, null).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), sent::add);
+		guarded(flavor, null).onRequest("ddsr/rpc/payments/charge", callWith(flavor, null), this::answered);
 
 		assertThat(Invocations.valueOf(answerIn(sent.get(0)))).isEqualTo(990.0);
 	}

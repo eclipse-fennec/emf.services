@@ -22,6 +22,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -54,6 +57,8 @@ import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.invocation.OperationHandler;
 import org.eclipse.fennec.services.invocation.ServiceMethods;
 import org.eclipse.fennec.services.messaging.MessagingLink;
+import org.eclipse.fennec.services.messaging.MessagingLink.NoReplyAddressException;
+import org.eclipse.fennec.services.messaging.MessagingLink.NotSentException;
 import org.eclipse.fennec.services.telemetry.CallSpan;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.telemetry.TraceCarrier;
@@ -95,7 +100,12 @@ public final class MessagingOperationDispatcher {
 	/** The way back to the caller of one request. */
 	public interface Reply {
 
-		void send(CloudEventCodec.Message answer) throws Exception;
+		/**
+		 * Never waits.
+		 *
+		 * @return settles as {@link MessagingLink.Reply#send} says
+		 */
+		CompletionStage<Void> send(CloudEventCodec.Message answer);
 
 	}
 
@@ -183,7 +193,11 @@ public final class MessagingOperationDispatcher {
 			return;
 		}
 		CloudEvent request = call.attributes();
-		ServiceInvocation invocation;
+		if (answersElsewhere(placed, request)) {
+			LOG.warning("[DDSR-MSG] a call on " + channel + " dropped: it wants its answer outside "
+					+ placed.replyBase());
+			return;
+		}
 		try {
 			if (!CloudEvents.TYPE_INVOKE.equals(request.getType())) {
 				throw new IllegalArgumentException("a '" + request.getType() + "' is not a call");
@@ -191,8 +205,7 @@ public final class MessagingOperationDispatcher {
 			if (call.data() == null) {
 				throw new IllegalArgumentException("a call without its document says nothing");
 			}
-			invocation = invocationOf(call.data(), request.getDatacontenttype());
-		} catch (Exception unreadable) {
+		} catch (IllegalArgumentException unreadable) {
 			// Not answered: what this side cannot read as a call is not
 			// one it can say anything true about.
 			LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + unreadable);
@@ -216,6 +229,15 @@ public final class MessagingOperationDispatcher {
 			Guarded guarded = guard(placed, request);
 			if (guarded.refused() != null) {
 				answer(request, channel, placed, refusal(guarded.refused()), reply);
+				return;
+			}
+			// Read only now: whoever may not call does not get its document
+			// parsed either.
+			ServiceInvocation invocation;
+			try {
+				invocation = invocationOf(call.data(), request.getDatacontenttype());
+			} catch (Exception unreadable) {
+				LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + unreadable);
 				return;
 			}
 			ServiceInvocationResult result;
@@ -249,6 +271,12 @@ public final class MessagingOperationDispatcher {
 			}
 			answer(request, channel, placed, result, reply);
 		}
+	}
+
+	/** Whether a call asks for its answer where this flavor sends none. */
+	private boolean answersElsewhere(MessagingRoute.Operation placed, CloudEvent request) {
+		String asked = request.getExtensions().get(CloudEvents.EXTENSION_REPLY_TO);
+		return asked != null && !asked.isBlank() && !route.mayAnswerOn(placed, asked);
 	}
 
 	/**
@@ -392,32 +420,67 @@ public final class MessagingOperationDispatcher {
 	private void answer(CloudEvent request, String channel, MessagingRoute.Operation placed,
 			ServiceInvocationResult result, Reply reply) {
 		String contentType = placed.produces();
-		int size = -1;
+		CloudEventCodec.Message written;
 		try {
-			byte[] document = write(List.of(result), contentType);
-			size = document.length;
-			reply.send(new CloudEventCodec.Message(
-					CloudEvents.describing(MessagingRoute.reply(request, source, contentType), result),
-					document));
-		} catch (Exception unanswerable) {
-			// The last resort: say so in the encoding this side always
-			// has. A Diagnostic is not the operation's declared result,
-			// so `produces` does not describe it — and a caller that
-			// learns why beats one that waits out its timer.
-			//
+			written = message(request, result, contentType);
+		} catch (Exception unwritable) {
+			LOG.log(Level.WARNING, "[DDSR-MSG] could not write the answer to a call on " + channel, unwritable);
+			sayWhy(request, channel, unwritable, reply);
+			return;
+		}
+		CompletableFuture<Void> sent = send(written, reply);
+		boolean atOnce = sent.isDone();
+		sent.whenComplete((handed, failure) -> {
+			if (failure == null) {
+				return;
+			}
+			Throwable why = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause()
+					: failure;
+			if (why instanceof NoReplyAddressException) {
+				LOG.info("[DDSR-MSG] a call on " + channel + " named no reply address: carried out, not answered");
+				return;
+			}
 			// The size in the line: a broker that will not take a message
 			// as large often only drops the connection, and the answer
 			// that did not go out is the one place that knows how large.
-			LOG.log(Level.WARNING, "[DDSR-MSG] could not answer a call on " + channel
-					+ (size < 0 ? "" : " (an answer of " + size + " bytes)"), unanswerable);
-			try {
-				byte[] document = write(List.of(Invocations.failure(String.valueOf(unanswerable), 0)),
-						MessagingRoute.DEFAULT_CONTENT_TYPE);
-				reply.send(new CloudEventCodec.Message(
-						MessagingRoute.reply(request, source, MessagingRoute.DEFAULT_CONTENT_TYPE), document));
-			} catch (Exception silence) {
+			LOG.warning("[DDSR-MSG] could not answer a call on " + channel + " (an answer of "
+					+ written.data().length + " bytes): " + why);
+			// Only what was refused on the spot - too large, say - can be
+			// followed by a second answer. Anything later may have arrived,
+			// and a queue that is full does not take this one either.
+			if (atOnce && !(why instanceof NotSentException)) {
+				sayWhy(request, channel, why, reply);
+			}
+		});
+	}
+
+	/**
+	 * The last resort: say why there is no answer, in the encoding this side
+	 * always has. A Diagnostic is not the operation's declared result, so
+	 * {@code produces} does not describe it — and a caller that learns why
+	 * beats one that waits out its timer.
+	 */
+	private void sayWhy(CloudEvent request, String channel, Throwable why, Reply reply) {
+		CloudEventCodec.Message written;
+		try {
+			written = message(request, Invocations.failure(String.valueOf(why), 0),
+					MessagingRoute.DEFAULT_CONTENT_TYPE);
+		} catch (Exception silence) {
+			LOG.warning("[DDSR-MSG] and could not say why either: " + silence);
+			return;
+		}
+		send(written, reply).whenComplete((handed, silence) -> {
+			if (silence != null) {
 				LOG.warning("[DDSR-MSG] and could not say why either: " + silence);
 			}
+		});
+	}
+
+	private static CompletableFuture<Void> send(CloudEventCodec.Message written, Reply reply) {
+		try {
+			return reply.send(written).toCompletableFuture();
+		} catch (RuntimeException refused) {
+			return CompletableFuture.failedFuture(refused);
 		}
 	}
 
@@ -457,6 +520,11 @@ public final class MessagingOperationDispatcher {
 	 * <p>Never throws, for the reason {@link #onRequest} does not.
 	 */
 	public Flow.Publisher<CloudEventCodec.Message> broadcast(String channel) {
+		return broadcast(channel, service.get());
+	}
+
+	/** The same, asked of this service. */
+	Flow.Publisher<CloudEventCodec.Message> broadcast(String channel, Object target) {
 		MessagingRoute.Operation placed = route.onChannel(channel);
 		if (placed == null || placed.operation() == null) {
 			return Flows.failed(new IllegalArgumentException("nothing of this contract broadcasts on " + channel));
@@ -464,7 +532,6 @@ public final class MessagingOperationDispatcher {
 		ServiceOperation operation = placed.operation();
 		Flow.Publisher<Object> values;
 		try {
-			Object target = service.get();
 			if (target == null) {
 				throw new IllegalStateException("no service implements this contract here");
 			}
@@ -554,7 +621,6 @@ public final class MessagingOperationDispatcher {
 	public Flow.Publisher<CloudEventCodec.Message> onSession(String channel, CloudEventCodec.Message call) {
 		CloudEvent request = call.attributes();
 		MessagingRoute.Operation placed = route.onChannel(channel);
-		ServiceInvocation invocation;
 		try {
 			if (placed == null) {
 				throw new IllegalArgumentException("nothing of this contract answers on " + channel);
@@ -565,8 +631,10 @@ public final class MessagingOperationDispatcher {
 			if (call.data() == null) {
 				throw new IllegalArgumentException("a call without its document says nothing");
 			}
-			invocation = invocationOf(call.data(), request.getDatacontenttype());
-		} catch (Exception unreadable) {
+			if (answersElsewhere(placed, request)) {
+				throw new IllegalArgumentException("it wants its answers outside " + placed.replyBase());
+			}
+		} catch (IllegalArgumentException unreadable) {
 			LOG.warning("[DDSR-MSG] unreadable call opening a session on " + channel + ": " + unreadable);
 			return Flows.failed(unreadable);
 		}
@@ -583,6 +651,7 @@ public final class MessagingOperationDispatcher {
 				if (guarded.refused() != null) {
 					throw new Refused(guarded.refused());
 				}
+				ServiceInvocation invocation = invocationOf(call.data(), request.getDatacontenttype());
 				Object value = CallGuard.as(guarded.caller(), () -> invoke(placed, invocation));
 				values = ServedStreams.publisherOf(value);
 				if (values == null) {
@@ -621,6 +690,21 @@ public final class MessagingOperationDispatcher {
 				return failure;
 			}
 		});
+	}
+
+	/**
+	 * The answer to a session this node does not open because too many are:
+	 * a Diagnostic as its only message, under the status REST would use.
+	 */
+	Flow.Publisher<CloudEventCodec.Message> refusedSession(CloudEventCodec.Message call, String why) {
+		try {
+			return Flows.failed(new MessagingLink.SessionEnd(
+					message(call.attributes(), Invocations.failure(why, CallGuard.UNAVAILABLE),
+							MessagingRoute.DEFAULT_CONTENT_TYPE),
+					"declared:" + CallGuard.UNAVAILABLE));
+		} catch (Exception unsayable) {
+			return Flows.failed(unsayable);
+		}
 	}
 
 	/** One answer: the result in the encoding given, the envelope saying what it is. */

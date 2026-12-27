@@ -32,6 +32,9 @@ import org.osgi.framework.Constants;
  */
 class LinkSettingsTest {
 
+	/** A document of a megabyte as base64, in its envelope. */
+	private static final long LARGEST = (1024L * 1024 + 2) / 3 * 4 + LinkSettings.ENVELOPE_BYTES;
+
 	@Test
 	void aPlainBrokerGetsNameAddressAndIdentity() {
 		Map<String, Object> configuration = LinkSettings.of("fennec.broker", "tcp://localhost:1883",
@@ -43,6 +46,8 @@ class LinkSettingsTest {
 				Map.entry("clientId", "ddsr-broker"),
 				Map.entry("cloudEvents", "structured"),
 				Map.entry("replyToAllowed", "*"),
+				Map.entry("workerThreads", "virtual"),
+				Map.entry("maxMessageSize", LARGEST),
 				Map.entry("cleanSession", Boolean.TRUE));
 	}
 
@@ -145,6 +150,8 @@ class LinkSettingsTest {
 				Map.entry("clientId", "node-1"),
 				Map.entry("cloudEvents", "structured"),
 				Map.entry("replyToAllowed", "*"),
+				Map.entry("workerThreads", "virtual"),
+				Map.entry("maxMessageSize", LARGEST),
 				Map.entry("exchange", "calls"));
 	}
 
@@ -183,6 +190,8 @@ class LinkSettingsTest {
 		// An '@' in a path is not user info.
 		assertThat(LinkSettings.of("n", "amqp://rabbit:5672/a@b", null).address())
 				.isEqualTo("amqp://rabbit:5672/a@b");
+		assertThat(LinkSettings.address("tcp://user:p@ss@host:1883")).isEqualTo("tcp://host:1883");
+		assertThat(LinkSettings.address("host:1883")).isEqualTo("host:1883");
 	}
 
 	@Test
@@ -235,11 +244,18 @@ class LinkSettingsTest {
 	}
 
 	@Test
-	void aLinkThatNamesNoSizeLeavesTheInstanceItsOwnLimit() {
+	void aLinkThatNamesNoSizeCarriesADocumentOfAMegabyte() {
 		assertThat(LinkSettings.of("n", "tcp://h:1883", null).configuration())
-				.doesNotContainKey("maxMessageSize");
+				.containsEntry("maxMessageSize", LARGEST);
 		assertThat(LinkSettings.of("n", "tcp://h:1883", null).carrying(0).configuration())
-				.doesNotContainKey("maxMessageSize");
+				.containsEntry("maxMessageSize", LARGEST);
+	}
+
+	@Test
+	void theSessionsOpenAtOnceAreTheOwnersToSay() {
+		assertThat(LinkSettings.of("n", "tcp://h:1883", null).configuration()).doesNotContainKey("maxSessions");
+		assertThat(LinkSettings.of("n", "tcp://h:1883", null).holding(40).configuration())
+				.containsEntry("maxSessions", 40);
 	}
 
 	@Test

@@ -40,7 +40,10 @@ src=${^src},src-gen,src-gen-rest,src-gen-publisher
 # produces no file and no diagnostic, and the build stays green.
 -testpath: \
 	${junit},\
-	junit-platform-launcher;version=latest
+	junit-platform-launcher;version=latest,\
+	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
+	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot,\
+	org.glassfish.jersey.core.jersey-common;version=latest
 
 -includeresource.templates: templates=templates
 

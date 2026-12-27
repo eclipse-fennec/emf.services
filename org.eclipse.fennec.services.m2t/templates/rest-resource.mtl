@@ -183,8 +183,23 @@ none. A primitive result cannot be absent, so it is answered directly.
 			.concat(' result = service.').concat(call(operationFlavor)).concat(';'),
 		'			return '.concat(emptinessTest(binding, operationFlavor)),
 		'					? Response.noContent().build()',
-		'					: '.concat(success(operationFlavor)).concat('(result).build();')}
+		'					: '.concat(success(operationFlavor)).concat('(')
+			.concat(entity(binding, operationFlavor.operation.returnValue)).concat(').build();')}
 	endif endif /]
+
+[comment]
+The entity as the message body writers can recognise it: a bare list does
+not say what it holds, and nobody writes it.
+[/comment]
+[query public entity(binding : JavaBinding, slot : Parameter) : String =
+	if isModelList(slot)
+	then 'new GenericEntity<'.concat(slotType(binding, slot)).concat('>(result) { }')
+	else 'result' endif /]
+
+[query public isModelList(slot : Parameter) : Boolean =
+	if slot.oclIsUndefined() then false
+	else if slot.eType.oclIsUndefined() then false
+	else slot.upperBound <> 1 and slot.eType.oclIsKindOf(EClass) endif endif /]
 
 [query public emptinessTest(binding : JavaBinding, operationFlavor : RestOperationFlavor) : String =
 	if operationFlavor.operation.returnValue.upperBound = 1 then 'result == null'
@@ -398,6 +413,8 @@ error is still the error it is, it just has no status of its own.
 				->exists(p | not p.defaultValue.oclIsUndefined()))
 			then Sequence{'jakarta.ws.rs.DefaultValue'} else Sequence{} endif)
 		->union(securityImports(implementation, flavor))
+		->union(if restOperations(flavor)->exists(o | isModelList(o.operation.returnValue))
+			then Sequence{'jakarta.ws.rs.core.GenericEntity'} else Sequence{} endif)
 		->union(flavorSlots(flavor)->collect(slot | qualifiedType(binding, slot)))
 		->union(if flavorSlots(flavor)->exists(slot | slot.upperBound <> 1)
 			then Sequence{'java.util.List'} else Sequence{} endif)

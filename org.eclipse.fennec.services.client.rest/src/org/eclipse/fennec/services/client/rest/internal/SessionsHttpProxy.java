@@ -112,7 +112,7 @@ public final class SessionsHttpProxy implements BrokerSessions {
 			r.close();
 			return Optional.empty();
 		}
-		XmiBundle bundle = r.readEntity(XmiBundle.class);
+		XmiBundle bundle = CatalogHttpProxy.readDocument(r);
 		ConsumerSession session = null;
 		List<String> ids = new ArrayList<>();
 		for (EObject root : bundle.roots()) {

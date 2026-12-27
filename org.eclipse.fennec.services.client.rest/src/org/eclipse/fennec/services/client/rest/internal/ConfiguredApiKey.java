@@ -12,6 +12,8 @@
  ********************************************************************/
 package org.eclipse.fennec.services.client.rest.internal;
 
+import java.util.logging.Logger;
+
 import org.eclipse.fennec.services.common.ApiKeySupplier;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -37,6 +39,8 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 @Designate(ocd = ConfiguredApiKey.Config.class, factory = true)
 public final class ConfiguredApiKey implements ApiKeySupplier {
 
+	private static final Logger LOG = Logger.getLogger(ConfiguredApiKey.class.getName());
+
 	/** The factory PID. */
 	public static final String PID = "org.eclipse.fennec.services.client.rest.apikey";
 
@@ -48,8 +52,9 @@ public final class ConfiguredApiKey implements ApiKeySupplier {
 	public @interface Config {
 
 		@AttributeDefinition(name = "Host",
-				description = "Where the key goes, scheme://host[:port] as the endpoint's flavor names it; * for any")
-		String host() default ANY;
+				description = "Required. Where the key goes, scheme://host[:port] as the endpoint's flavor names it. "
+						+ "* sends it to every endpoint that offers such a scheme")
+		String host();
 
 		@AttributeDefinition(name = "Scheme",
 				description = "The name of the ApiKeyScheme in the endpoint's flavor, e.g. api_key; * for any")
@@ -72,9 +77,21 @@ public final class ConfiguredApiKey implements ApiKeySupplier {
 		if (key == null || key.isBlank()) {
 			throw new IllegalArgumentException("an API key configuration without a key");
 		}
-		this.host = host == null || host.isBlank() ? ANY : strip(host);
+		if (host == null || host.isBlank()) {
+			throw new IllegalArgumentException("an API key configuration without a host: it says where the key goes");
+		}
+		this.host = strip(host);
 		this.scheme = scheme == null || scheme.isBlank() ? ANY : scheme.strip();
 		this.key = key;
+		if (ANY.equals(this.host)) {
+			LOG.warning("[DDSR-Client] an API key is configured for any host: every endpoint that offers the scheme "
+					+ this.scheme + " gets it. Name the host it is for");
+		}
+	}
+
+	/** How exactly this names an endpoint: the host counts more than the scheme. */
+	int exactness() {
+		return (ANY.equals(host) ? 0 : 2) + (ANY.equals(scheme) ? 0 : 1);
 	}
 
 	@Override

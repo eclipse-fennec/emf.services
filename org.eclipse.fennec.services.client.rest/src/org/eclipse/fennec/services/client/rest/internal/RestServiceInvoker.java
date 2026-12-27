@@ -16,7 +16,6 @@ package org.eclipse.fennec.services.client.rest.internal;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -389,10 +388,8 @@ public final class RestServiceInvoker implements ServiceInvoker {
 	/**
 	 * Whether this response can be read back as a model.
 	 *
-	 * <p>Asked by trying, because the providers are the authority on
-	 * what they can decode and duplicating their answer here is how the
-	 * two drift. A failure means "not a model", which is exactly what
-	 * the text fallback is for.
+	 * <p>Decided by the media type: XML is one, plain text and JSON are read
+	 * as values, and anything else the provider named is a model's encoding.
 	 */
 	private static boolean readsAsModel(Response response, MediaType mediaType) {
 		if (MediaType.APPLICATION_XML_TYPE.isCompatible(mediaType)) {
@@ -459,8 +456,15 @@ public final class RestServiceInvoker implements ServiceInvoker {
 
 	/** {@code scheme://host[:port]} of a URL. */
 	static String hostOf(String url) {
-		URI uri = URI.create(url);
-		return uri.getScheme() + "://" + uri.getRawAuthority();
+		// Not parsed as a URI: the path still has its {parameters}.
+		int authority = url.indexOf("://") + 3;
+		for (int i = authority; i < url.length(); i++) {
+			char c = url.charAt(i);
+			if (c == '/' || c == '?' || c == '#') {
+				return url.substring(0, i);
+			}
+		}
+		return url;
 	}
 
 	static Response send(WebTarget target, HttpMethod method, RestPlacement placement, String accept,

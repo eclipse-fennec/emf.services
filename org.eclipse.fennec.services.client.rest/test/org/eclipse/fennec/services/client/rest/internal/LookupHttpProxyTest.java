@@ -14,14 +14,19 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.IntProperty;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.common.RetryLaterException;
 import org.junit.jupiter.api.Test;
 
 /** The query-parameter side of GET /references (#56); the TS twin is {@code broker-http.test.ts}. */
@@ -31,6 +36,47 @@ class LookupHttpProxyTest {
 	void flavorsTravelAsCsvInDeclaredOrder() {
 		assertThat(LookupHttpProxy.flavorCsv(List.of(FlavorKind.MQTT, FlavorKind.REST))).isEqualTo("MQTT,REST");
 		assertThat(LookupHttpProxy.flavorCsv(List.of())).isEmpty();
+	}
+
+	@Test
+	void aBrokerThatIsNotReadyYetSaysWhenToComeBack() throws IOException {
+		try (RealHttp http = new RealHttp()) {
+			http.serve("/broker", exchange -> {
+				exchange.getResponseHeaders().add("Retry-After", "7");
+				exchange.sendResponseHeaders(503, -1);
+				exchange.close();
+			});
+			RestTransport transport = http.transport(Map.of());
+			LookupHttpProxy lookup = new LookupHttpProxy();
+			RealHttp.set(lookup, "tx", transport);
+			SessionsHttpProxy sessions = new SessionsHttpProxy();
+			RealHttp.set(sessions, "tx", transport);
+			CatalogHttpProxy catalog = new CatalogHttpProxy();
+			RealHttp.set(catalog, "tx", transport);
+
+			assertThatThrownBy(() -> lookup.getServiceReferences("Payment", null, null))
+				.isInstanceOf(RetryLaterException.class);
+			assertThatThrownBy(() -> sessions.getSession("me")).isInstanceOf(RetryLaterException.class);
+			assertThatThrownBy(catalog::getRegistry).isInstanceOf(RetryLaterException.class);
+		}
+	}
+
+	@Test
+	void aRefusedLookupSaysWhy() throws IOException {
+		try (RealHttp http = new RealHttp()) {
+			http.serve("/broker", exchange -> {
+				byte[] reason = "the role service-consumer is missing".getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().add("Content-Type", "text/plain");
+				exchange.sendResponseHeaders(403, reason.length);
+				exchange.getResponseBody().write(reason);
+				exchange.close();
+			});
+			LookupHttpProxy lookup = new LookupHttpProxy();
+			RealHttp.set(lookup, "tx", http.transport(Map.of()));
+
+			assertThatThrownBy(() -> lookup.getServiceReferences("Payment", null, null))
+				.hasMessageContaining("403").hasMessageContaining("service-consumer is missing");
+		}
 	}
 
 	@Test

@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.ConsumerCapability;
@@ -37,6 +38,7 @@ import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.propertytypes.ServiceDescription;
 
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 
@@ -57,6 +59,8 @@ import jakarta.ws.rs.core.MediaType;
 		property = "ddsr.broker.transport=rest")
 @ServiceDescription("DDSR BrokerLookup REST proxy")
 public final class LookupHttpProxy implements BrokerLookup {
+
+	private static final Logger LOG = Logger.getLogger(LookupHttpProxy.class.getName());
 
 	/**
 	 * This part shares the transport's configuration, which is what makes
@@ -122,6 +126,9 @@ public final class LookupHttpProxy implements BrokerLookup {
 				}
 			}
 		}
+		LOG.warning(() -> "[DDSR-Client] none of the " + implementations.size() + " implementations of provider "
+				+ reference.getProvider().getName() + " is the one reference " + reference.getId() + " names ("
+				+ im1 + "); taking the first");
 		return implementations.get(0);
 	}
 
@@ -151,8 +158,8 @@ public final class LookupHttpProxy implements BrokerLookup {
 		if (requestedFingerprint != null) {
 			t = UrlValues.query(t, "fingerprint", requestedFingerprint);
 		}
-		XmiBundle bundle = tx.send("BrokerLookup/getServiceReferences",
-				t.request(MediaType.APPLICATION_XML), request -> request.get(XmiBundle.class));
+		XmiBundle bundle = CatalogHttpProxy.readDocument(tx.send("BrokerLookup/getServiceReferences",
+				t.request(MediaType.APPLICATION_XML), Invocation.Builder::get));
 		LocalServiceRegistry envelope = null;
 		for (EObject root : bundle.roots()) {
 			if (root instanceof LocalServiceRegistry) {

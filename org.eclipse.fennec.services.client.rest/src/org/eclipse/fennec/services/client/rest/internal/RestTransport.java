@@ -235,16 +235,22 @@ public final class RestTransport {
 	/**
 	 * @param host where the call goes, {@code scheme://host[:port]}
 	 * @param scheme the API-key scheme's name in the endpoint's flavor
-	 * @return the key the first supplier holds for them, or {@code null}
+	 * @return the key of the supplier that names them most exactly, or
+	 *         {@code null}; one that is not from our configuration names
+	 *         exactly what it answers for
 	 */
 	String apiKey(String host, String scheme) {
+		String found = null;
+		int best = -1;
 		for (ApiKeySupplier supplier : apiKeys) {
-			String key = supplier.key(host, scheme);
+			int exactness = supplier instanceof ConfiguredApiKey configured ? configured.exactness() : 3;
+			String key = exactness > best ? supplier.key(host, scheme) : null;
 			if (key != null) {
-				return key;
+				found = key;
+				best = exactness;
 			}
 		}
-		return null;
+		return found;
 	}
 
 	/** The target that selects the supplier of a node without tokens. */

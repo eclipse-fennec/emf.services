@@ -156,10 +156,8 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 		// providers it names without containing (#174). Read as a bundle,
 		// so the siblings share the registry's resource and its
 		// references resolve instead of staying proxies.
-		XmiBundle bundle = tx.send("BrokerCatalog/getRegistry",
-				tx.target().path("registry").request(MediaType.APPLICATION_XML),
-				request -> request.get(XmiBundle.class));
-		return registryOf(bundle);
+		return registryOf(readDocument(tx.send("BrokerCatalog/getRegistry",
+				tx.target().path("registry").request(MediaType.APPLICATION_XML), Invocation.Builder::get)));
 	}
 
 	/** The registry a /registry answer starts with; its siblings stay in its resource. */
@@ -220,6 +218,26 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 				return ok();
 			}
 			return synth(r.getStatus(), "HTTP " + r.getStatus() + " with empty body");
+		} finally {
+			r.close();
+		}
+	}
+
+	/**
+	 * Reads what the broker answered to a question for a document.
+	 *
+	 * @throws RetryLaterException when the broker cannot answer yet and
+	 *         says when to come back
+	 * @throws IllegalStateException when it answers anything but the document
+	 */
+	static XmiBundle readDocument(Response r) {
+		try {
+			requireNotLater(r);
+			if (r.getStatus() / 100 != 2) {
+				throw new IllegalStateException("the broker answered HTTP " + r.getStatus()
+						+ (r.hasEntity() ? ": " + preview(r) : ""));
+			}
+			return r.readEntity(XmiBundle.class);
 		} finally {
 			r.close();
 		}

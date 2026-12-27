@@ -30,6 +30,7 @@ import org.eclipse.fennec.services.models.ModelSource;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServiceRegistration;
+import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.eclipse.fennec.services.broker.core.DdsrBroker;
 import org.eclipse.fennec.services.broker.core.EventSink;
 import org.eclipse.fennec.services.broker.core.LookupBackend;
@@ -106,6 +107,11 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 		catalog.useModels(source, strict);
 	}
 
+	/** The payload models the contracts of the catalog are typed with. */
+	ModelsInUse modelsInUse() {
+		return state.read(() -> ModelsInUse.of(state.registry().getCatalog()));
+	}
+
 	public DdsrBrokerImpl(Path snapshotPath, LookupBackend lookup) {
 		this(snapshotPath, lookup, EventSink.NOOP);
 	}
@@ -140,7 +146,7 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 		this.liveness = new Liveness(state, announcements, this::retire, settings.limits());
 		this.policies = new UpdatePolicies(state, announcements, this::retire);
 		this.cold = new ColdCache(state, announcements, this::retire, this::republish, policies);
-		this.catalog = new CatalogStore(state, cold);
+		this.catalog = new CatalogStore(state, cold, settings.limits());
 		this.lookups = new Lookups(state, lookup, cold, policies);
 		this.registrations = new Registrations(state, lookup, announcements, catalog, cold, policies, liveness);
 		this.runtime = new Runtime(state, sessions, liveness, cold, delivery);
@@ -152,9 +158,13 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 			liveness.resume(clock.now());
 		}
 		cold.loadColdStubs();
-		Set<String> owned = cold.ownerKeys();
-		state.registrations().forEach(registration -> owned.add(Owners.keyOf(registration)));
-		state.owners().retain(owned);
+		if (!state.owners().isEmpty()) {
+			Set<String> owned = cold.ownerKeys();
+			state.registrations().forEach(registration -> owned.add(Owners.keyOf(registration)));
+			state.registry().getCatalog().forEach(contract -> owned.add(
+					Owners.contractKey(contract.getName(), ContractAddressing.fingerprint(contract))));
+			state.owners().retain(owned);
+		}
 		setDisconnectGraceSeconds(settings.sessionDisconnectGraceSeconds());
 		setDefaultCutoverGraceMillis(settings.cutoverGraceMillis());
 	}

@@ -182,6 +182,21 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 				required = false)
 		long heartbeat_interval_max_seconds() default 86400;
 
+		@AttributeDefinition(name = "Contracts in the catalog", description = "The most contracts the catalog takes. 0 or less sets no limit.", required = false)
+		int catalog_max_contracts() default 20_000;
+
+		@AttributeDefinition(name = "Contracts per principal", description = "The most contracts one principal may add to the catalog. 0 or less sets no limit.", required = false)
+		int catalog_principal_max_contracts() default 5_000;
+
+		@AttributeDefinition(name = "Payload models: size of the store (bytes)", description = "The most the broker's own store of "
+				+ "payload models takes; a model counts at least 4 KiB. When it is reached, models no contract of the "
+				+ "catalog uses go first, if they were handed in more than an hour ago. 0 or less sets no limit.", required = false)
+		long models_total_max_bytes() default 268435456;
+
+		@AttributeDefinition(name = "Payload models: size per principal (bytes)", description = "The same for what one principal handed in "
+				+ "since the start of the broker. 0 or less sets no limit.", required = false)
+		long models_principal_max_bytes() default 134217728;
+
 		@AttributeDefinition(
 				name = "Domain",
 				description = "The one tenant or topology this broker serves (SECURITY.md \u00a73), written "
@@ -219,6 +234,13 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 	/** Where payload models come from (#256); which one is the configuration's (models.target). */
 	@Reference(name = "models")
 	private ModelSource models;
+
+	/**
+	 * The broker's own store, whichever source it asks: providers hand their
+	 * models in there. It learns from the broker what it may drop.
+	 */
+	@Reference
+	private EmbeddedModelStore embedded;
 
 	/**
 	 * Event sinks as a whiteboard: every registered {@link EventSink}
@@ -333,9 +355,12 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 					config.liveness_sweep_seconds(),
 					config.cutover_grace_seconds() * 1000L,
 					config.domain(),
-					new BrokerLimits(config.heartbeat_interval_max_seconds()));
+					new BrokerLimits(config.heartbeat_interval_max_seconds(), config.catalog_max_contracts(),
+							config.catalog_principal_max_contracts(), config.models_total_max_bytes(),
+							config.models_principal_max_bytes()));
 			DdsrBrokerImpl broker = new DdsrBrokerImpl(settings, lookup, this::fanOut);
 			broker.useModels(models, config.models_strict());
+			embedded.limitedBy(settings.limits(), broker::modelsInUse);
 			this.delegate = broker;
 			broker.activate();
 			// Registered separately and by hand, because its one property
@@ -363,6 +388,7 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 		runtime = null;
 		closeQuietly(cleanShutdown);
 		cleanShutdown = null;
+		embedded.unlimited();
 		DdsrBrokerImpl broker = delegate;
 		delegate = null;
 		if (broker != null) {

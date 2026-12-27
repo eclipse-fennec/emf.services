@@ -18,15 +18,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -34,6 +39,8 @@ import java.util.stream.Stream;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.fennec.emf.osgi.fingerprint.FingerprintService;
+import org.eclipse.fennec.services.Principal;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.models.ModelDocument;
 import org.eclipse.fennec.services.models.ModelSource;
 import org.eclipse.fennec.services.models.ModelStore;
@@ -64,8 +71,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  * {@code ./broker-state.xmi}), beside the target first and then moved;
  * on activation the files are read back and their fingerprints computed
  * again. An empty directory keeps the models in memory only.
+ *
+ * <p>What it takes is limited by the broker ({@link #limitedBy}); when a
+ * limit is reached, models no contract uses make room.
  */
-@Component(service = { ModelSource.class, ModelStore.class }, property = ModelSource.PROPERTY + "=embedded")
+@Component(service = { ModelSource.class, ModelStore.class, EmbeddedModelStore.class }, property = ModelSource.PROPERTY + "=embedded")
 @Designate(ocd = EmbeddedModelStore.Config.class)
 public final class EmbeddedModelStore implements ModelStore {
 
@@ -93,6 +103,23 @@ public final class EmbeddedModelStore implements ModelStore {
 	/** nsURI, then fingerprint. */
 	private final Map<String, Map<String, ModelDocument>> models = new ConcurrentHashMap<>();
 
+	/** One hand-in: who, and when it was last repeated. */
+	private record HandedIn(ModelDocument document, long size, String owner, Instant at) {
+	}
+
+	/** Everything in {@link #models}, in the order it was handed in; its own lock. */
+	private final Map<String, HandedIn> handedIn = new LinkedHashMap<>();
+
+	private static final long SMALLEST = 4096;
+
+	private static final Duration WAITS_FOR_ITS_CONTRACT = Duration.ofHours(1);
+
+	private final SteadyClock clock;
+
+	private BrokerLimits limits;
+
+	private Supplier<ModelsInUse> inUse;
+
 	/** The version of each nsURI handed in last: what an unpinned question gets. */
 	private final Map<String, String> latest = new ConcurrentHashMap<>();
 
@@ -108,6 +135,11 @@ public final class EmbeddedModelStore implements ModelStore {
 	}
 
 	EmbeddedModelStore(Function<EPackage, String> fingerprints, Path directory) {
+		this(fingerprints, directory, new SteadyClock());
+	}
+
+	EmbeddedModelStore(Function<EPackage, String> fingerprints, Path directory, SteadyClock clock) {
+		this.clock = clock;
 		this.fingerprints = fingerprints;
 		this.directory = directory;
 		restore();
@@ -128,7 +160,10 @@ public final class EmbeddedModelStore implements ModelStore {
 		}
 		for (Path file : files) {
 			try {
-				keep(Files.readAllBytes(file));
+				ModelDocument kept = keep(documentOf(Files.readAllBytes(file)));
+				// Whoever publishes again after the start needs time to do so.
+				handedIn.put(ModelsInUse.key(kept.nsURI(), kept.fingerprint()), new HandedIn(kept, sizeOf(kept), null,
+						clock.now()));
 			} catch (IOException | RuntimeException unreadable) {
 				skip(file, unreadable);
 			}
@@ -158,9 +193,116 @@ public final class EmbeddedModelStore implements ModelStore {
 
 	@Override
 	public ModelDocument store(byte[] ecore) {
-		ModelDocument kept = keep(ecore);
-		write(kept);
-		return kept;
+		ModelDocument sent = documentOf(ecore);
+		synchronized (handedIn) {
+			String key = ModelsInUse.key(sent.nsURI(), sent.fingerprint());
+			HandedIn before = handedIn.get(key);
+			String owner = before == null ? callerKey() : before.owner();
+			if (before == null) {
+				makeRoom(sizeOf(sent), owner);
+			}
+			ModelDocument kept = keep(sent);
+			// Last in the map is last handed in.
+			handedIn.remove(key);
+			handedIn.put(key, new HandedIn(kept, sizeOf(kept), owner, clock.now()));
+			write(kept);
+			return kept;
+		}
+	}
+
+	/** Who hands in, for the limit per principal; {@code null} for nobody verified. */
+	private static String callerKey() {
+		Principal caller = CallPrincipal.current();
+		return caller == null ? null : caller.getSubject() + " of " + caller.getIssuer();
+	}
+
+	/**
+	 * What limits the store, from the broker: how much it takes, and which
+	 * models the catalog needs. Without a broker nothing is limited.
+	 */
+	void limitedBy(BrokerLimits limits, Supplier<ModelsInUse> inUse) {
+		synchronized (handedIn) {
+			this.limits = limits;
+			this.inUse = inUse;
+		}
+	}
+
+	/** The broker that said the limits is gone. */
+	void unlimited() {
+		limitedBy(null, null);
+	}
+
+	private void makeRoom(long size, String owner) {
+		if (limits == null || fits(size, owner)) {
+			return;
+		}
+		dropUnused();
+		if (!fits(size, null)) {
+			throw new IllegalArgumentException("the store of payload models is full, it takes "
+					+ limits.modelBytes() + " bytes (" + BrokerLimits.MODEL_BYTES + ")");
+		}
+		if (!fits(size, owner)) {
+			throw new IllegalArgumentException(owner + " has handed in as many payload models as one principal may, "
+					+ limits.modelBytesPerPrincipal() + " bytes (" + BrokerLimits.MODEL_BYTES_PER_PRINCIPAL + ")");
+		}
+	}
+
+	private boolean fits(long size, String owner) {
+		long all = 0;
+		long owned = 0;
+		for (HandedIn model : handedIn.values()) {
+			all += model.size();
+			owned += owner != null && owner.equals(model.owner()) ? model.size() : 0;
+		}
+		return all + size <= limits.modelBytes() && (owner == null || owned + size <= limits.modelBytesPerPrincipal());
+	}
+
+	/** A small document costs its file and its objects too. */
+	private static long sizeOf(ModelDocument document) {
+		return Math.max(document.ecore().length, SMALLEST);
+	}
+
+	/**
+	 * Drops what no contract uses, directly or through another model. A
+	 * model comes before its contract, so what was handed in a moment ago is
+	 * waiting for it.
+	 */
+	private void dropUnused() {
+		ModelsInUse used = inUse.get().with(handedIn.values().stream().map(HandedIn::document).toList());
+		Instant recent = clock.now().minus(WAITS_FOR_ITS_CONTRACT);
+		int before = handedIn.size();
+		handedIn.values().removeIf(model -> {
+			ModelDocument document = model.document();
+			if (!model.at().isBefore(recent) || used.contains(document.nsURI(), document.fingerprint())) {
+				return false;
+			}
+			forget(document);
+			return true;
+		});
+		LOG.info(() -> "[DDSR] " + (before - handedIn.size()) + " payload model(s) no contract uses were dropped");
+	}
+
+	private void forget(ModelDocument document) {
+		String nsURI = document.nsURI();
+		Map<String, ModelDocument> versions = models.get(nsURI);
+		versions.remove(document.fingerprint());
+		if (versions.isEmpty()) {
+			models.remove(nsURI);
+			latest.remove(nsURI);
+		} else if (document.fingerprint().equals(latest.get(nsURI))) {
+			handedIn.values().stream().map(HandedIn::document)
+					.filter(other -> other != document && other.nsURI().equals(nsURI))
+					.reduce((earlier, later) -> later)
+					.ifPresent(last -> latest.put(nsURI, last.fingerprint()));
+		}
+		if (directory != null) {
+			Path file = fileOf(document);
+			try {
+				Files.deleteIfExists(file);
+			} catch (IOException stuck) {
+				LOG.log(Level.WARNING, "[DDSR] payload model " + file + " could not be deleted", stuck);
+			}
+		}
 	}
 
 	/**
@@ -173,16 +315,22 @@ public final class EmbeddedModelStore implements ModelStore {
 		if (directory == null) {
 			return;
 		}
-		Path file = directory.resolve(fileName(document) + SUFFIX);
-		if (Files.isRegularFile(file)) {
-			return;
-		}
+		Path file = fileOf(document);
 		try {
+			if (Files.isRegularFile(file)) {
+				// The order of the files is the order of handing in.
+				Files.setLastModifiedTime(file, FileTime.from(Instant.now()));
+				return;
+			}
 			KeptFile.write(file, document.ecore());
 		} catch (IOException unwritable) {
 			LOG.log(Level.WARNING, "[DDSR] payload model " + document.nsURI() + " not written to " + directory
 					+ "; it is gone when the broker restarts", unwritable);
 		}
+	}
+
+	private Path fileOf(ModelDocument document) {
+		return directory.resolve(fileName(document) + SUFFIX);
 	}
 
 	/** One name per nsURI and fingerprint, safe on every file system. */
@@ -196,19 +344,22 @@ public final class EmbeddedModelStore implements ModelStore {
 		}
 	}
 
-	/** Keeps a document in memory; the one kept before when it is not new. */
-	private ModelDocument keep(byte[] ecore) {
+	private ModelDocument documentOf(byte[] ecore) {
 		EPackage ePackage = packageOf(ecore);
 		String fingerprint = fingerprints.apply(ePackage);
 		if (fingerprint == null || fingerprint.isBlank()) {
 			throw new IllegalArgumentException("no fingerprint could be computed for " + ePackage.getNsURI());
 		}
-		ModelDocument document = new ModelDocument(ePackage.getNsURI(), fingerprint, ecore, ORIGIN);
-		ModelDocument kept = models.computeIfAbsent(ePackage.getNsURI(), nsURI -> new ConcurrentHashMap<>())
-				.putIfAbsent(fingerprint, document);
-		latest.put(ePackage.getNsURI(), fingerprint);
+		return new ModelDocument(ePackage.getNsURI(), fingerprint, ecore, ORIGIN);
+	}
+
+	/** Keeps a document in memory; the one kept before when it is not new. */
+	private ModelDocument keep(ModelDocument document) {
+		ModelDocument kept = models.computeIfAbsent(document.nsURI(), nsURI -> new ConcurrentHashMap<>())
+				.putIfAbsent(document.fingerprint(), document);
+		latest.put(document.nsURI(), document.fingerprint());
 		if (kept == null) {
-			LOG.info(() -> "[DDSR] payload model " + ePackage.getNsURI() + " kept as " + fingerprint);
+			LOG.info(() -> "[DDSR] payload model " + document.nsURI() + " kept as " + document.fingerprint());
 		}
 		return kept != null ? kept : document;
 	}

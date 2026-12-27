@@ -46,7 +46,10 @@ import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.impl.EFactoryImpl;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
@@ -297,6 +300,22 @@ class GuardedDocumentTest {
 		assertThat(read(nested(GuardedResource.MAX_DEPTH - 2))).hasSize(1);
 
 		assertThatThrownBy(() -> read(nested(40_000))).isInstanceOf(XmiCodecException.class);
+	}
+
+	/** The limits of the JDK's own parser differ between Java versions; what a broker stores is large. */
+	@Test
+	void aLargeStoredDocumentIsRead() throws IOException {
+		String one = "<children message=\"" + "x".repeat(900) + "\"/>";
+		String document = HEAD + "<s:Diagnostic>" + "<children>".repeat(300) + "</children>".repeat(300)
+				+ one.repeat(3_000) + "<children message=\""
+				+ "y".repeat(700_000) + "\"/></s:Diagnostic></xmi:XMI>";
+		ResourceSet confined = new ConfinedResourceSet();
+		confined.getPackageRegistry().put(ServicesPackage.eNS_URI, ServicesPackage.eINSTANCE);
+		Resource stored = confined.createResource(URI.createURI("stored.xmi"));
+
+		stored.load(new ByteArrayInputStream(document.getBytes(StandardCharsets.UTF_8)), null);
+
+		assertThat(((Diagnostic) stored.getContents().get(0)).getChildren()).hasSize(3_002);
 	}
 
 	private static String nested(int depth) {

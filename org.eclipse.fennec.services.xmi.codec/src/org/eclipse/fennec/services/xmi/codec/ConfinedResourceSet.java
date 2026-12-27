@@ -59,6 +59,7 @@ public final class ConfinedResourceSet extends ResourceSetImpl {
 	private static XMIResource guarded(URI uri) {
 		XMIResource resource = new GuardedResource(uri, MAX_DEPTH);
 		resource.getDefaultLoadOptions().put(XMLResource.OPTION_PARSER_FEATURES, WireParsers.FEATURES);
+		resource.getDefaultLoadOptions().put(XMLResource.OPTION_USE_PARSER_POOL, WireParsers.unshared());
 		return resource;
 	}
 

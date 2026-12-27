@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -27,7 +26,6 @@ import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
-import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
@@ -249,7 +247,7 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 	 * bridge would register another, and neither requires a change here
 	 * or in {@link DdsrBrokerImpl}.
 	 */
-	private final List<EventSink> eventSinks = new CopyOnWriteArrayList<>();
+	private final EventSinks eventSinks = new EventSinks();
 
 	/**
 	 * Written by the activation thread, read by request threads —
@@ -313,24 +311,6 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 		links.removed(link);
 	}
 
-	/**
-	 * Fans one event out to whatever is currently registered. Passed to
-	 * the broker as a stable sink so subscribers can come and go without
-	 * the broker knowing.
-	 * <p>
-	 * Each sink is isolated: one that throws — against its contract —
-	 * must not stop the others from being served.
-	 */
-	private void fanOut(ServiceEvent event) {
-		for (EventSink sink : eventSinks) {
-			try {
-				sink.publish(event);
-			} catch (RuntimeException sinkFailure) {
-				LOG.warning("[DDSR] event sink failed, continuing: " + sinkFailure);
-			}
-		}
-	}
-
 	@Activate
 	void activate(BundleContext context, Config config) {
 		try {
@@ -358,7 +338,7 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 					new BrokerLimits(config.heartbeat_interval_max_seconds(), config.catalog_max_contracts(),
 							config.catalog_principal_max_contracts(), config.models_total_max_bytes(),
 							config.models_principal_max_bytes()));
-			DdsrBrokerImpl broker = new DdsrBrokerImpl(settings, lookup, this::fanOut);
+			DdsrBrokerImpl broker = new DdsrBrokerImpl(settings, lookup, eventSinks);
 			broker.useModels(models, config.models_strict());
 			embedded.limitedBy(settings.limits(), broker::modelsInUse);
 			this.delegate = broker;

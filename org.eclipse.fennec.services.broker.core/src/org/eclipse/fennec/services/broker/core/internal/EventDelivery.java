@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
+import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -73,26 +74,42 @@ final class EventDelivery implements AutoCloseable {
 	 */
 	static final int CAPACITY = 1000;
 
-	/** Ends the dispatcher without being delivered; never null-checked by accident. */
-	private static final ServiceEvent POISON = org.eclipse.fennec.services.ServicesFactory.eINSTANCE
-			.createServiceEvent();
+	/** How long a stop waits for what is still queued. */
+	private static final Duration CLOSING = Duration.ofSeconds(5);
+
+	/**
+	 * An event, and whether one before it was lost. The sinks are told
+	 * there and not earlier: a consumer that re-reads and then hears of
+	 * something older than the loss would undo what it just learned.
+	 */
+	private record Queued(ServiceEvent event, boolean afterLoss) {
+	}
+
+	/** Ends the dispatcher without being delivered. */
+	private static final Queued END = new Queued(null, false);
 
 	private final EventSink sink;
 
-	private final BlockingQueue<ServiceEvent> queue = new ArrayBlockingQueue<>(CAPACITY);
+	private final BlockingQueue<Queued> queue = new ArrayBlockingQueue<>(CAPACITY);
 
 	private final AtomicLong submitted = new AtomicLong();
 
-	private final AtomicLong delivered = new AtomicLong();
+	/** How many events are done with; its monitor tells whoever waits for that. */
+	private final Object progress = new Object();
+
+	private long delivered;
 
 	private final AtomicLong dropped = new AtomicLong();
 
-	/** Set when something was lost; cleared once the sinks have been told. */
+	/** Set when something was lost; cleared by whoever sees to it that the sinks are told. */
 	private final AtomicBoolean owesResync = new AtomicBoolean();
 
 	private volatile Thread dispatcher;
 
 	private volatile boolean closed;
+
+	/** The stop has waited long enough: what is still queued is given up. */
+	private volatile boolean abandoned;
 
 	EventDelivery(EventSink sink) {
 		this.sink = sink != null ? sink : EventSink.NOOP;
@@ -110,7 +127,8 @@ final class EventDelivery implements AutoCloseable {
 		}
 		start();
 		submitted.incrementAndGet();
-		if (!queue.offer(event)) {
+		boolean afterLoss = owesResync.getAndSet(false);
+		if (!queue.offer(new Queued(event, afterLoss))) {
 			long total = dropped.incrementAndGet();
 			// The subscribers cannot notice this by themselves, so the
 			// broker owes them the one recovery there is: re-read.
@@ -130,14 +148,29 @@ final class EventDelivery implements AutoCloseable {
 	 * enough" is the kind of test that passes for the wrong reason.
 	 */
 	void awaitIdle() {
+		awaitIdle(Duration.ofMinutes(1));
+	}
+
+	/** @return whether it was, within this time */
+	private boolean awaitIdle(Duration limit) {
 		long target = submitted.get() - dropped.get();
-		while (delivered.get() < target) {
-			Thread current = dispatcher;
-			if (current == null || !current.isAlive()) {
-				return; // nothing is going to move it along any more
+		long end = System.nanoTime() + limit.toNanos();
+		synchronized (progress) {
+			while (delivered < target) {
+				Thread current = dispatcher;
+				long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+				if (current == null || !current.isAlive() || left <= 0) {
+					return false; // nothing is going to move it along any more
+				}
+				try {
+					progress.wait(left);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					return false;
+				}
 			}
-			Thread.onSpinWait();
 		}
+		return true;
 	}
 
 	long droppedCount() {
@@ -146,25 +179,6 @@ final class EventDelivery implements AutoCloseable {
 
 	boolean owesResync() {
 		return owesResync.get();
-	}
-
-	/**
-	 * Tells the sink to have its subscribers re-read, once per loss.
-	 *
-	 * <p>The flag is cleared BEFORE the call, not after: a sink that
-	 * fails to pass the signal on is expected to remember it itself, and
-	 * clearing afterwards would mean a sink that throws here gets asked
-	 * again on every single event from then on.
-	 */
-	private void tellThemToResync() {
-		if (!owesResync.compareAndSet(true, false)) {
-			return;
-		}
-		try {
-			sink.resyncRequired();
-		} catch (RuntimeException sinkFailure) {
-			LOG.log(Level.WARNING, "[DDSR] a sink threw while being told to resync", sinkFailure);
-		}
 	}
 
 	private synchronized void start() {
@@ -180,34 +194,42 @@ final class EventDelivery implements AutoCloseable {
 	}
 
 	private void run() {
-		while (true) {
-			ServiceEvent event;
+		while (!abandoned) {
+			Queued next;
 			try {
-				event = queue.take();
+				next = queue.take();
 			} catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
 				return;
 			}
-			if (event == POISON) {
+			if (next == END) {
 				return;
 			}
-			try {
-				// Before the next event, not after: a consumer that
-				// re-reads and then applies what follows ends up correct,
-				// one that applies first and re-reads afterwards can undo
-				// what it just learned.
-				tellThemToResync();
-				sink.publish(event);
-			} catch (RuntimeException sinkFailure) {
-				// A sink must not throw, and we do not trust it to keep
-				// that promise: the change behind this event is committed
-				// and saved, and one bad subscriber may not stop the
-				// others from hearing about it.
-				LOG.log(Level.WARNING, "[DDSR] a sink threw while receiving "
-						+ event.getType().getLiteral(), sinkFailure);
-			} finally {
-				delivered.incrementAndGet();
+			if (next.afterLoss()) {
+				tell("being told to resync", sink::resyncRequired);
 			}
+			tell("receiving " + next.event().getType().getLiteral(), () -> sink.publish(next.event()));
+			if (queue.isEmpty() && owesResync.getAndSet(false)) {
+				// The loss was the last thing that happened so far.
+				tell("being told to resync", sink::resyncRequired);
+			}
+			synchronized (progress) {
+				delivered++;
+				progress.notifyAll();
+			}
+		}
+	}
+
+	/**
+	 * A sink must not throw, and we do not trust it to keep that promise:
+	 * the change behind an event is committed and saved, and one bad
+	 * subscriber may not stop the others from hearing about it. Errors
+	 * count too, there is no second thread that would go on.
+	 */
+	private static void tell(String what, Runnable call) {
+		try {
+			call.run();
+		} catch (Throwable sinkFailure) {
+			LOG.log(Level.WARNING, "[DDSR] a sink threw while " + what, sinkFailure);
 		}
 	}
 
@@ -216,7 +238,8 @@ final class EventDelivery implements AutoCloseable {
 	 *
 	 * <p>Draining rather than dropping: these events are about changes
 	 * that are already saved, and a subscriber that is still connected
-	 * during a shutdown has every right to hear about them.
+	 * during a shutdown has every right to hear about them. Only for a few
+	 * seconds, though: a stop has to end.
 	 */
 	@Override
 	public void close() {
@@ -231,12 +254,16 @@ final class EventDelivery implements AutoCloseable {
 		if (current == null) {
 			return;
 		}
-		awaitIdle();
-		if (!queue.offer(POISON)) {
+		if (awaitIdle(CLOSING)) {
+			queue.offer(END);
+		} else {
+			abandoned = true;
 			current.interrupt();
+			LOG.warning("[DDSR] stopped with " + queue.size() + " event(s) not delivered: a subscriber takes too long."
+					+ " Consumers read again when they are connected again.");
 		}
 		try {
-			current.join(TimeUnit.SECONDS.toMillis(5));
+			current.join(TimeUnit.SECONDS.toMillis(1));
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();
 		}

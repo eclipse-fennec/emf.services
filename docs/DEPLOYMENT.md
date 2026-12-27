@@ -128,7 +128,7 @@ docker run -d --name ddsr-broker \
 | Variable | Default | Meaning |
 |---|---|---|
 | `DDSR_MQTT_URL` | *(empty)* | Where lifecycle events are published. **Empty means no MQTT at all**: the transport registers no sink, logs one line saying so, and the broker serves its events over SSE alone. |
-| `DDSR_MQTT_TOPIC_PREFIX` | `ddsr/events` | Events go to `<prefix>/<interface>`. A frozen wire name until #4 — change it only if both sides of your deployment agree. |
+| `DDSR_MQTT_TOPIC_PREFIX` | `ddsr/events` | The one topic all events go to. A frozen wire name until #4 — change it only if both sides of your deployment agree. |
 | `DDSR_MQTT_CLIENT_ID` | *(empty)* | MQTT client identifier. Empty means `ddsr-broker-` plus the first eight characters of the framework's UUID — new with every start, and never the same for two brokers, which would otherwise disconnect each other. Name one only if your MQTT broker's access rules are written against client ids. |
 | `DDSR_MQTT_EVENT_SOURCE` | `/fennec/services/broker` | The CloudEvents `source` of every event this broker sends — what a reader uses to tell two brokers apart. |
 | `DDSR_MQTT_VERSION` | `3` | Which MQTT the broker speaks to the MQTT broker: `3` (3.1.1) or `5`. Subscribers need not speak the same. |

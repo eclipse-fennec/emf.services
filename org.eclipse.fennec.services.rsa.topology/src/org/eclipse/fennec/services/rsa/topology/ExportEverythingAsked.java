@@ -13,14 +13,12 @@
 
 package org.eclipse.fennec.services.rsa.topology;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,7 +28,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.fennec.services.common.RetryLaterException;
+import org.eclipse.fennec.services.common.FennecNode;
+import org.eclipse.fennec.services.rsa.upkeep.Attempts;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceReference;
@@ -80,8 +79,9 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * that is not there refuses the connection — and none of them changes
  * the service, so waiting for a change of the service waited for a
  * restart. When the answer names a time to come back, the pause follows it
- * and does not double (#389). A refusal that stays is asked about every thirty seconds; the
- * admin says why each time, which is the signal it should be.
+ * and does not double (#389). The first
+ * failure is one line in the log; a refusal, and a failure that lasts, is
+ * a warning.
  */
 @Designate(ocd = TopologyPolicy.class)
 @Component(immediate = true, configurationPid = TopologyPolicy.PID,
@@ -105,16 +105,21 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		Object supported = properties.get("remote.configs.supported");
 		spokenByAdmin.put(admin, supported == null ? admin.getClass().getSimpleName()
 				: String.valueOf(supported));
-		exporter.execute(() -> exportThrough(admin));
+		run(() -> exportThrough(admin));
 	}
 
 	void removeAdmin(RemoteServiceAdmin admin) {
 		admins.remove(admin);
 		spokenByAdmin.remove(admin);
-		// Unbound after deactivate, where there is nothing left to forget.
-		if (!exporter.isShutdown()) {
-			exporter.execute(() -> failures.keySet().removeIf(asked -> asked.admin() == admin));
-		}
+		// Its exports went with it. Another admin of the same type has to
+		// find the service waiting, not exported.
+		run(() -> {
+			for (Asked asked : List.copyOf(questions.keySet())) {
+				if (asked.admin() == admin) {
+					withdraw(asked, questions.remove(asked));
+				}
+			}
+		});
 	}
 
 	/**
@@ -135,46 +140,49 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 */
 	private final Map<ServiceReference<Object>, Collection<ExportRegistration>> exported = new ConcurrentHashMap<>();
 
-	/**
-	 * Which admin has already been asked about which service.
-	 *
-	 * <p>Two events reach the export path routinely: a service
-	 * registering, and an admin arriving and being offered everything
-	 * that was waiting. Each sees what the other left, so asking without
-	 * the claim means exporting twice. Read and written on
-	 * {@link #exporter} only, which is why it needs no locking.
-	 */
-	private final Set<Asked> alreadyAsked = new HashSet<>();
-
 	/** One admin's question about one service. */
 	private record Asked(RemoteServiceAdmin admin, ServiceReference<Object> reference) {
 	}
 
-	/**
-	 * How often each failed question has failed in a row, and so which
-	 * retry is the current one. A retry that finds another count here was
-	 * overtaken — by a change of the service, by a success, by the policy
-	 * applied anew — and does nothing. Read and written on
-	 * {@link #exporter} only.
-	 */
-	private final Map<Asked, Failed> failures = new HashMap<>();
-
-	/**
-	 * @param attempts how often it failed in a row
-	 * @param unexplained how often since somebody last said when to come
-	 *        back; only these make the pause longer (#401)
-	 */
-	record Failed(int attempts, int unexplained) {
+	/** What came of it. */
+	private static final class Answer {
+		/** What this admin exported, all of it in the service's collection as well. */
+		List<ExportRegistration> registrations = List.of();
+		/** Set while the last answer was a failure. */
+		Attempts attempts;
 	}
 
+	/**
+	 * Which admin has already been asked about which service, and what it
+	 * said.
+	 *
+	 * <p>Two events reach the export path routinely: a service
+	 * registering, and an admin arriving and being offered everything
+	 * that was waiting. Each sees what the other left, so asking without
+	 * this note means exporting twice. A note that is no longer the one
+	 * here belongs to a question that was overtaken — by a change of the
+	 * service, by the policy applied anew — and whoever holds it does
+	 * nothing. Read and written on {@link #exporter} only, which is why it
+	 * needs no locking.
+	 */
+	private final Map<Asked, Answer> questions = new HashMap<>();
+
+	/** What each service asked for when the admins were asked about it. On {@link #exporter} only. */
+	private final Map<ServiceReference<Object>, List<Object>> demands = new HashMap<>();
+
+	/** The properties that say how a service wants to be exported; when they change, it is exported anew. */
+	private static final List<String> DEMANDS = List.of(RemoteConstants.SERVICE_EXPORTED_INTERFACES,
+			RemoteConstants.SERVICE_EXPORTED_CONFIGS, RemoteConstants.SERVICE_EXPORTED_INTENTS,
+			RemoteConstants.SERVICE_EXPORTED_INTENTS_EXTRA);
+
 	/** The pause before the first retry; doubled for each one after it. */
-	long firstRetryMillis = TimeUnit.SECONDS.toMillis(1);
+	long firstRetryMillis = Attempts.Pace.DEFAULT.firstMillis();
 
 	/** The longest pause between two retries. */
-	long longestRetryMillis = TimeUnit.SECONDS.toMillis(30);
+	long longestRetryMillis = Attempts.Pace.DEFAULT.longestMillis();
 
 	/** The shortest pause when the broker asked to come back later; up to half of it is added at random. */
-	long askedRetryMillis = TimeUnit.SECONDS.toMillis(2);
+	long askedRetryMillis = Attempts.Pace.DEFAULT.askedMillis();
 
 	/** The one thread every export, update, retry and claim runs on. */
 	private final ScheduledThreadPoolExecutor exporter = new ScheduledThreadPoolExecutor(1, task -> {
@@ -192,9 +200,15 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 
 	private BundleContext context;
 
+	private String policy;
+
 	@Activate
-	void activate(BundleContext context, TopologyPolicy policy) throws InvalidSyntaxException {
+	void activate(BundleContext context, TopologyPolicy policy, Map<String, Object> properties)
+			throws InvalidSyntaxException {
 		this.context = context;
+		if (properties.get(FennecNode.PROPERTY) instanceof String node) {
+			run(() -> Thread.currentThread().setName("fennec-rsa-topology-export-" + node));
+		}
 		apply(policy);
 	}
 
@@ -203,17 +217,21 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	 * delivered a second time while the framework started. Taking it
 	 * here rather than letting the component be destroyed and rebuilt is
 	 * what keeps an export that is running at that moment from finding
-	 * its provider dead (#107).
+	 * its provider dead (#107). And what does not change the policy does
+	 * not take anything back.
 	 */
 	@Modified
 	void modified(TopologyPolicy policy) throws InvalidSyntaxException {
-		stop();
-		apply(policy);
+		if (!policy.policy().equals(this.policy)) {
+			stop();
+			apply(policy);
+		}
 	}
 
 	private void apply(TopologyPolicy policy) throws InvalidSyntaxException {
-		LOG.info("[DDSR] topology policy is " + policy.policy());
-		if (TopologyPolicy.MANUAL.equals(policy.policy())) {
+		this.policy = policy.policy();
+		LOG.info("[DDSR] topology policy is " + this.policy);
+		if (TopologyPolicy.MANUAL.equals(this.policy)) {
 			return;
 		}
 		tracker = new ServiceTracker<>(context,
@@ -237,10 +255,31 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		}
 		exported.values().forEach(ExportEverythingAsked::close);
 		exported.clear();
-		exporter.execute(() -> {
-			alreadyAsked.clear();
-			failures.clear();
+		run(() -> {
+			questions.forEach(this::withdraw);
+			questions.clear();
+			demands.clear();
 		});
+	}
+
+	/** Hands something to the export thread; dropped when the component is gone. */
+	private void run(Runnable task) {
+		later(task, 0);
+	}
+
+	private void later(Runnable task, long millis) {
+		try {
+			exporter.schedule(() -> {
+				try {
+					task.run();
+				} catch (RuntimeException | LinkageError failure) {
+					// An executor keeps this to itself otherwise.
+					LOG.log(Level.WARNING, "[DDSR] the topology manager failed at an export", failure);
+				}
+			}, millis, TimeUnit.MILLISECONDS);
+		} catch (RejectedExecutionException shutDown) {
+			// The component is going; nothing is exported after it.
+		}
 	}
 
 	/**
@@ -257,31 +296,30 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 	public Collection<ExportRegistration> addingService(ServiceReference<Object> reference) {
 		Collection<ExportRegistration> registrations = new CopyOnWriteArrayList<>();
 		exported.put(reference, registrations);
-		exporter.execute(() -> exportEverywhere(reference, registrations));
+		run(() -> exportEverywhere(reference, registrations));
 		return registrations;
 	}
 
 	private void exportEverywhere(ServiceReference<Object> reference, Collection<ExportRegistration> registrations) {
-		boolean failed = false;
+		if (!stillTracked(reference, registrations)) {
+			return;
+		}
+		demands.put(reference, demandsOf(reference));
 		for (RemoteServiceAdmin admin : admins) {
 			// Every admin is asked: each serves one configuration type,
 			// and a service that names none should be exported by all of
 			// them - which is what a promiscuous topology manager means.
-			failed |= !exportThrough(admin, reference, registrations);
+			exportThrough(admin, reference, registrations);
 		}
 		if (!stillTracked(reference, registrations)) {
 			return;
 		}
 		if (!registrations.isEmpty()) {
 			LOG.info("[DDSR] exported " + reference);
-		} else if (failed) {
-			// The admin already said why. What is left to say is that
-			// this is not the end: it is asked again on its own, and when
-			// the service changes, and another admin arriving is asked as
-			// well.
-			LOG.info("[DDSR] nothing exports " + reference + " — the export failed, and it is tried again "
-					+ "on its own");
-		} else {
+		} else if (questions.entrySet().stream().noneMatch(
+				asked -> asked.getKey().reference().equals(reference) && asked.getValue().attempts != null)) {
+			// What failed has been said, with the time of the next attempt.
+			//
 			// No admin speaks the configuration type this service asked
 			// for. It stays tracked all the same, because an admin is a
 			// component like any other and may simply not be up yet; when
@@ -359,136 +397,135 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		if (!stillTracked(reference, registrations)) {
 			return true;
 		}
-		// One admin exports one service once. Without the claim, a service
+		// One admin exports one service once. Without the note, a service
 		// registering while an admin arrives was exported twice through the
 		// same admin — two endpoints and two announcements for one service
 		// (#124).
 		Asked asked = new Asked(admin, reference);
-		if (!alreadyAsked.add(asked)) {
+		if (questions.containsKey(asked)) {
 			return true;
 		}
-		Collection<ExportRegistration> answer;
-		try {
-			answer = admin.exportService(reference, null);
-		} catch (RuntimeException failure) {
-			// One service that cannot be exported must not stop the
-			// others, and the reason has to be visible.
-			LOG.log(Level.WARNING, "[DDSR] exporting " + reference + " failed", failure);
-			retryLater(asked, registrations, failure);
-			return false;
-		}
-		boolean failed = false;
-		Throwable reason = null;
-		for (ExportRegistration registration : answer) {
-			if (registration.getException() == null) {
-				registrations.add(registration);
-			} else {
-				// The admin reported it already; closing it is what
-				// releases whatever it holds. It is not kept, because
-				// what an admin failed to do is not something it took.
-				reason = registration.getException();
-				registration.close();
-				failed = true;
-			}
-		}
-		// A failure keeps its claim, the way a declined configuration type
-		// does. Giving it back would have the next event in the queue ask
-		// again at once — a service registering while an admin arrives
-		// then failed twice. What asks again is the retry, after a pause
-		// (#338), or a change to the service, which drops the claims of a
-		// service nothing exports, and that is now reached: a failure is
-		// no longer in the collection, so it no longer looks exported
-		// (#164).
-		if (!stillTracked(reference, registrations)) {
-			// The service left, or the policy was applied anew, while the
-			// admin was exporting it. Nothing will close this later. The
-			// claim stays: whoever stopped tracking it has queued its own
-			// cleanup behind this task, and dropping it here would let a
-			// task queued in between export the same service again.
-			close(registrations);
-			registrations.clear();
-			return !failed;
-		}
-		if (failed) {
-			retryLater(asked, registrations, reason);
-		} else {
-			failures.remove(asked);
-		}
-		return !failed;
+		Answer answer = new Answer();
+		questions.put(asked, answer);
+		return ask(asked, answer, registrations);
 	}
 
 	/**
-	 * Asks the same admin about the same service again, later.
-	 *
-	 * <p>The claim stays until then, so nothing else asks in between; the
-	 * retry gives it back and asks itself. It runs only while it is still
-	 * the current one: a change of the service, which asks anew at once,
-	 * or the service, the admin or the policy going, all leave it with
-	 * nothing to do.
+	 * Puts the question. What failed is asked about again, later: the note
+	 * stays until then, so nothing else asks in between.
 	 */
-	private void retryLater(Asked asked, Collection<ExportRegistration> registrations, Throwable reason) {
-		// A broker that is there but not ready yet says when to come back (#389);
-		// waiting longer each time is for the ones that say nothing.
-		OptionalLong told = RetryLaterException.pauseAfter(reason, askedRetryMillis, longestRetryMillis);
-		Failed before = failures.getOrDefault(asked, new Failed(0, 0));
-		Failed failed = new Failed(before.attempts() + 1, told.isPresent() ? 0 : before.unexplained() + 1);
-		failures.put(asked, failed);
-		int attempt = failed.attempts();
-		long delay = told.orElseGet(() -> retryDelay(failed.unexplained()));
-		if (attempt > 1) {
-			LOG.fine(() -> "[DDSR] exporting " + asked.reference() + " failed " + attempt
-					+ " times in a row — tried again in " + TimeUnit.MILLISECONDS.toSeconds(delay) + " s");
-		}
+	private boolean ask(Asked asked, Answer answer, Collection<ExportRegistration> registrations) {
+		List<ExportRegistration> exports = new ArrayList<>();
+		Throwable failure = null;
 		try {
-			exporter.schedule(() -> retry(asked, registrations, attempt), delay, TimeUnit.MILLISECONDS);
-		} catch (RejectedExecutionException shutDown) {
-			// The component is going; nothing is retried after it.
+			for (ExportRegistration registration : asked.admin().exportService(asked.reference(), null)) {
+				if (registration.getException() == null) {
+					exports.add(registration);
+				} else {
+					// Closing it is what releases whatever it holds. It is
+					// not kept, because what an admin failed to do is not
+					// something it took.
+					failure = registration.getException();
+					registration.close();
+				}
+			}
+		} catch (RuntimeException | LinkageError failed) {
+			// One service that cannot be exported must not stop the others.
+			failure = failed;
 		}
+		if (!exports.isEmpty() || failure == null) {
+			// Asked again because one interface of several failed, the
+			// others come back a second time. The new hand on them is taken
+			// before the old one lets go, so they stay up in between.
+			registrations.addAll(exports);
+			withdraw(asked, answer);
+			answer.registrations = exports;
+		}
+		if (!stillTracked(asked.reference(), registrations) || !admins.contains(asked.admin())) {
+			// The service or the admin left, or the policy was applied
+			// anew, while the admin was exporting. Nothing will close this
+			// later. The note stays: whoever left has queued its own
+			// cleanup behind this task, and dropping it here would let a
+			// task queued in between export the same service again.
+			withdraw(asked, answer);
+			registrations.removeAll(exports);
+			return failure == null;
+		}
+		if (failure == null) {
+			answer.attempts = null;
+			return true;
+		}
+		if (answer.attempts == null) {
+			answer.attempts = new Attempts();
+		}
+		long delay = answer.attempts.failed(LOG, "exporting " + asked.reference(), failure, new Attempts.Pace(
+				firstRetryMillis, longestRetryMillis, askedRetryMillis, Attempts.Pace.DEFAULT.patienceMillis()));
+		later(() -> retry(asked, answer, registrations), delay);
+		return false;
 	}
 
-	private void retry(Asked asked, Collection<ExportRegistration> registrations, int attempt) {
-		if (!failures.containsKey(asked) || failures.get(asked).attempts() != attempt || !admins.contains(asked.admin())
+	private void retry(Asked asked, Answer answer, Collection<ExportRegistration> registrations) {
+		if (questions.get(asked) != answer || !admins.contains(asked.admin())
 				|| !stillTracked(asked.reference(), registrations)) {
 			return;
 		}
-		alreadyAsked.remove(asked);
-		if (exportThrough(asked.admin(), asked.reference(), registrations) && !registrations.isEmpty()) {
-			LOG.info("[DDSR] exported " + asked.reference() + " — on attempt " + (attempt + 1));
+		int failures = answer.attempts.count();
+		if (ask(asked, answer, registrations) && !answer.registrations.isEmpty()) {
+			LOG.info("[DDSR] exported " + asked.reference() + " — on attempt " + (failures + 1));
 		}
 	}
 
-	/** The pause before retry number {@code attempt}: doubled each time, capped. */
-	long retryDelay(int attempt) {
-		long delay = firstRetryMillis;
-		for (int i = 1; i < attempt && delay < longestRetryMillis; i++) {
-			delay *= 2;
+	/** Closes what one admin exported for one service. */
+	private void withdraw(Asked asked, Answer answer) {
+		Collection<ExportRegistration> registrations = exported.get(asked.reference());
+		if (registrations != null) {
+			registrations.removeAll(answer.registrations);
 		}
-		return Math.min(delay, longestRetryMillis);
+		close(answer.registrations);
+		answer.registrations = List.of();
+	}
+
+	/** Forgets what the admins said about a service, and closes what they exported for it. */
+	private void withdrawAll(ServiceReference<Object> reference) {
+		for (Asked asked : List.copyOf(questions.keySet())) {
+			if (asked.reference().equals(reference)) {
+				withdraw(asked, questions.remove(asked));
+			}
+		}
+	}
+
+	private static List<Object> demandsOf(ServiceReference<Object> reference) {
+		return DEMANDS.stream().map(reference::getProperty)
+				.map(value -> value instanceof Object[] several ? List.of(several) : value == null ? "" : value)
+				.map(Object.class::cast)
+				.toList();
 	}
 
 	@Override
 	public void modifiedService(ServiceReference<Object> reference, Collection<ExportRegistration> registrations) {
-		exporter.execute(() -> modified(reference, registrations));
+		run(() -> modified(reference, registrations));
 	}
 
 	private void modified(ServiceReference<Object> reference, Collection<ExportRegistration> registrations) {
 		if (!stillTracked(reference, registrations)) {
 			return;
 		}
-		if (registrations.isEmpty()) {
-			// Nothing is exported yet, and the change may be exactly what
-			// makes it exportable: a service that named a configuration
-			// type nobody here spoke, reconfigured to one that is up.
-			// Every admin was already asked once and said no — that
-			// answer was about the old properties, so the claims go and
-			// the question is put again.
+		List<Object> asks = demandsOf(reference);
+		boolean asksDifferently = !asks.equals(demands.put(reference, asks));
+		if (asksDifferently || registrations.isEmpty()) {
+			// It wants another transport, other interfaces, other intents:
+			// what is up is not what it asks for any more. Or nothing is
+			// exported yet, and the change may be exactly what makes it
+			// exportable: a service that named a configuration type nobody
+			// here spoke, reconfigured to one that is up. Every admin has
+			// answered about the old properties, so the question is put
+			// again.
 			//
 			// Found with #98: the example provider asks to be exported
 			// over the transport its deployment names, which arrives as
 			// a configuration after the service is registered. Without
 			// this, it was never exported at all and nothing said why.
-			alreadyAsked.removeIf(asked -> asked.reference().equals(reference));
-			failures.keySet().removeIf(asked -> asked.reference().equals(reference));
+			withdrawAll(reference);
 			for (RemoteServiceAdmin admin : admins) {
 				exportThrough(admin, reference, registrations);
 			}
@@ -505,7 +542,7 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		for (ExportRegistration registration : registrations) {
 			try {
 				registration.update(null);
-			} catch (RuntimeException failure) {
+			} catch (RuntimeException | LinkageError failure) {
 				LOG.log(Level.WARNING, "[DDSR] updating the export of " + reference + " failed", failure);
 			}
 		}
@@ -518,14 +555,20 @@ public class ExportEverythingAsked implements ServiceTrackerCustomizer<Object, C
 		// it still waiting there finds it untracked and closes its own.
 		exported.remove(reference, registrations);
 		close(registrations);
-		exporter.execute(() -> {
-			alreadyAsked.removeIf(asked -> asked.reference().equals(reference));
-			failures.keySet().removeIf(asked -> asked.reference().equals(reference));
+		run(() -> {
+			withdrawAll(reference);
+			demands.remove(reference);
 		});
 		LOG.info("[DDSR] withdrew " + reference);
 	}
 
 	private static void close(Collection<ExportRegistration> registrations) {
-		registrations.forEach(ExportRegistration::close);
+		registrations.forEach(registration -> {
+			try {
+				registration.close();
+			} catch (RuntimeException | LinkageError failure) {
+				LOG.log(Level.WARNING, "[DDSR] withdrawing an export failed", failure);
+			}
+		});
 	}
 }

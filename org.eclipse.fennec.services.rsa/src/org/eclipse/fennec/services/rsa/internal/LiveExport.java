@@ -13,26 +13,26 @@
 
 package org.eclipse.fennec.services.rsa.internal;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
+import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
+import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery.Announcement;
+import org.eclipse.fennec.services.rsa.upkeep.InOrder;
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
 
 /**
- * A service that is being served and announced right now — once,
- * however many registrations point at it.
- *
- * <p>Exporting the same service twice under the same interface and
- * configuration type must not mount it twice: two applications on one
- * path is a conflict, and two announcements of one identity is the
- * broker seeing a restart that did not happen. So the second export
- * joins the first, and the endpoint stays up until the last registration
- * lets go. The specification allows sharing and no longer requires it;
- * here it is the only thing that works.
+ * A service that is being served and announced right now. How many
+ * registrations hold it is {@link SharedExports}' business.
  *
  * <p>The description is the first export's. A later export with other
  * overrides gets the same endpoint — it is the same endpoint.
@@ -41,79 +41,104 @@ final class LiveExport {
 
 	private static final Logger LOG = Logger.getLogger(LiveExport.class.getName());
 
+	/** What an endpoint says about itself: the description, and the properties the announcement carries. */
+	record Said(EndpointDescription description, List<Property> properties) {
+	}
+
 	private final ExportedEndpoint endpoint;
-	private final AutoCloseable announcement;
-	private final Runnable release;
-	private final Function<Map<String, ?>, EndpointDescription> describe;
-	private final AtomicInteger users = new AtomicInteger(1);
-	private volatile EndpointDescription description;
-	private volatile Runnable onLast = () -> {
-	};
+	private final Announcement announcement;
+	private final List<AutoCloseable> release;
+	private final Function<Map<String, ?>, Said> describe;
+	private final InOrder announcing = new InOrder();
+
+	private volatile Said said;
+
+	/** What the announcement carries. Only touched by what {@link #announcing} runs. */
+	private List<Property> announced;
 
 	/**
-	 * @param describe the description for a set of overrides — the same
+	 * @param release what to give back once nothing is served any more, in
+	 *        this order
+	 * @param describe what to say for a set of overrides — the same
 	 *        derivation the export was made with, so that an update says
 	 *        exactly what a fresh export would say
 	 */
-	LiveExport(EndpointDescription description, ExportedEndpoint endpoint, AutoCloseable announcement,
-			Runnable release, Function<Map<String, ?>, EndpointDescription> describe) {
-		this.description = description;
+	LiveExport(Said said, ExportedEndpoint endpoint, Announcement announcement,
+			List<AutoCloseable> release, Function<Map<String, ?>, Said> describe) {
+		this.said = said;
+		this.announced = said.properties();
 		this.endpoint = endpoint;
 		this.announcement = announcement;
-		this.release = release;
+		this.release = List.copyOf(release);
 		this.describe = describe;
 	}
 
 	EndpointDescription description() {
-		return description;
+		return said.description();
 	}
 
 	/**
 	 * Describe the endpoint again, from the service's current properties
 	 * and {@code overrides} — or the last overrides when {@code null}, as
 	 * the specification reads it. The endpoint itself does not move: what
-	 * changes is what is said about it.
+	 * changes is what is said about it, here and to other nodes.
 	 */
-	synchronized EndpointDescription update(Map<String, ?> overrides) {
-		description = describe.apply(overrides);
+	EndpointDescription update(Map<String, ?> overrides) {
+		EndpointDescription description;
+		synchronized (this) {
+			said = describe.apply(overrides);
+			description = said.description();
+		}
+		announcing.add(this::announce);
+		announcing.run();
 		return description;
 	}
 
-	/** What to do once the last registration has let go. */
-	void whenLast(Runnable action) {
-		this.onLast = action;
+	private void announce() {
+		List<Property> current = said.properties();
+		if (EcoreUtil.equals(announced, current)) {
+			return;
+		}
+		replace(endpoint.implementation().getProperties(), announced, current);
+		announcement.update();
+		announced = current;
 	}
 
-	void join() {
-		users.incrementAndGet();
+	/** Puts a service's own properties beside what the implementation says itself, which wins. */
+	static void replace(EList<Property> properties, List<Property> before, List<Property> now) {
+		Set<String> former = new HashSet<>();
+		before.forEach(property -> former.add(property.getName()));
+		properties.removeIf(property -> former.contains(property.getName()));
+		Set<String> taken = new HashSet<>();
+		properties.forEach(property -> taken.add(property.getName()));
+		now.stream().filter(property -> !taken.contains(property.getName()))
+				.map(EcoreUtil::copy)
+				.forEach(properties::add);
 	}
 
 	/**
-	 * One registration less. The last one takes the endpoint down —
-	 * withdraw first, then stop serving.
+	 * Withdraw first, then stop serving, whatever fails on the way.
 	 *
 	 * <p>That order is the whole of FR-P3: a consumer that has not heard
 	 * about the withdrawal yet must still find something answering at the
 	 * endpoint. The other way round is a request that fails for no reason
 	 * anyone can see.
 	 */
-	void leave() {
-		if (users.decrementAndGet() > 0) {
+	void takeDown() {
+		close(announcement, "withdrawing", description().getId());
+		close(endpoint, "taking down", description().getId());
+		release.forEach(held -> close(held, "letting go of", description().getId()));
+	}
+
+	/** Closes one thing; that it failed is logged and does not keep the others from being closed. */
+	static void close(AutoCloseable closeable, String doing, String what) {
+		if (closeable == null) {
 			return;
 		}
 		try {
-			announcement.close();
-		} catch (Exception failure) {
-			LOG.log(Level.WARNING, "[DDSR] withdrawing " + description.getId() + " failed", failure);
-		}
-		try {
-			endpoint.close();
-		} finally {
-			try {
-				release.run();
-			} finally {
-				onLast.run();
-			}
+			closeable.close();
+		} catch (Exception | LinkageError failure) {
+			LOG.log(Level.WARNING, "[DDSR] " + doing + " " + what + " failed", failure);
 		}
 	}
 }

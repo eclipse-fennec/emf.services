@@ -116,7 +116,7 @@ public class AmqpDiscoveryProvider implements ServiceDiscovery {
 	}
 
 	@Override
-	public AutoCloseable announce(ExportedEndpoint endpoint) {
+	public Announcement announce(ExportedEndpoint endpoint) {
 		return discovery().announce(endpoint);
 	}
 

@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.spi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -102,5 +103,31 @@ class OsgiPropertiesTest {
 		assertThat(OsgiProperties.toModel(null)).isEmpty();
 		assertThat(OsgiProperties.toOsgi(null)).isEmpty();
 		assertThat(OsgiProperties.toModel(Map.of())).isEmpty();
+	}
+
+	@Test
+	@DisplayName("what a service says in public goes to other nodes; private, runtime and secret properties do not")
+	void whatIsShared() {
+		Map<String, Object> properties = new HashMap<>(Map.of(
+				"region", "eu", "service.ranking", 5, "tags", List.of("a", "b"),
+				".internal", "x", "component.id", 3L, "greeter.target", "(a=b)", "service.pid", "p",
+				"Service.Exported.Interfaces", "*", "db.password", "geheim", "ddsr.contract", "Greeter"));
+		properties.put("objectClass", new String[] { "com.example.A" });
+		properties.put("letter", 'c');
+		properties.put("numbers", List.of(1, 2));
+		properties.put("fennec.local", "key");
+		properties.put("clientSecret", "geheim");
+
+		assertThat(OsgiProperties.sharedBy(OsgiProperties.shared(properties)))
+				.containsOnlyKeys("region", "service.ranking", "tags")
+				.containsEntry("service.ranking", 5)
+				.containsEntry("tags", new String[] { "a", "b" });
+	}
+
+	@Test
+	@DisplayName("the receiving side does not believe a name another node must not state")
+	void whatIsAccepted() {
+		assertThat(OsgiProperties.sharedBy(OsgiProperties.toModel(
+				Map.of("region", "eu", "service.imported", "no", "fennec.node", "devices")))).containsOnlyKeys("region");
 	}
 }

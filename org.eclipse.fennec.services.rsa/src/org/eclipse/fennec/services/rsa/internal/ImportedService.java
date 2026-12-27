@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.rsa.internal;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -57,6 +58,8 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 	private final ServiceProxyFactory proxies;
 	private final Consumer<ImportedService> onUpdate;
 	private final Consumer<ImportedService> forget;
+	/** Why there is no import; nothing else is set then. */
+	private final Throwable failure;
 	private final AtomicBoolean open = new AtomicBoolean(true);
 
 	private volatile EndpointDescription endpoint;
@@ -82,6 +85,26 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 		this.onUpdate = onUpdate;
 		this.forget = forget;
 		this.release = release;
+		this.failure = null;
+	}
+
+	private ImportedService(EndpointDescription endpoint, Throwable failure) {
+		this.endpoint = endpoint;
+		this.locator = null;
+		this.proxies = null;
+		this.onUpdate = null;
+		this.forget = null;
+		this.release = null;
+		this.failure = failure;
+	}
+
+	/** An import that did not happen, with the reason. */
+	static ImportedService failed(EndpointDescription endpoint, Throwable failure) {
+		return new ImportedService(endpoint, failure);
+	}
+
+	boolean isOpen() {
+		return failure == null && open.get();
 	}
 
 	/** The reference this import uses, or {@code null} if it has none. */
@@ -104,7 +127,7 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 	private static Dictionary<String, Object> propertiesOf(EndpointDescription endpoint) {
 		Dictionary<String, Object> properties = new Hashtable<>();
 		for (Map.Entry<String, Object> property : endpoint.getProperties().entrySet()) {
-			if (!property.getKey().startsWith("service.exported.")
+			if (!property.getKey().toLowerCase(Locale.ROOT).startsWith("service.exported.")
 					&& !property.getKey().equals("service.id")
 					&& !property.getKey().equals("objectClass")) {
 				properties.put(property.getKey(), property.getValue());
@@ -160,6 +183,9 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 
 	@Override
 	public ImportReference getImportReference() {
+		if (failure != null) {
+			throw new IllegalStateException("this import failed", failure);
+		}
 		return open.get() ? this : null;
 	}
 
@@ -182,6 +208,9 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 	 */
 	@Override
 	public boolean update(EndpointDescription changed) {
+		if (failure != null) {
+			throw new IllegalStateException("this import failed", failure);
+		}
 		ServiceRegistration<?> live = registration;
 		if (!open.get() || live == null) {
 			return false;
@@ -219,14 +248,14 @@ final class ImportedService implements ImportRegistration, ImportReference, Serv
 				release.accept(reference);
 				LOG.fine(() -> "[DDSR] released " + reference + " with the import of " + endpoint.getId());
 			}
-			forget.accept(this);
+			if (forget != null) {
+				forget.accept(this);
+			}
 		}
 	}
 
 	@Override
 	public Throwable getException() {
-		// An import that failed never becomes a registration here; the
-		// admin answers null instead. So there is never one to report.
-		return null;
+		return failure;
 	}
 }

@@ -13,22 +13,20 @@
 
 package org.eclipse.fennec.services.rsa.discovery;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
-import org.eclipse.fennec.services.ServiceEvent;
-import org.eclipse.fennec.services.ServiceEventType;
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceProvider;
-import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.client.DdsrClient;
-import org.eclipse.fennec.services.client.ServiceLocator;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery;
 import org.osgi.service.component.ComponentServiceObjects;
@@ -88,87 +86,45 @@ public final class BrokerDiscovery implements ServiceDiscovery {
 	}
 
 	@Override
-	public AutoCloseable announce(ExportedEndpoint endpoint) {
+	public Announcement announce(ExportedEndpoint endpoint) {
 		ServiceInterface contract = endpoint.contract();
 		ServiceImplementation implementation = endpoint.implementation();
 
 		Diagnostic added = catalog.addCatalogEntry(contract, implementation.getName());
 		if (added.getSeverity() == DiagnosticSeverity.ERROR) {
-			throw new IllegalStateException("the broker refused " + contract.getName() + ": "
-					+ added.getMessage() + " (code " + added.getCode() + ")");
+			throw new DdsrException(added);
 		}
 
 		Announcements.Announced announcement = Announcements.publish(client, resourceSets, brokerUrl,
 				contract, implementation, implementation.getName());
 		LOG.info("[DDSR] announced " + contract.getName() + " as " + implementation.getImplementationId());
 
-		AtomicBoolean announced = new AtomicBoolean(true);
-		return () -> {
-			if (announced.compareAndSet(true, false)) {
-				announcement.close();
-				LOG.info("[DDSR] withdrew " + contract.getName());
+		return new Announcement() {
+
+			private final AtomicBoolean announced = new AtomicBoolean(true);
+
+			@Override
+			public void update() {
+				if (announced.get()) {
+					List<Property> published = announcement.implementation().getProperties();
+					published.clear();
+					published.addAll(EcoreUtil.copyAll(implementation.getProperties()));
+					announcement.update();
+				}
+			}
+
+			@Override
+			public void close() {
+				if (announced.compareAndSet(true, false)) {
+					announcement.close();
+					LOG.info("[DDSR] withdrew " + contract.getName());
+				}
 			}
 		};
 	}
 
 	@Override
 	public AutoCloseable watch(String contractName, DiscoveryListener listener) {
-		// What is there now, then what changes — in that order, so a
-		// registration that already existed is not missed in the gap
-		// between asking and subscribing. A duplicate report is harmless;
-		// a missed one is a service nobody ever sees.
-		for (ServiceLocator known : client.consumer().find(contractName, null)) {
-			listener.appeared(referenceId(known), known.implementation());
-		}
-		return client.consumer().addServiceListener(contractName, null,
-				event -> report(event, contractName, listener));
-	}
-
-	private void report(ServiceEvent event, String contractName, DiscoveryListener listener) {
-		ServiceReference reference = event.getReference();
-		String id = reference == null ? null : reference.getId();
-		if (id == null) {
-			return;
-		}
-		ServiceEventType type = event.getType();
-		if (type != ServiceEventType.REGISTERED && type != ServiceEventType.MODIFIED) {
-			// UNREGISTERING, RETIRED, PROVIDER_LOST: whatever the reason,
-			// the answer for a consumer is the same — stop using it.
-			listener.gone(id);
-			return;
-		}
-		ServiceImplementation implementation = implementationOf(reference);
-		if (implementation == null) {
-			// The event document did not carry it. Ask, rather than
-			// report half an arrival.
-			implementation = client.consumer().find(contractName, null).stream()
-					.filter(locator -> id.equals(referenceId(locator)))
-					.map(ServiceLocator::implementation)
-					.findFirst()
-					.orElse(null);
-		}
-		if (implementation == null) {
-			LOG.log(Level.FINE, () -> "[DDSR] " + type + " for " + id
-					+ " carried no implementation and none was found — ignored");
-			return;
-		}
-		if (type == ServiceEventType.REGISTERED) {
-			listener.appeared(id, implementation);
-		} else {
-			listener.changed(id, implementation);
-		}
-	}
-
-	private static String referenceId(ServiceLocator locator) {
-		return locator.reference() == null ? null : locator.reference().getId();
-	}
-
-	/** The implementation an event's reference points at, when it travelled with it. */
-	private static ServiceImplementation implementationOf(ServiceReference reference) {
-		ServiceProvider provider = reference.getProvider();
-		if (provider == null || provider.eIsProxy() || provider.getImplementations().isEmpty()) {
-			return null;
-		}
-		return provider.getImplementations().get(0);
+		return BrokerWatch.open(client, contractName, listener);
 	}
 }

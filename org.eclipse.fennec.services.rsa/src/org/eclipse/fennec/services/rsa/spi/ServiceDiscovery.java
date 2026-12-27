@@ -47,7 +47,22 @@ public interface ServiceDiscovery {
 	 *         endpoint goes down, never after, so nobody is sent to an
 	 *         address that has already stopped answering
 	 */
-	AutoCloseable announce(ExportedEndpoint endpoint);
+	Announcement announce(ExportedEndpoint endpoint);
+
+	/** An endpoint that has been announced. */
+	interface Announcement extends AutoCloseable {
+
+		/**
+		 * Say the endpoint anew, because the properties of its
+		 * implementation changed. It stays the same endpoint.
+		 */
+		default void update() {
+			// a discovery that announces no properties has nothing to say
+		}
+
+		@Override
+		void close();
+	}
 
 	/**
 	 * Watch for implementations of a contract that others announced.

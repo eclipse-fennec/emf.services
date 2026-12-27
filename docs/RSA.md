@@ -595,14 +595,40 @@ the one an export waits for: the REST admin comes up on the Jakarta
 REST whiteboard's update thread, and serving a contract waits until
 that whiteboard has deployed it. Exporting there waited for itself
 (#164). An export that fails does not count as taken: its registration
-is closed, and the same admin is asked again on its own (#338) — after
+is closed, and the same admin is asked again on its own (#338), after
 one second, doubling up to thirty, until it works, the service or the
-admin goes, or the service changes (which asks anew at once). The
-failures that matter here are passing ones: a broker whose token
-issuer is not up yet answers 401, a restarting one 503, an absent one
-refuses the connection, and none of them changes the service. A
-refusal that stays is asked about every thirty seconds, and the admin
-logs why each time.
+admin goes, or the service changes (which asks anew at once). When a
+broker says that it is not ready yet, its answer sets the pause. If one
+of several interfaces of a service fails, the others stay up in the
+meantime.
+
+**What the log says about it.** The first failure is one line at INFO,
+with the reason and the time of the next attempt and without a stack
+trace: a broker that is still starting is nothing to worry about. A
+WARNING is written when the answer is a refusal, or when the same thing
+has been failing for a minute. The stack trace is there at FINE. The same
+goes for lookups and imports.
+
+**The order in which things start does not matter.** A node that starts
+before its broker comes up completely and asks again until the broker
+answers. An admin that is replaced hands over: what it exported and
+imported is exported and imported by the next one. A service that asks for
+another configuration type, other interfaces or other intents while it is
+exported is withdrawn and exported as it asks now; any other change of its
+properties is an update, and the endpoint stays up.
+
+**Properties travel with the service** (Remote Services 100.3). What an
+exported service says about itself in public is on the imported one, so a
+consumer can choose with `@Reference(target = "(region=eu)")`, and a change
+arrives as a change. Left out are private properties (`.name`), those of
+the framework, of Declarative Services and Configuration Admin
+(`service.pid`, `component.*`, `*.target`, `felix.*`), names below
+`ddsr.`, `fennec.`, `endpoint.`, `remote.` and `osgi.`, and everything whose
+name speaks of a password, secret, credential or key. The values can be
+texts, numbers (`Integer`, `Long`, `Short`, `Float`, `Double`), `Boolean` and
+arrays or collections of texts; anything else is left out with a line at
+FINE. The properties are part of the implementation's fingerprint (im1), so
+a provider that starts to publish them changes its im1 once.
 
 An exported service also gets a key of its own (`fennec.local`) and a
 `LocalEndpoint` in its framework: a DDSR client there calls it directly
@@ -692,6 +718,9 @@ without a mapping in between.
 
 ## Limits worth knowing
 
+- **Endpoint permissions are not checked** (122.8): there is no
+  `EndpointPermission` check, and `bundle.signer` is not among the
+  properties of an admin's events.
 - **Three flavors ship**, `fennec.rest`, `fennec.mqtt` and
   `fennec.amqp`, and a node may use one for serving and another for
   announcing — see

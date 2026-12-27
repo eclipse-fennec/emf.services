@@ -305,8 +305,10 @@ class SeveralNodesTest {
 		List<String> waiting = new ArrayList<>();
 		for (ComponentDescriptionDTO description : components.getComponentDescriptionDTOs()) {
 			for (ComponentConfigurationDTO component : components.getComponentConfigurationDTOs(description)) {
-				// Not a failed activation: the endpoint bridge asks the
-				// broker while it starts, and here is none.
+				if (component.state == ComponentConfigurationDTO.FAILED_ACTIVATION) {
+					waiting.add(description.name + " failed: "
+							+ component.failure.lines().findFirst().orElse("without a reason"));
+				}
 				if (component.state == ComponentConfigurationDTO.UNSATISFIED_REFERENCE) {
 					waiting.add(description.name + " for " + Arrays.stream(component.unsatisfiedReferences)
 							.map(reference -> reference.name + reference.target).toList());

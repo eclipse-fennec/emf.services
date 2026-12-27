@@ -14,9 +14,11 @@
 package org.eclipse.fennec.services.rsa.internal;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.LinkedHashMap;
@@ -32,6 +34,7 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
@@ -46,8 +49,11 @@ import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.eclipse.fennec.services.rsa.registry.ServiceModels;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
+import org.eclipse.fennec.services.rsa.spi.OsgiProperties;
 import org.eclipse.fennec.services.rsa.spi.RsaProperties;
 import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery;
+import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery.Announcement;
+import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.BundleException;
 import org.osgi.framework.Constants;
@@ -163,6 +169,9 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 
 	private final List<ImportedService> myImports = new CopyOnWriteArrayList<>();
 
+	/** The using bundle has let go: what is still under way is closed when it arrives. */
+	private volatile boolean closed;
+
 	/** The configuration type this admin is for. */
 	private volatile String configType;
 
@@ -201,6 +210,7 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	 */
 	@Deactivate
 	void deactivate() {
+		closed = true;
 		for (ExportedService export : List.copyOf(myExports)) {
 			export.close();
 		}
@@ -212,6 +222,10 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	@Override
 	public Collection<ExportRegistration> exportService(ServiceReference<?> reference,
 			Map<String, ?> overrides) {
+		if (reference.getBundle() == null) {
+			LOG.fine(() -> "[DDSR] not exporting " + reference + ": it is unregistered already");
+			return List.of();
+		}
 		Map<String, Object> effective = effectiveProperties(reference, overrides);
 
 		Class<?>[] contracts = contractsOf(reference, effective);
@@ -248,56 +262,83 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		}
 
 		List<ExportRegistration> result = new ArrayList<>(contracts.length);
-		for (Class<?> contract : contracts) {
-			// One interface, one endpoint: two contracts under one
-			// address would make a path mean two things.
-			result.add(export(reference, contract, effective, overrides, configType, distribution, discovery,
-					promised));
+		boolean exported = false;
+		IllegalArgumentException nonsense = null;
+		try {
+			for (Class<?> contract : contracts) {
+				// One interface, one endpoint: two contracts under one
+				// address would make a path mean two things.
+				ExportRegistration registration = export(reference, contract, effective, overrides, promised);
+				if (registration.getException() instanceof IllegalArgumentException garbage && nonsense == null) {
+					nonsense = garbage;
+				}
+				exported |= registration.getException() == null;
+				result.add(registration);
+			}
+		} catch (Error fatal) {
+			result.forEach(ExportRegistration::close);
+			throw fatal;
+		}
+		if (nonsense != null && !exported) {
+			// 122.5.1: an export asked for with nonsense — a property that
+			// is not what it must be — is the caller's mistake and thrown at
+			// the caller. Not when another interface of the service is up:
+			// the caller has to get hold of that one.
+			throw nonsense;
+		}
+		for (ExportRegistration registration : result) {
+			if (registration.getException() instanceof IllegalArgumentException garbage) {
+				registrations.exportFailed((ExportedService) registration, garbage);
+			}
 		}
 		return result;
 	}
 
 	private ExportRegistration export(ServiceReference<?> reference, Class<?> exportedAs,
-			Map<String, Object> effective, Map<String, ?> overrides, String configType,
-			FlavorDistribution distribution, ServiceDiscovery discovery, List<String> intents) {
-		Registrations.ExportKey key = new Registrations.ExportKey(reference, exportedAs.getName(), configType);
+			Map<String, Object> effective, Map<String, ?> overrides, List<String> intents) {
+		SharedExports shared = registrations.shared();
+		SharedExports.Key key = new SharedExports.Key(reference, exportedAs.getName(), distribution, discovery);
 		try {
-			LiveExport live = registrations.acquire(key,
-					() -> open(reference, exportedAs, effective, overrides, configType, distribution, discovery,
-							intents));
-			ExportedService registration = ExportedService.of(reference, live, registrations::exportUpdated,
-					closed -> {
-						myExports.remove(closed);
-						registrations.exportClosed(closed);
+			LiveExport live = shared.acquire(key, () -> open(reference, exportedAs, effective, overrides, intents));
+			ExportedService registration = ExportedService.of(reference, live, () -> shared.release(key, live),
+					registrations::exportUpdated, gone -> {
+						myExports.remove(gone);
+						registrations.exportClosed(gone);
 					});
 			myExports.add(registration);
+			if (closed) {
+				registration.close();
+				throw new IllegalStateException("the bundle that exports let go of the remote service admin");
+			}
 			registrations.exported(registration);
 			return registration;
-		} catch (IllegalArgumentException garbage) {
-			// 122.5.1: an export asked for with nonsense — an interface the
-			// bundle cannot see, a property that is not what it must be —
-			// is the caller's mistake and thrown at the caller.
-			throw garbage;
-		} catch (RuntimeException failure) {
-			// Anything else is ours to report: a registration that carries
-			// the failure, and an EXPORT_ERROR for whoever listens.
-			LOG.log(Level.WARNING, "[DDSR] exporting " + exportedAs.getName() + " failed", failure);
+		} catch (RuntimeException | LinkageError failure) {
+			// Ours to report: a registration that carries the failure, and
+			// an EXPORT_ERROR for whoever listens. What it means for the
+			// service is said by whoever wanted it exported.
+			LOG.log(Level.FINE, "[DDSR] exporting " + exportedAs.getName() + " failed", failure);
 			ExportedService failed = ExportedService.failed(failure);
-			registrations.exportFailed(failed, failure);
+			if (!(failure instanceof IllegalArgumentException)) {
+				registrations.exportFailed(failed, failure);
+			}
 			return failed;
 		}
 	}
 
-	/** Serve, register, announce — in that order — and describe the result. */
+	/**
+	 * Serve, register, announce — in that order — and describe the result.
+	 * Whatever stops it on the way, what was done until then is undone.
+	 */
 	private LiveExport open(ServiceReference<?> reference, Class<?> exportedAs, Map<String, Object> effective,
-			Map<String, ?> overrides, String configType, FlavorDistribution distribution,
-			ServiceDiscovery discovery, List<String> intents) {
-		Object service = context.getService(reference);
-		ExportedEndpoint endpoint = null;
-		AutoCloseable announcement = null;
-		AutoCloseable inRegistry = null;
-		ServiceRegistration<LocalEndpoint> local = null;
+			Map<String, ?> overrides, List<String> intents) {
+		Deque<AutoCloseable> done = new ArrayDeque<>();
+		boolean complete = false;
 		try {
+			Object service = context.getService(reference);
+			if (service == null) {
+				throw new IllegalStateException(exportedAs.getName() + " is gone, or its factory did not answer");
+			}
+			done.push(() -> context.ungetService(reference));
 			// The registry answers with the provider's own model when
 			// there is one, and derives only otherwise. From here on
 			// nothing can tell which it was.
@@ -316,19 +357,42 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			// Asking for fennec.bearer is the OSGi way to say "only an
 			// authenticated caller" without annotating the interface. A
 			// contract that states nothing of its own is told so; one that
-			// states roles keeps them.
+			// states roles keeps them. Told is a copy: the contract may be
+			// the provider's own model, which others read and export too.
 			if (intentsAskedFor(effective).contains(FlavorDistribution.BEARER_INTENT) && contract.getSecurity() == null
 					&& !SecurityRequirements.demandsAuthentication(contract)) {
 				SecurityRequirement authenticated = ServicesFactory.eINSTANCE.createSecurityRequirement();
 				authenticated.setAuthenticated(true);
+				contract = EcoreUtil.copy(contract);
 				contract.setSecurity(authenticated);
 			}
-			endpoint = distribution.export(service, contract, effective);
+			ExportedEndpoint endpoint = distribution.export(service, contract, effective);
+			done.push(endpoint);
 			// The endpoint says what this call is, not everything the
 			// transport could do: fennec.bearer only where the contract
 			// demands a caller.
 			List<String> described = intentsOf(endpoint.contract(), intents);
 			String frameworkUuid = context.getProperty(Constants.FRAMEWORK_UUID);
+
+			// An update describes the endpoint again from the service's
+			// properties as they are then, with the new overrides — or the
+			// ones the export was made with, when the caller passes none.
+			AtomicReference<Map<String, ?>> lastOverrides = new AtomicReference<>(
+					overrides == null ? null : new LinkedHashMap<>(overrides));
+			Function<Map<String, ?>, LiveExport.Said> describe = changed -> {
+				if (changed != null) {
+					lastOverrides.set(new LinkedHashMap<>(changed));
+				}
+				Map<String, Object> now = effectiveProperties(reference, lastOverrides.get());
+				return new LiveExport.Said(Endpoints.describe(now, reference, exportedAs, endpoint.contract(),
+						endpoint.implementation(), frameworkUuid, configType, described, endpoint.properties()),
+						OsgiProperties.shared(now));
+			};
+			LiveExport.Said said = describe.apply(null);
+
+			// What the service says about itself in public, for whoever
+			// chooses among several of a kind.
+			LiveExport.replace(endpoint.implementation().getProperties(), List.of(), said.properties());
 			// Who exported it, on the implementation itself and before
 			// anyone hears about it. A node that both exports a contract
 			// and waits for one has to be able to tell its own
@@ -338,46 +402,21 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			stamp(endpoint.implementation(), frameworkUuid);
 			// And how a consumer in this framework calls it without the
 			// network (#340): its own key, and the service behind it.
-			local = serveLocally(endpoint.implementation(), service);
-			inRegistry = models.add(endpoint.implementation());
-			announcement = discovery.announce(endpoint);
-			EndpointDescription description = Endpoints.describe(effective, reference, exportedAs,
-					endpoint.contract(), endpoint.implementation(), frameworkUuid, configType, described,
-					endpoint.properties());
+			ServiceRegistration<LocalEndpoint> local = serveLocally(endpoint.implementation(), service);
+			done.push(() -> unregister(local));
+			AutoCloseable inRegistry = models.add(endpoint.implementation());
+			done.push(inRegistry);
+			Announcement announcement = discovery.announce(endpoint);
 
-			// An update describes the endpoint again from the service's
-			// properties as they are then, with the new overrides — or the
-			// ones the export was made with, when the caller passes none.
-			ExportedEndpoint served = endpoint;
-			AtomicReference<Map<String, ?>> lastOverrides = new AtomicReference<>(
-					overrides == null ? null : new LinkedHashMap<>(overrides));
-			Function<Map<String, ?>, EndpointDescription> describe = changed -> {
-				if (changed != null) {
-					lastOverrides.set(new LinkedHashMap<>(changed));
-				}
-				return Endpoints.describe(effectiveProperties(reference, lastOverrides.get()), reference,
-						exportedAs, served.contract(), served.implementation(), frameworkUuid, configType, described,
-						served.properties());
-			};
-
-			AutoCloseable registryEntry = inRegistry;
-			ServiceRegistration<LocalEndpoint> servedLocally = local;
-			return new LiveExport(description, endpoint, announcement, () -> {
-				close(registryEntry);
-				unregister(servedLocally);
-				context.ungetService(reference);
-			}, describe);
-		} catch (RuntimeException failure) {
-			// Undo in the opposite order of doing, so nothing is left
-			// announced that is no longer served.
-			close(announcement);
-			close(inRegistry);
-			unregister(local);
-			if (endpoint != null) {
-				endpoint.close();
+			LiveExport live = new LiveExport(said, endpoint, announcement,
+					List.of(inRegistry, () -> unregister(local), () -> context.ungetService(reference)), describe);
+			complete = true;
+			return live;
+		} finally {
+			if (!complete) {
+				// In the opposite order of doing.
+				done.forEach(step -> LiveExport.close(step, "undoing the export of", exportedAs.getName()));
 			}
-			context.ungetService(reference);
-			throw failure;
 		}
 	}
 
@@ -406,17 +445,6 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		}
 	}
 
-	private static void close(AutoCloseable closeable) {
-		if (closeable == null) {
-			return;
-		}
-		try {
-			closeable.close();
-		} catch (Exception failure) {
-			LOG.log(Level.WARNING, "[DDSR] closing an export failed", failure);
-		}
-	}
-
 	/**
 	 * The service's own properties, with the caller's overrides on top.
 	 *
@@ -442,26 +470,31 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	/**
 	 * The interfaces to export: what {@code service.exported.interfaces}
 	 * names, or every interface the service is registered under when it
-	 * says {@code *}.
+	 * says {@code *}, alone or in a list.
 	 */
 	private Class<?>[] contractsOf(ServiceReference<?> reference, Map<String, Object> effective) {
 		Object asked = effective.get(RemoteConstants.SERVICE_EXPORTED_INTERFACES);
 		String[] registered = (String[]) reference.getProperty(Constants.OBJECTCLASS);
 		List<String> wanted = new ArrayList<>();
 		if (asked instanceof String single) {
-			wanted.addAll("*".equals(single.trim())
-					? List.of(registered)
-					: Arrays.stream(single.split(",")).map(String::trim).toList());
+			Arrays.stream(single.split(",")).map(String::trim).forEach(wanted::add);
 		} else if (asked instanceof String[] several) {
 			wanted.addAll(List.of(several));
 		} else if (asked instanceof Collection<?> several) {
 			several.forEach(entry -> wanted.add(String.valueOf(entry)));
 		} else {
-			return new Class<?>[0];
+			// 122.5.1 again: nothing says what this service is to be
+			// exported as.
+			throw new IllegalArgumentException(reference + " states no " + RemoteConstants.SERVICE_EXPORTED_INTERFACES);
 		}
 
-		List<Class<?>> contracts = new ArrayList<>(wanted.size());
-		for (String name : wanted) {
+		boolean all = wanted.remove("*");
+		Set<String> names = new LinkedHashSet<>(wanted);
+		if (all) {
+			names.addAll(List.of(registered));
+		}
+		List<Class<?>> contracts = new ArrayList<>(names.size());
+		for (String name : names) {
 			if (!List.of(registered).contains(name)) {
 				// 122.5.1: an interface the service is not registered
 				// under cannot be exported as it, and saying so is required.
@@ -470,8 +503,16 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 								+ Arrays.toString(registered));
 			}
 			try {
-				contracts.add(reference.getBundle().loadClass(name));
-			} catch (ClassNotFoundException notVisible) {
+				Bundle owner = reference.getBundle();
+				if (owner == null) {
+					return new Class<?>[0];
+				}
+				Class<?> contract = owner.loadClass(name);
+				if (contract.isInterface() || wanted.contains(name)) {
+					// The star means every interface, not every class.
+					contracts.add(contract);
+				}
+			} catch (ClassNotFoundException | LinkageError notVisible) {
 				throw new IllegalArgumentException(
 						"the exporting bundle cannot see " + name + ", which it asked to be exported as",
 						notVisible);
@@ -536,10 +577,6 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		return intents;
 	}
 
-
-
-
-
 	/**
 	 * Say on the implementation which framework exported it.
 	 *
@@ -583,7 +620,9 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 	 * <p>{@code null} when the endpoint is not one this admin can import:
 	 * not ours, or not (yet) in the broker. That is what the
 	 * specification says to answer, and a topology manager treats it as
-	 * "ask someone else".
+	 * "ask someone else". An import that should have worked and did not,
+	 * because the broker does not answer for one, comes back as a
+	 * registration with its exception.
 	 */
 	@Override
 	public ImportRegistration importService(EndpointDescription endpoint) {
@@ -609,8 +648,20 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			LOG.fine(() -> "[DDSR] not importing " + endpoint.getId() + ": it names no contract of ours");
 			return null;
 		}
+		try {
+			return importService(endpoint, contract.toString());
+		} catch (BundleException | IOException | RuntimeException | LinkageError failure) {
+			LOG.log(Level.FINE, "[DDSR] importing " + endpoint.getId() + " failed", failure);
+			ImportedService failed = ImportedService.failed(endpoint, failure);
+			registrations.importFailed(failed, failure);
+			return failed;
+		}
+	}
+
+	private ImportRegistration importService(EndpointDescription endpoint, String contract)
+			throws BundleException, IOException {
 		Object implementationId = endpoint.getProperties().get(RsaProperties.IMPLEMENTATION);
-		List<ServiceLocator> candidates = client.consumer().find(contract.toString(), null);
+		List<ServiceLocator> candidates = client.consumer().find(contract, null);
 		Optional<ServiceLocator> found = candidates.stream()
 				.filter(locator -> implementationId == null || locator.implementation() == null
 						|| implementationId.equals(locator.implementation().getImplementationId()))
@@ -626,9 +677,9 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 		}
 
 		ImportedService imported = new ImportedService(endpoint, found.get(), proxies, registrations::importUpdated,
-				closed -> {
-					myImports.remove(closed);
-					registrations.importClosed(closed);
+				gone -> {
+					myImports.remove(gone);
+					registrations.importClosed(gone);
 				},
 				// Letting go of the acquisition is what lets a drain finish
 				// (#24). Best effort: a client that is already shutting down
@@ -640,13 +691,16 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 						LOG.log(Level.FINE, "[DDSR] releasing " + reference + " failed", goingAway);
 					}
 				});
+		myImports.add(imported);
 		try {
 			imported.register(ProxyHost.in(context).getBundleContext());
-		} catch (BundleException | IOException noHost) {
-			LOG.log(Level.WARNING, "[DDSR] no proxy host bundle — cannot import " + endpoint.getId(), noHost);
-			return null;
+			if (closed) {
+				throw new IllegalStateException("the bundle that imports let go of the remote service admin");
+			}
+		} catch (BundleException | IOException | RuntimeException failure) {
+			imported.close();
+			throw failure;
 		}
-		myImports.add(imported);
 		registrations.imported(imported);
 		LOG.info("[DDSR] imported " + endpoint.getId() + " as " + endpoint.getInterfaces());
 		return imported;

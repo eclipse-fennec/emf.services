@@ -15,12 +15,11 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.fennec.services.rsa.upkeep.Attempts;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -32,7 +31,6 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
 import org.osgi.service.remoteserviceadmin.EndpointEvent;
 import org.osgi.service.remoteserviceadmin.EndpointEventListener;
-import org.osgi.service.remoteserviceadmin.ImportRegistration;
 import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
 
 /**
@@ -72,20 +70,21 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 		// An endpoint that arrived before any admin did is not gone, it is
 		// waiting. Discovery reports an endpoint once; if nobody could take
 		// it then, nobody ever hears of it again unless we come back to it.
-		List.copyOf(waiting.values()).forEach(this::add);
+		imports.adminsChanged();
 	}
 
 	void removeAdmin(RemoteServiceAdmin admin) {
 		admins.remove(admin);
+		// Its imports went with it; another admin may take the endpoints.
+		imports.adminsChanged();
 	}
 
 	private final List<RemoteServiceAdmin> admins = new CopyOnWriteArrayList<>();
 
-	/** What we imported, by the endpoint's id. */
-	private final Map<String, ImportRegistration> imported = new ConcurrentHashMap<>();
+	private final Imports imports = new Imports(admins, Attempts.Pace.DEFAULT);
 
-	/** What was discovered while no admin could take it, by the same id. */
-	private final Map<String, EndpointDescription> waiting = new ConcurrentHashMap<>();
+	/** What discoveries report at the moment, by the endpoint's id, whether or not it is imported. */
+	private final Map<String, EndpointDescription> known = new ConcurrentHashMap<>();
 
 	private volatile boolean manual;
 
@@ -103,27 +102,24 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 	private void apply(TopologyPolicy policy) {
 		manual = TopologyPolicy.MANUAL.equals(policy.import_policy());
 		LOG.info("[DDSR] discovered endpoints are imported: " + !manual);
+		if (!manual) {
+			// Reported once, and not again because the policy changed.
+			known.values().forEach(imports::want);
+		}
 	}
 
 	@Override
 	public void endpointChanged(EndpointEvent event, String matchedFilter) {
 		EndpointDescription endpoint = event.getEndpoint();
 		switch (event.getType()) {
-		case EndpointEvent.ADDED -> add(endpoint);
-		case EndpointEvent.MODIFIED -> {
-			// The endpoint says something new about itself. Tell the
-			// import, which re-registers the proxy's properties without
-			// taking the service away from whoever is using it.
-			ImportRegistration known = imported.get(endpoint.getId());
-			if (known == null) {
-				add(endpoint);
-			} else if (!known.update(endpoint)) {
-				LOG.fine(() -> "[DDSR] " + endpoint.getId() + " could not be updated in place — re-importing");
-				remove(endpoint.getId());
-				add(endpoint);
-			}
+		// Modified: the endpoint says something new about itself. The import
+		// is told, which gives the proxy new properties without taking the
+		// service away from whoever is using it.
+		case EndpointEvent.ADDED, EndpointEvent.MODIFIED -> add(endpoint);
+		case EndpointEvent.REMOVED, EndpointEvent.MODIFIED_ENDMATCH -> {
+			known.remove(endpoint.getId());
+			imports.drop(endpoint.getId());
 		}
-		case EndpointEvent.REMOVED, EndpointEvent.MODIFIED_ENDMATCH -> remove(endpoint.getId());
 		default -> LOG.fine(() -> "[DDSR] endpoint event " + event.getType() + " needs no import");
 		}
 	}
@@ -135,94 +131,15 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 					+ " belongs to this framework");
 			return;
 		}
-		if (manual || imported.containsKey(id)) {
-			return;
-		}
-		// Claim the endpoint before the slow part. Importing registers a
-		// service and fires the whole component cascade, and two threads
-		// reach here routinely — a discovery event and an admin arriving.
-		// Both used to pass the check above, both imported, and the loser's
-		// registration was dropped on the floor: a proxy in the framework
-		// that nothing can ever close (#124).
-		if (!importing.add(id)) {
-			return;
-		}
-		try {
-			// Whoever speaks this endpoint's configuration type takes it;
-			// the others answer null, which is the specification's way of
-			// saying "ask someone else".
-			ImportRegistration registration = null;
-			for (RemoteServiceAdmin admin : admins) {
-				registration = admin.importService(endpoint);
-				if (registration != null) {
-					break;
-				}
-			}
-			if (registration == null) {
-				waiting.put(endpoint.getId(), endpoint);
-				LOG.fine(() -> "[DDSR] no admin speaks " + endpoint.getId() + " yet; it waits for one");
-				return;
-			}
-			waiting.remove(id);
-			if (withdrawnWhileImporting.remove(id)) {
-				// The endpoint went away while we were importing it.
-				// Discovery reports a disappearance once, so nothing will
-				// come back to clean this up: close it here or it stays.
-				close(id, registration);
-				LOG.fine(() -> "[DDSR] " + id + " was withdrawn while it was being imported");
-				return;
-			}
-			imported.put(id, registration);
-			LOG.info("[DDSR] imported the discovered endpoint " + id + " " + endpoint.getInterfaces());
-		} catch (RuntimeException failure) {
-			// A discovery is calling us and has nowhere to put an
-			// exception; one endpoint that cannot be imported must not
-			// stop the next.
-			LOG.log(Level.WARNING, "[DDSR] importing the discovered endpoint " + endpoint.getId() + " failed",
-					failure);
-		} finally {
-			importing.remove(id);
-		}
-	}
-
-	/** Endpoint ids currently being imported, so a second thread does not repeat it. */
-	private final Set<String> importing = ConcurrentHashMap.newKeySet();
-
-	/** Ids whose removal arrived while the import was still in flight. */
-	private final Set<String> withdrawnWhileImporting = ConcurrentHashMap.newKeySet();
-
-	private static void close(String id, ImportRegistration registration) {
-		try {
-			registration.close();
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] closing the import of " + id + " failed", failure);
-		}
-	}
-
-	private void remove(String endpointId) {
-		waiting.remove(endpointId);
-		if (importing.contains(endpointId)) {
-			// An import is in flight for this id. Leaving a note is the
-			// only way to reach it: imported.remove would find nothing and
-			// the import would install a proxy for something already gone.
-			withdrawnWhileImporting.add(endpointId);
-		}
-		ImportRegistration registration = imported.remove(endpointId);
-		if (registration == null) {
-			return;
-		}
-		try {
-			registration.close();
-			LOG.info("[DDSR] dropped the imported endpoint " + endpointId);
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] closing the import of " + endpointId + " failed", failure);
+		known.put(id, endpoint);
+		if (!manual) {
+			imports.want(endpoint);
 		}
 	}
 
 	@Deactivate
 	void deactivate() {
-		imported.keySet().forEach(this::remove);
-		imported.clear();
-		waiting.clear();
+		known.clear();
+		imports.close();
 	}
 }

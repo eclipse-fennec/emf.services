@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.ArrayList;
@@ -51,6 +52,10 @@ class Load {
 	private final Workload workload;
 
 	private final Consumer<String> out;
+
+	/** The calls to measure; all of them when none is named. */
+	private final List<String> calls = Arrays.stream(System.getenv().getOrDefault("LOAD_CALLS", "").split(","))
+			.filter(Predicate.not(String::isBlank)).toList();
 
 	private final int warmupSeconds = seconds("LOAD_WARMUP_SECONDS", 4);
 
@@ -88,6 +93,9 @@ class Load {
 	}
 
 	private void measure(String name, Callable<Boolean> call) throws Exception {
+		if (!calls.isEmpty() && !calls.contains(name)) {
+			return;
+		}
 		for (int count : callers) {
 			loop(call, count, warmupSeconds);
 			// Whoever reads along takes the processes' CPU time here.

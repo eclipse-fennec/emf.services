@@ -13,15 +13,23 @@
 
 package org.eclipse.fennec.conditions.service.store;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -40,8 +48,18 @@ import org.eclipse.fennec.conditions.service.ConditionStore;
  *
  * <p>A write goes to a file beside the target first and replaces it in
  * one move, so a crash in the middle leaves the previous version.
+ *
+ * <p>A file that is no such document is given another name,
+ * {@code <file>.unreadable-<timestamp>}, and there are no definitions: a
+ * damaged file must neither keep the broker from starting nor be lost with
+ * the next change. A file that is there and cannot be opened is a failure
+ * of the machine and is reported as one.
  */
 public final class XmiConditionStore implements ConditionStore {
+
+	private static final Logger LOG = Logger.getLogger(XmiConditionStore.class.getName());
+
+	private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
 	private final Path file;
 
@@ -59,9 +77,26 @@ public final class XmiConditionStore implements ConditionStore {
 		if (!Files.exists(file)) {
 			return List.of();
 		}
-		try (InputStream in = Files.newInputStream(file)) {
-			return read(in, file.toString());
+		byte[] content = Files.readAllBytes(file);
+		try {
+			return read(new ByteArrayInputStream(content), file.toString());
+		} catch (IOException | RuntimeException damaged) {
+			Path aside = Files.move(file.toAbsolutePath(), unreadable());
+			LOG.log(Level.SEVERE, "[Conditions] " + file + " cannot be read (" + damaged.getMessage()
+					+ "). It is kept as " + aside + ", and the service starts without the conditions in it: repair that"
+					+ " file and put it back, or register them again", damaged);
+			return List.of();
 		}
+	}
+
+	@Override
+	public String keepCopy() throws IOException {
+		return Files.copy(file.toAbsolutePath(), unreadable()).toString();
+	}
+
+	private Path unreadable() {
+		Path path = file.toAbsolutePath();
+		return path.resolveSibling(path.getFileName() + ".unreadable-" + LocalDateTime.now().format(TIMESTAMP));
 	}
 
 	/**
@@ -85,17 +120,23 @@ public final class XmiConditionStore implements ConditionStore {
 
 	@Override
 	public void save(List<ConditionDefinition> definitions) throws IOException {
-		Path parent = file.toAbsolutePath().getParent();
-		if (parent != null) {
-			Files.createDirectories(parent);
-		}
 		Resource resource = newResource(URI.createFileURI(file.toAbsolutePath().toString()));
 		resource.getContents().addAll(EcoreUtil.copyAll(definitions));
-		Path next = file.resolveSibling(file.getFileName() + ".next");
-		try (OutputStream out = Files.newOutputStream(next)) {
-			resource.save(out, Map.of());
+		ByteArrayOutputStream document = new ByteArrayOutputStream();
+		resource.save(document, Map.of());
+
+		Path target = Files.isSymbolicLink(file) ? file.toRealPath() : file.toAbsolutePath();
+		Files.createDirectories(target.getParent());
+		Path next = target.resolveSibling(target.getFileName() + ".next");
+		try (FileChannel out = FileChannel.open(next, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+				StandardOpenOption.TRUNCATE_EXISTING)) {
+			for (ByteBuffer rest = ByteBuffer.wrap(document.toByteArray()); rest.hasRemaining();) {
+				out.write(rest);
+			}
+			// On the disk before it takes the name: a move alone may survive a power failure without its content.
+			out.force(true);
 		}
-		Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		Files.move(next, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}
 
 	private static Resource newResource(URI uri) {

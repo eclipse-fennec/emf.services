@@ -24,8 +24,19 @@ import org.eclipse.fennec.conditions.ConditionDefinition;
  */
 public interface ConditionStore {
 
-	/** The definitions as last written; none the first time. */
+	/**
+	 * The definitions as last written; none the first time. What is there
+	 * and cannot be read is kept apart, and none are answered.
+	 */
 	List<ConditionDefinition> load() throws IOException;
+
+	/**
+	 * Keeps a copy of what is stored right now. Asked for when something in
+	 * it could not be used, before the store is written without it.
+	 *
+	 * @return where the copy is, for the log
+	 */
+	String keepCopy() throws IOException;
 
 	/** Writes all definitions; returns only once they are kept. */
 	void save(List<ConditionDefinition> definitions) throws IOException;

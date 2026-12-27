@@ -25,9 +25,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EValidator;
@@ -142,6 +146,13 @@ class ConditionServiceTest {
 
 		List<ConditionDefinition> kept = List.of();
 		boolean full;
+		List<ConditionDefinition> copy;
+
+		@Override
+		public String keepCopy() {
+			copy = kept;
+			return "a copy";
+		}
 
 		@Override
 		public List<ConditionDefinition> load() {
@@ -161,6 +172,8 @@ class ConditionServiceTest {
 	private static final class FakeExpressions implements Expressions {
 
 		String answer;
+		Runnable before = () -> {
+		};
 
 		@Override
 		public void check(String expression) {
@@ -171,6 +184,7 @@ class ConditionServiceTest {
 
 		@Override
 		public Outcome evaluate(String expression, EObject model) {
+			before.run();
 			String word = answer == null ? expression : answer;
 			return "broken".equals(word) ? new Outcome(false, "division by zero")
 					: new Outcome("true".equals(word), null);
@@ -200,7 +214,7 @@ class ConditionServiceTest {
 
 	private ConditionServiceImpl start() {
 		ConditionServiceImpl started = new ConditionServiceImpl(store, given, source, expressions, worker,
-				Clock.systemUTC(), () -> worker.now, 60);
+				Clock.systemUTC(), () -> worker.now, 60, 20);
 		started.onChange(state -> (ConditionService.READY.equals(state.getConditionId()) ? readiness : heard).add(state));
 		return started;
 	}
@@ -880,6 +894,172 @@ class ConditionServiceTest {
 				"trip -> round -> trip");
 		assertThat(service.getStates()).as("the others count").extracting(ConditionState::getConditionId)
 				.containsExactly(ConditionService.READY, "app", "round");
+	}
+
+	// ---- time, load and damage -------------------------------------------
+
+	@Test
+	void manyThatWaitShareOneLookAhead() {
+		arrive("A");
+		for (int i = 0; i < 50; i++) {
+			ConditionDefinition definition = condition("app" + i, match("A"));
+			definition.setHoldSeconds(10 + i % 2);
+			service.register(definition);
+		}
+		worker.run();
+		leave();
+		for (int i = 0; i < 20; i++) {
+			change();
+		}
+		assertThat(worker.tasks).as("the first to be over looks for the others; besides it there may be the one"
+				+ " the start planned").hasSizeLessThanOrEqualTo(2);
+
+		int before = source.reads;
+		worker.pass(10);
+		worker.pass(1);
+		assertThat(source.reads).isEqualTo(before + 2);
+		assertThat(service.getStates()).filteredOn(state -> state.getConditionId().startsWith("app"))
+				.allMatch(state -> !state.isSatisfied());
+	}
+
+	@Test
+	void anExpressionThatTakesItsTimeHoldsNobodyUp() throws Exception {
+		ConditionDefinition slow = condition("slow");
+		slow.getExpressions().add(expression("takes long", "true"));
+		service.register(slow);
+		worker.run();
+		CountDownLatch underWay = new CountDownLatch(1);
+		CountDownLatch done = new CountDownLatch(1);
+		expressions.before = () -> {
+			underWay.countDown();
+			await(done);
+		};
+		Thread evaluation = new Thread(this::change);
+		evaluation.start();
+		await(underWay);
+
+		try {
+			CompletableFuture<ConditionState> other = CompletableFuture
+					.supplyAsync(() -> service.register(condition("other", match("A"))));
+			assertThat(other.get(10, TimeUnit.SECONDS).isSatisfied()).isFalse();
+		} finally {
+			done.countDown();
+			evaluation.join(TimeUnit.SECONDS.toMillis(10));
+		}
+		assertThat(service.getState("slow").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void aChangeWhileAConditionIsRegisteredIsNotMissed() {
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.getExpressions().add(expression("any", "true"));
+		expressions.before = () -> {
+			expressions.before = () -> {
+			};
+			// The services were read already, and a whole evaluation runs before the condition is in.
+			arrive("A");
+		};
+
+		assertThat(service.register(definition).isSatisfied()).isFalse();
+		worker.run();
+
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void anErrorInAnEvaluationIsNotTheEndOfIt() {
+		ConditionDefinition definition = condition("app", match("A"));
+		definition.getExpressions().add(expression("any", "true"));
+		service.register(definition);
+		expressions.before = () -> {
+			throw new StackOverflowError();
+		};
+		arrive("A");
+		assertThat(service.getState("app").isSatisfied()).isFalse();
+
+		expressions.before = () -> {
+		};
+		worker.pass(1);
+
+		assertThat(service.getState("app").isSatisfied()).isTrue();
+	}
+
+	@Test
+	void anOwnersConditionsHaveSoManyEntriesTogether() {
+		ServiceMatch[] ten = IntStream.range(0, 10).mapToObj(i -> match("C" + i)).toArray(ServiceMatch[]::new);
+		service.registerFor("portal", condition("first", ten));
+		service.registerFor("portal", condition("second", ten));
+		service.registerFor("portal", condition("first", IntStream.range(10, 20).mapToObj(i -> match("C" + i))
+				.toArray(ServiceMatch[]::new)));
+
+		assertThatThrownBy(() -> service.registerFor("portal", condition("third", match("A"))))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("max.entries.per.owner");
+		service.registerFor("another", condition("third", match("A")));
+		service.register(condition("kept", IntStream.range(0, 30).mapToObj(i -> match("C" + i))
+				.toArray(ServiceMatch[]::new)));
+
+		ServiceMatch longOne = match("A");
+		longOne.setFilter("(a=" + "x".repeat(4000) + ")");
+		assertThatThrownBy(() -> service.registerFor("another", condition("fourth", longOne)))
+				.isInstanceOf(InvalidConditionException.class).hasMessageContaining("(filter)");
+	}
+
+	@Test
+	void aKeptOneThatCannotBeUsedIsLeftOutAndTheOthersWork() {
+		ServiceMatch unreadable = match("A");
+		unreadable.setFilter("(a=");
+		ConditionDefinition twice = condition("good", match("B"));
+		store.kept = List.of(condition("broken", unreadable), condition("good", match("A")), twice,
+				condition("a/b", match("A")), condition("also good", match("A")));
+		List<ConditionDefinition> before = store.kept;
+		source.offers.add(new ServiceSource.Offer("A", Map.of()));
+
+		service = start();
+
+		assertThat(service.getStates()).extracting(ConditionState::getConditionId, ConditionState::isSatisfied)
+				.containsExactly(tuple(ConditionService.READY, false), tuple("good", true), tuple("also good", true));
+		assertThat(store.copy).as("a copy of all of it").isEqualTo(before);
+		assertThat(store.kept).extracting(ConditionDefinition::getId).containsExactly("good", "also good");
+	}
+
+	@Test
+	void aDamagedFileIsKeptUnderAnotherName(@TempDir Path directory) throws IOException {
+		Path file = directory.resolve("broker-conditions.xmi");
+		Files.writeString(file, "<conditions:ConditionDefinition");
+		XmiConditionStore damaged = new XmiConditionStore(file);
+
+		assertThat(damaged.load()).isEmpty();
+		damaged.save(List.of(condition("app", match("A"))));
+		String copy = damaged.keepCopy();
+
+		assertThat(new XmiConditionStore(file).load()).extracting(ConditionDefinition::getId).containsExactly("app");
+		assertThat(copy).contains("broker-conditions.xmi.unreadable-");
+		try (Stream<Path> files = Files.list(directory)) {
+			assertThat(files.filter(one -> one.getFileName().toString().contains(".unreadable-"))).hasSize(2)
+					.anySatisfy(one -> assertThat(one).hasContent("<conditions:ConditionDefinition"));
+		}
+	}
+
+	@Test
+	void afterARestartTheRevisionGoesOn() {
+		long before = service.register(condition("app", match("A"))).getRevision();
+		service.close();
+		long started = System.currentTimeMillis();
+		while (System.currentTimeMillis() <= started + 10) {
+			Thread.onSpinWait();
+		}
+
+		service = start();
+
+		assertThat(service.register(condition("other", match("A"))).getRevision()).isGreaterThan(before);
+	}
+
+	private static void await(CountDownLatch latch) {
+		try {
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+		} catch (InterruptedException interrupted) {
+			throw new IllegalStateException(interrupted);
+		}
 	}
 
 	@Test

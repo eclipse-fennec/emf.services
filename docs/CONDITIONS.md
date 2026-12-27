@@ -172,8 +172,9 @@ is the name in its token ([Security](SECURITY.md)), and within seconds of its en
 are removed. The broker names them `<consumerId>/<id>`, which is why no id
 contains a `/`, and everybody who may read sees them.
 
-They are not written to disk, a session holds at most 100, and they cannot
-have `expressions`: OCL sees the whole registry and costs the broker time,
+They are not written to disk, a session holds at most 100 with 1,000
+entries together (`DDSR_SESSION_CONDITIONS_MAX_ENTRIES`), no text in one is
+longer than 4,000 characters, and they cannot have `expressions`: OCL sees the whole registry and costs the broker time,
 so it stays with the administrator.
 
 `DDSR_SESSION_CONDITIONS=false` at the broker refuses them altogether.
@@ -291,8 +292,9 @@ found is not told by itself. Nothing is sent on connect, so:
 2. ask `getState`,
 3. of two states, keep the one with the larger `revision`.
 
-When the stream ends, start over and forget the revision: it begins again
-when the service restarts.
+When the stream ends, start over and forget the revision. After a restart
+it goes on from the time of the start, so it is larger than before as long
+as the broker's clock did not go back.
 
 ## In Java
 
@@ -408,6 +410,11 @@ back. A client whose sessions are switched off
 
 Definitions in `broker-conditions.xmi` beside the broker's state;
 `DDSR_CONDITIONS_FILE` names another file ([Deployment](DEPLOYMENT.md)).
+A definition in it that cannot be used, because its filter is unreadable or
+its id is there twice, is left out and the others work. A file that cannot
+be read as a whole counts as empty. In both cases the file as it was is
+kept as `broker-conditions.xmi.unreadable-<timestamp>`, and the log says so
+as SEVERE.
 States are evaluated, not kept, and neither are reports.
 
 The model and `org.eclipse.fennec.conditions.service` know no type of the

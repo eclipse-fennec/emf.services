@@ -16,7 +16,6 @@ package org.eclipse.fennec.conditions.service.core;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.Diagnostic;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.Diagnostician;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -71,7 +72,9 @@ import org.osgi.framework.InvalidSyntaxException;
  *
  * <p>One lock guards every condition. A change of the services only asks
  * the worker for an evaluation, and any number of changes before it runs
- * share that one evaluation. Listeners are told on the worker as well,
+ * share that one evaluation. The services are read and the expressions
+ * evaluated without the lock, since both may take their time; what was
+ * seen is taken over under it. Listeners are told on the worker as well,
  * queued under the lock, so they hear states in the order they came about
  * and may take their time without holding anybody up but each other.
  *
@@ -88,6 +91,12 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	/** A mistake in a client must not fill the service. */
 	private static final int MOST_PER_OWNER = 100;
 
+	/** The longest text in a condition of an owner, a filter say. */
+	private static final int LONGEST_TEXT = 4_000;
+
+	/** How many entries the conditions of one owner have together, unless configured ({@code max.entries.per.owner}). */
+	public static final int MOST_ENTRIES_PER_OWNER = 1_000;
+
 	/** Between an owner and the id of a condition of theirs; an id has none. */
 	private static final String SEPARATOR = "/";
 
@@ -100,10 +109,15 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private final ScheduledExecutorService worker;
 	private final Clock clock;
 	private final LongSupplier nanos;
+	private final int mostEntriesPerOwner;
 
 	private final Object lock = new Object();
 	/** Replaced, never changed, so a change that is not kept leaves it as it was. */
 	private Map<String, Tracked> conditions = new LinkedHashMap<>();
+	/**
+	 * Starts with the time, so that after a restart it goes on above what
+	 * it was: whoever still holds a state from before takes the new ones.
+	 */
 	private long revision;
 	/** What {@link #READY} is made of: said from outside, and that every condition was looked at. */
 	private boolean ready;
@@ -117,8 +131,14 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private final long graceEnds;
 	/** When reports are looked at for lapsed ones, or null. */
 	private Long nextDrop;
+	/** When the conditions are looked at next because of the time, or null. */
+	private Long nextLook;
+	/** Whether the last evaluation failed as a whole, which is said once. */
+	private boolean failing;
 
 	private final AtomicBoolean asked = new AtomicBoolean();
+	/** Counts the changes of the services, to tell whether what was seen may be outdated. */
+	private final AtomicLong changes = new AtomicLong();
 	private final List<Consumer<ConditionState>> listeners = new CopyOnWriteArrayList<>();
 	private final AutoCloseable watching;
 
@@ -128,15 +148,19 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	 *            a wall clock does on a device that sets it after starting
 	 * @param graceSeconds how long from now a missing report leaves a
 	 *            condition unknown
+	 * @param mostEntriesPerOwner how many entries the conditions of one
+	 *            owner may have together
 	 */
 	public ConditionServiceImpl(ConditionStore store, GivenConditions given, ServiceSource source, Expressions expressions,
-			ScheduledExecutorService worker, Clock clock, LongSupplier nanos, int graceSeconds) {
+			ScheduledExecutorService worker, Clock clock, LongSupplier nanos, int graceSeconds, int mostEntriesPerOwner) {
 		this.store = store;
 		this.source = source;
 		this.expressions = expressions;
 		this.worker = worker;
 		this.clock = clock;
 		this.nanos = nanos;
+		this.mostEntriesPerOwner = mostEntriesPerOwner;
+		this.revision = clock.millis();
 		this.reports = new Reports(nanos, this::now);
 		this.graceEnds = nanos.getAsLong() + TimeUnit.SECONDS.toNanos(graceSeconds);
 		ConditionDefinition own = ConditionsFactory.eINSTANCE.createConditionDefinition();
@@ -145,36 +169,64 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		readiness.known = false;
 		conditions.put(READY, readiness);
 		take(given);
-		boolean shadowed = false;
+		takeKept();
+		// Listening first, so nothing that changes meanwhile is missed.
+		this.watching = source.onChange(this::servicesChanged);
+		evaluateAll();
+	}
+
+	/**
+	 * What the store holds, one definition after the other: one that cannot
+	 * be used is left out and the others work. What is dropped here is
+	 * dropped in the store too, or it would be back, long outdated, some day.
+	 */
+	private void takeKept() {
+		List<ConditionDefinition> kept;
 		try {
-			for (ConditionDefinition definition : store.load()) {
-				if (definition.getId().startsWith(RESERVED)) {
-					LOG.warning("[Conditions] '" + definition.getId() + "' is not taken from the store: ids starting with "
-							+ RESERVED + " are the service's own");
-					continue;
-				}
-				if (conditions.containsKey(definition.getId())) {
-					LOG.warning("[Conditions] '" + definition.getId()
-							+ "' is given with the configuration, what was kept under that id is dropped");
-					shadowed = true;
-					continue;
-				}
-				conditions.put(definition.getId(), new Tracked(definition, null, now()));
-			}
+			kept = store.load();
 		} catch (IOException failure) {
 			throw new ConditionStoreException("the conditions could not be read: " + failure.getMessage(), failure);
 		}
-		if (shadowed) {
-			// Or it would be back, long outdated, once the condition is no longer given.
+		List<String> unusable = new ArrayList<>();
+		boolean dropped = false;
+		for (ConditionDefinition definition : kept) {
+			String id = definition.getId();
+			Tracked same = id == null ? null : conditions.get(id);
+			if (id != null && id.startsWith(RESERVED)) {
+				LOG.warning("[Conditions] '" + id + "' is not taken from the store: ids starting with " + RESERVED
+						+ " are the service's own");
+			} else if (same != null && same.given) {
+				LOG.warning("[Conditions] '" + id
+						+ "' is given with the configuration, what was kept under that id is dropped");
+				dropped = true;
+			} else if (same != null) {
+				unusable.add("'" + id + "' is there twice, the first one counts");
+			} else {
+				try {
+					checkForm(definition);
+					conditions.put(id, new Tracked(definition, null, now()));
+				} catch (RuntimeException refused) {
+					unusable.add(refused.getMessage());
+				}
+			}
+		}
+		if (!unusable.isEmpty()) {
+			unusable.forEach(why -> LOG.severe("[Conditions] a kept condition is left out: " + why));
+			try {
+				LOG.severe("[Conditions] everything that was kept stays readable in " + store.keepCopy());
+			} catch (IOException failure) {
+				LOG.log(Level.SEVERE, "[Conditions] what was kept could not be copied; it is in the store until the"
+						+ " next condition is registered or removed", failure);
+				return;
+			}
+		}
+		if (dropped || !unusable.isEmpty()) {
 			try {
 				replace(conditions, true);
 			} catch (ConditionStoreException failure) {
 				LOG.log(Level.WARNING, "[Conditions] what was dropped is still in the store", failure);
 			}
 		}
-		// Listening first, so nothing that changes meanwhile is missed.
-		this.watching = source.onChange(this::servicesChanged);
-		evaluateAll();
 	}
 
 	private void take(GivenConditions given) {
@@ -274,6 +326,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			throw new InvalidConditionException("condition '" + copy.getId()
 					+ "' has expressions, which only a condition registered by an administrator may have");
 		}
+		refuseLongText(copy);
 		copy.setId(owned(owner, copy.getId()));
 		return put(copy, owner);
 	}
@@ -281,40 +334,43 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	private ConditionState put(ConditionDefinition definition, String owner) {
 		synchronized (lock) {
 			Tracked before = conditions.get(definition.getId());
-			if (before != null && before.fingerprint.equals(ConditionFingerprint.fingerprint(definition))) {
-				if (!before.given && !EcoreUtil.equals(before.definition, definition)) {
-					// Only another order or description: kept, and no news to anybody.
-					Tracked reworded = new Tracked(definition, owner, before.since);
-					reworded.satisfied = before.satisfied;
-					reworded.fallingSince = before.fallingSince;
-					reworded.changedAt = before.changedAt;
-					reworded.known = before.known;
-					reworded.look(new Services());
-					Map<String, Tracked> next = new LinkedHashMap<>(conditions);
-					next.put(definition.getId(), reworded);
-					replace(next, owner == null);
-					return reworded.state();
-				}
+			if (before != null && before.saysTheSame(definition)
+					&& (before.given || EcoreUtil.equals(before.definition, definition))) {
 				return before.state();
 			}
-			if (before != null && before.given) {
-				throw new InvalidConditionException("condition '" + definition.getId()
-						+ "' is given with the configuration of this service, which is where it is changed");
+			refuse(definition, owner, before);
+		}
+		Tracked tracked = new Tracked(definition, owner, now());
+		long seenAt = changes.get();
+		Seen seen = tracked.see(new Services());
+		synchronized (lock) {
+			Tracked before = conditions.get(definition.getId());
+			boolean same = before != null && before.saysTheSame(definition);
+			if (same && before.given) {
+				return before.state();
 			}
-			if (owner != null && before == null && ownedBy(owner).size() >= MOST_PER_OWNER) {
-				throw new InvalidConditionException(
-						"'" + owner + "' has " + MOST_PER_OWNER + " conditions already, which is as many as one may");
-			}
-			refuseCircle(definition);
-			Tracked tracked = new Tracked(definition, owner, now());
+			refuse(definition, owner, before);
 			if (before != null) {
 				tracked.satisfied = before.satisfied;
 				tracked.since = before.since;
 			}
-			tracked.look(new Services());
+			if (same) {
+				// Only another order or description: kept, and no news to anybody.
+				tracked.fallingSince = before.fallingSince;
+				tracked.changedAt = before.changedAt;
+				tracked.known = before.known;
+			}
+			tracked.take(seen);
 			Map<String, Tracked> next = new LinkedHashMap<>(conditions);
 			next.put(definition.getId(), tracked);
 			replace(next, owner == null);
+			if (changes.get() != seenAt) {
+				// An evaluation may have begun without this one.
+				servicesChanged();
+			}
+			if (same) {
+				return tracked.state();
+			}
 			tracked.known = !isTooEarly(tracked);
 			if (tracked.satisfied != (tracked.known && tracked.fulfilled())) {
 				// Another definition, not an interruption: nothing is held.
@@ -324,6 +380,53 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			settleExpecting();
 			return tracked.state();
 		}
+	}
+
+	/** @param before what is there under the id, or null */
+	private void refuse(ConditionDefinition definition, String owner, Tracked before) {
+		if (before != null && before.given) {
+			throw new InvalidConditionException("condition '" + definition.getId()
+					+ "' is given with the configuration of this service, which is where it is changed");
+		}
+		if (owner != null) {
+			List<Tracked> theirs = ownedBy(owner);
+			if (before == null && theirs.size() >= MOST_PER_OWNER) {
+				throw new InvalidConditionException(
+						"'" + owner + "' has " + MOST_PER_OWNER + " conditions already, which is as many as one may");
+			}
+			int entries = entriesOf(definition) + theirs.stream().filter(tracked -> tracked != before)
+					.mapToInt(tracked -> entriesOf(tracked.definition)).sum();
+			if (entries > mostEntriesPerOwner) {
+				throw new InvalidConditionException("the conditions of '" + owner + "' would have " + entries
+						+ " entries together, " + mostEntriesPerOwner
+						+ " is as many as one may (max.entries.per.owner of the condition service)");
+			}
+		}
+		refuseCircle(definition);
+	}
+
+	private static int entriesOf(ConditionDefinition definition) {
+		return definition.getMatchAll().size() + definition.getMatchNone().size() + definition.getConditions().size()
+				+ definition.getReports().stream().mapToInt(expected -> 1 + expected.getReporters().size()).sum();
+	}
+
+	/** For the conditions of owners only: any consumer registers those, and nobody looks at them before. */
+	private static void refuseLongText(ConditionDefinition definition) {
+		refuseLongText(definition, definition.getId());
+		definition.eAllContents().forEachRemaining(entry -> refuseLongText(entry, definition.getId()));
+	}
+
+	private static void refuseLongText(EObject entry, String id) {
+		for (EAttribute attribute : entry.eClass().getEAllAttributes()) {
+			if (entry.eGet(attribute) instanceof String text && text.length() > LONGEST_TEXT) {
+				throw new InvalidConditionException("condition '" + abbreviated(id) + "' has a text of " + text.length()
+						+ " characters (" + attribute.getName() + "), " + LONGEST_TEXT + " is the longest there may be");
+			}
+		}
+	}
+
+	private static String abbreviated(String id) {
+		return id.length() <= 80 ? id : id.substring(0, 80) + "...";
 	}
 
 	/** Nobody else's condition can lead back to one of an owner: an expected id names one that is kept. */
@@ -437,39 +540,81 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 	// ---- evaluation ---------------------------------------------------
 
 	private void servicesChanged() {
+		changes.incrementAndGet();
 		if (asked.compareAndSet(false, true)) {
-			later(0);
+			synchronized (lock) {
+				if (!closed) {
+					worker.execute(this::evaluateAll);
+				}
+			}
 		}
 	}
 
-	private void later(long delayNanos) {
+	/**
+	 * Looks again when this time is over. One look ahead at a time, the
+	 * earliest; whoever waits for a later one asks again then.
+	 */
+	private void lookIn(long left) {
 		synchronized (lock) {
-			if (!closed) {
-				worker.schedule(this::evaluateAll, delayNanos, TimeUnit.NANOSECONDS);
+			long due = nanos.getAsLong() + left;
+			if (closed || nextLook != null && nextLook - due <= 0) {
+				return;
 			}
+			nextLook = due;
+			worker.schedule(() -> lookAgain(due), left, TimeUnit.NANOSECONDS);
 		}
+	}
+
+	private void lookAgain(long due) {
+		synchronized (lock) {
+			if (nextLook == null || nextLook != due) {
+				return;
+			}
+			nextLook = null;
+		}
+		evaluateAll();
 	}
 
 	private void evaluateAll() {
 		// Before reading: what changes from here on asks again.
 		asked.set(false);
 		try {
+			List<Tracked> present;
 			synchronized (lock) {
 				if (closed) {
 					return;
 				}
-				Services services = new Services();
-				conditions.values().forEach(tracked -> tracked.look(services));
+				present = List.copyOf(conditions.values());
+			}
+			Services services = new Services();
+			Map<Tracked, Seen> seen = new LinkedHashMap<>();
+			present.forEach(tracked -> seen.put(tracked, tracked.see(services)));
+			synchronized (lock) {
+				if (closed) {
+					return;
+				}
+				// One that was registered meanwhile has looked for itself.
+				seen.forEach((tracked, found) -> {
+					if (conditions.get(tracked.definition.getId()) == tracked) {
+						tracked.take(found);
+					}
+				});
 				expectedFirst().forEach(this::settle);
 				if (!evaluated) {
 					evaluated = true;
 					settle(conditions.get(READY));
 					settleExpecting();
 				}
+				failing = false;
 			}
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[Conditions] the services could not be read, trying again", failure);
-			later(TimeUnit.SECONDS.toNanos(RETRY_SECONDS));
+		} catch (RuntimeException | Error failure) {
+			// An error too: the worker would drop it, and the conditions would stay as they are without a word.
+			synchronized (lock) {
+				LOG.log(failing ? Level.FINE : Level.WARNING,
+						"[Conditions] the conditions could not be evaluated, trying again until they can", failure);
+				failing = true;
+			}
+			lookIn(TimeUnit.SECONDS.toNanos(RETRY_SECONDS));
 		}
 	}
 
@@ -524,7 +669,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			}
 			long left = TimeUnit.SECONDS.toNanos(tracked.definition.getHoldSeconds()) - (now - tracked.fallingSince);
 			if (left > 0) {
-				later(left);
+				lookIn(left);
 				return;
 			}
 		}
@@ -542,21 +687,21 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		if (left <= 0 || tracked.satisfied || !tracked.lacksOnlyTime()) {
 			return false;
 		}
-		later(left);
+		lookIn(left);
 		return true;
 	}
 
 	/** What there is, read once per evaluation; the model only if an expression needs it. */
 	private final class Services {
 
-		private Collection<Offer> offers;
+		private Map<String, List<Offer>> offers;
 		private EObject model;
 
-		Collection<Offer> offers() {
+		List<Offer> offersOf(String contract) {
 			if (offers == null) {
-				offers = source.offers();
+				offers = source.offers().stream().collect(Collectors.groupingBy(Offer::contract));
 			}
-			return offers;
+			return offers.getOrDefault(contract, List.of());
 		}
 
 		EObject model() {
@@ -571,9 +716,8 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 
 		int found(Services services) {
 			int found = 0;
-			for (Offer offer : services.offers()) {
-				if (match.getContract().equals(offer.contract())
-						&& (filter == null || filter.matches(offer.properties()))) {
+			for (Offer offer : services.offersOf(match.getContract())) {
+				if (filter == null || filter.matches(offer.properties())) {
 					found++;
 				}
 			}
@@ -591,7 +735,11 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 	}
 
-	/** One condition and what is known about it. Guarded by the lock. */
+	/** What a condition's entries say about the services at one moment. */
+	private record Seen(List<MatchState> all, List<MatchState> none, List<ExpressionState> expressions) {
+	}
+
+	/** One condition and what is known about it. Guarded by the lock, but for {@link #see}. */
 	private final class Tracked {
 
 		final ConditionDefinition definition;
@@ -624,11 +772,23 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			this.none = entries(definition.getMatchNone());
 		}
 
-		void look(Services services) {
-			allFound = all.stream().map(entry -> entry.look(services, true)).toList();
-			noneFound = none.stream().map(entry -> entry.look(services, false)).toList();
-			expressionsFound = definition.getExpressions().stream().map(entry -> evaluate(entry, services)).toList();
+		/** Reads only what never changes here, so it needs no lock. */
+		Seen see(Services services) {
+			return new Seen(all.stream().map(entry -> entry.look(services, true)).toList(),
+					none.stream().map(entry -> entry.look(services, false)).toList(),
+					definition.getExpressions().stream().map(entry -> evaluate(entry, services)).toList());
+		}
+
+		void take(Seen seen) {
+			allFound = seen.all();
+			noneFound = seen.none();
+			expressionsFound = seen.expressions();
 			reported = definition.getReports().stream().map(reports::find).toList();
+		}
+
+		/** Apart from its order and its description. */
+		boolean saysTheSame(ConditionDefinition other) {
+			return fingerprint.equals(ConditionFingerprint.fingerprint(other));
 		}
 
 		boolean isOwn() {
@@ -723,18 +883,31 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 		}
 		ConditionDefinition copy = EcoreUtil.copy(definition);
 		check(copy);
-		if (copy.getId().contains(SEPARATOR)) {
-			throw new InvalidConditionException("the id '" + copy.getId() + "' has a '" + SEPARATOR
-					+ "', which only separates an owner from the id of a condition of theirs");
-		}
 		return copy;
 	}
 
 	private void check(ConditionDefinition definition) {
+		checkForm(definition);
+		for (ConditionExpression entry : definition.getExpressions()) {
+			try {
+				expressions.check(entry.getExpression());
+			} catch (InvalidConditionException refused) {
+				throw new InvalidConditionException(
+						"expression '" + entry.getName() + "': " + refused.getMessage(), refused);
+			}
+		}
+	}
+
+	/** All but the expressions: one that cannot be read is said in the state of its condition. */
+	private static void checkForm(ConditionDefinition definition) {
 		Diagnostic result = Diagnostician.INSTANCE.validate(definition);
 		if (result.getSeverity() >= Diagnostic.ERROR) {
 			throw new InvalidConditionException("condition '" + definition.getId() + "' is not valid: "
 					+ problems(result));
+		}
+		if (definition.getId().contains(SEPARATOR)) {
+			throw new InvalidConditionException("the id '" + definition.getId() + "' has a '" + SEPARATOR
+					+ "', which only separates an owner from the id of a condition of theirs");
 		}
 		entries(definition.getMatchAll());
 		entries(definition.getMatchNone());
@@ -742,14 +915,6 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			if (expected.getId().contains(SEPARATOR)) {
 				throw new InvalidConditionException("condition '" + definition.getId() + "' expects '" + expected.getId()
 						+ "', which belongs to an owner and would come and go with them");
-			}
-		}
-		for (ConditionExpression entry : definition.getExpressions()) {
-			try {
-				expressions.check(entry.getExpression());
-			} catch (InvalidConditionException refused) {
-				throw new InvalidConditionException(
-						"expression '" + entry.getName() + "': " + refused.getMessage(), refused);
 			}
 		}
 	}
@@ -808,7 +973,7 @@ public final class ConditionServiceImpl implements ConditionService, AutoCloseab
 			for (Consumer<ConditionState> listener : listeners) {
 				try {
 					listener.accept(EcoreUtil.copy(state));
-				} catch (RuntimeException failure) {
+				} catch (RuntimeException | Error failure) {
 					LOG.log(Level.WARNING, "[Conditions] a listener failed", failure);
 				}
 			}

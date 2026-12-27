@@ -87,6 +87,11 @@ public final class ConditionServiceComponent implements ConditionService {
 						+ "reports are missing. Reports do not survive a restart, so this has to be longer than "
 						+ "reporters take to repeat theirs.")
 		int report_grace_seconds() default 60;
+
+		@AttributeDefinition(name = "Entries per owner",
+				description = "How many entries, services, conditions and reports, the conditions of one consumer session "
+						+ "may have together.")
+		int max_entries_per_owner() default ConditionServiceImpl.MOST_ENTRIES_PER_OWNER;
 	}
 
 	private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -104,7 +109,7 @@ public final class ConditionServiceComponent implements ConditionService {
 		XmiConditionStore store = new XmiConditionStore(Path.of(config.store_file()));
 		try {
 			this.service = new ConditionServiceImpl(store, given, source, expressions, worker, Clock.systemUTC(),
-					System::nanoTime, config.report_grace_seconds());
+					System::nanoTime, config.report_grace_seconds(), config.max_entries_per_owner());
 		} catch (RuntimeException failure) {
 			worker.shutdownNow();
 			throw failure;

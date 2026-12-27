@@ -47,7 +47,10 @@ import org.junit.jupiter.api.Test;
 import org.osgi.util.promise.Promise;
 import org.osgi.util.pushstream.PushStream;
 
-/** #59: a transport failure makes the proxy rebind once and retry once — nothing more. */
+/**
+ * #59: a transport failure makes the proxy rebind, and repeat the call once
+ * where it was never sent or may be carried out twice — nothing more.
+ */
 class ReflectiveServiceProxyFactoryRetryTest {
 
 	interface Payment {
@@ -133,7 +136,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 	@Test
 	void aTransportFailureRebindsAwayFromTheFailedRegistrationAndRetriesOnce() {
 		ScriptedInvoker invoker = new ScriptedInvoker();
-		invoker.failures.add(DdsrException.transport("connect refused", new RuntimeException("ECONNREFUSED")));
+		invoker.failures.add(DdsrException.notSent("connect refused", new RuntimeException("ECONNREFUSED")));
 		ScriptedLocator locator = new ScriptedLocator();
 
 		double balance = proxy(invoker, locator).getBalance("acc-1");
@@ -144,22 +147,62 @@ class ReflectiveServiceProxyFactoryRetryTest {
 	}
 
 	@Test
-	void aSecondTransportFailureIsTheCallers() {
+	void aCallThatMayHaveBeenCarriedOutIsNotRepeatedButTheNextOneGoesElsewhere() {
 		ScriptedInvoker invoker = new ScriptedInvoker();
-		invoker.failures.add(DdsrException.transport("timeout", null));
-		invoker.failures.add(DdsrException.transport("timeout again", null));
+		invoker.failures.add(DdsrException.unanswered("invoking pay", new RuntimeException("Read timed out"), false));
 		ScriptedLocator locator = new ScriptedLocator();
 
 		assertThatThrownBy(() -> proxy(invoker, locator).getBalance("acc-1"))
 				.isInstanceOf(DdsrException.class)
-				.hasMessageContaining("timeout again");
+				.hasMessageContaining("may have been carried out");
+		assertThat(invoker.calls).isEqualTo(1);
+		assertThat(locator.rebindCalls).as("the binding moves all the same").containsExactly("ref-1");
+	}
+
+	@Test
+	void anUnansweredCallThatIsTheSameTwiceIsRepeated() {
+		ScriptedInvoker invoker = new ScriptedInvoker();
+		invoker.failures.add(DdsrException.unanswered("invoking", new RuntimeException("Read timed out"), true));
+
+		assertThat(proxy(invoker, new ScriptedLocator()).getBalance("acc-1")).isEqualTo(42.0);
+		assertThat(invoker.calls).isEqualTo(2);
+	}
+
+	@Test
+	void aLaterAnswerThatMayHaveBeenCarriedOutIsNotAskedForAgainEither() {
+		ToldInvoker invoker = new ToldInvoker();
+		ScriptedLocator locator = new ScriptedLocator();
+		ReflectiveServiceProxyFactory factory = new ReflectiveServiceProxyFactory();
+		InvokerRegistry invokers = new InvokerRegistry();
+		factory.invokers = invokers;
+		invokers.addInvoker(invoker, Map.of(ServiceInvoker.FLAVOR_PROPERTY, "REST"));
+
+		CompletableFuture<Double> balance = factory.newProxy(FuturePayment.class, locator).getBalance("acc-1");
+		DdsrException silent = DdsrException.unanswered("no answer", null, false);
+		invoker.asked.get(0).completeExceptionally(silent);
+
+		assertThatThrownBy(() -> balance.get(5, TimeUnit.SECONDS)).hasCause(silent);
+		assertThat(invoker.asked).hasSize(1);
+		assertThat(locator.rebindCalls).containsExactly("ref-1");
+	}
+
+	@Test
+	void aSecondTransportFailureIsTheCallers() {
+		ScriptedInvoker invoker = new ScriptedInvoker();
+		invoker.failures.add(DdsrException.notSent("connect timeout", null));
+		invoker.failures.add(DdsrException.notSent("connect timeout again", null));
+		ScriptedLocator locator = new ScriptedLocator();
+
+		assertThatThrownBy(() -> proxy(invoker, locator).getBalance("acc-1"))
+				.isInstanceOf(DdsrException.class)
+				.hasMessageContaining("connect timeout again");
 		assertThat(invoker.calls).isEqualTo(2);
 	}
 
 	@Test
 	void whenNothingElseIsRegisteredTheFailurePropagatesWithoutARetry() {
 		ScriptedInvoker invoker = new ScriptedInvoker();
-		invoker.failures.add(DdsrException.transport("connect refused", null));
+		invoker.failures.add(DdsrException.notSent("connect refused", null));
 		ScriptedLocator locator = new ScriptedLocator();
 		locator.rebindAnswer = false;
 
@@ -183,7 +226,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 	@Test
 	void anUntrackedLocatorGetsNoRetryEither() {
 		ScriptedInvoker invoker = new ScriptedInvoker();
-		invoker.failures.add(DdsrException.transport("connect refused", null));
+		invoker.failures.add(DdsrException.notSent("connect refused", null));
 		ScriptedLocator tracked = new ScriptedLocator();
 		ServiceLocator plain = new ServiceLocator() {
 			@Override public ServiceReference reference() { return tracked.reference(); }
@@ -368,7 +411,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 		invokers.addInvoker(invoker, Map.of(ServiceInvoker.FLAVOR_PROPERTY, "REST"));
 
 		CompletableFuture<Double> balance = factory.newProxy(FuturePayment.class, locator).getBalance("acc-1");
-		invoker.asked.get(0).completeExceptionally(DdsrException.transport("no answer", null));
+		invoker.asked.get(0).completeExceptionally(DdsrException.notSent("no connection", null));
 		for (int i = 0; i < 100 && invoker.asked.size() < 2; i++) {
 			Thread.sleep(20);
 		}

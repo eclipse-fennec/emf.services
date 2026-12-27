@@ -196,7 +196,7 @@ final class LocalServiceInvoker implements ServiceInvoker {
 			// Gone between the choice and the call: the provider is no
 			// longer served here, which a transport would also see as a
 			// provider not answering — so the proxy rebinds (#59).
-			throw DdsrException.transport("'" + operationName + "' is no longer served in this framework", null);
+			throw DdsrException.notSent("'" + operationName + "' is no longer served in this framework", null);
 		}
 		ServiceInterface contract = contractOf(implementation);
 		ServiceOperation operation = operationOf(locator, operationName);
@@ -224,7 +224,7 @@ final class LocalServiceInvoker implements ServiceInvoker {
 					} catch (IllegalStateException notThere) {
 						// No implementation behind the endpoint right now: to the
 						// caller what a provider not answering is (#59).
-						DdsrException failed = DdsrException.transport("'" + operationName
+						DdsrException failed = DdsrException.notSent("'" + operationName
 								+ "' has no implementation served here right now: " + notThere.getMessage(), notThere);
 						serving.failed(failed);
 						calling.failed(failed);

@@ -355,7 +355,8 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 		/**
 		 * The call, asked of the invoker without waiting — and #59 in this
 		 * shape: after a transport failure the locator rebinds away from
-		 * the registration that did not answer and the call is made once
+		 * the registration that did not answer, and a call that may be
+		 * repeated ({@link DdsrException#isRepeatable()}) is made once
 		 * more. The rebind asks the broker, which waits, so it runs on a
 		 * thread of the factory's and never on the one that delivered the
 		 * failure.
@@ -375,7 +376,7 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			}
 			return answered.exceptionallyComposeAsync(failure -> {
 				Throwable cause = unwrapped(failure);
-				if (cause instanceof DdsrException failed && movesAwayFrom(target, failed)) {
+				if (cause instanceof DdsrException failed && movesAwayFrom(target, failed) && failed.isRepeatable()) {
 					return callLater(method, args, false);
 				}
 				return CompletableFuture.failedFuture(cause);
@@ -456,9 +457,11 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 			try {
 				return callAt(target, method, args);
 			} catch (DdsrException failure) {
-				// #59: the registered provider did not answer. Rebind away from
-				// it and retry exactly once; a second failure is the caller's.
-				if (!movesAwayFrom(target, failure)) {
+				// #59: the registered provider did not answer. The locator binds
+				// away from it for the next call. This one is made again, once,
+				// only where it cannot be carried out twice: a provider that is
+				// late has it, and a second one would do it again.
+				if (!movesAwayFrom(target, failure) || !failure.isRepeatable()) {
 					throw failure;
 				}
 				return callAt(target(), method, args);

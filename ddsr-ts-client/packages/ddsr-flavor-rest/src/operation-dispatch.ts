@@ -27,7 +27,7 @@ import {
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier, ServingMode } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
-import { bodyIsAnInvocation, boundParameter, manyValued, wireNameOf } from './placement.js';
+import { bodyIsAnInvocation, boundParameter, manyValued, unboundBodyParameter, wireNameOf } from './placement.js';
 
 /**
  * The provider side of a REST flavor, in TypeScript (#154).
@@ -417,8 +417,8 @@ function segmentsOf(path: string): string[] {
  * Every argument, read from where the flavor says it travels.
  *
  * A parameter without a binding keeps the older convention — a query
- * parameter, or the body when the operation declares exactly one
- * unbound parameter and a body arrived. That mirrors what the consumer
+ * parameter, or the body when it is the only one of them that takes a
+ * model, or the only one at all, and a body arrived. That mirrors what the consumer
  * does with an undeclared parameter, so the two stay symmetric even
  * where the model says nothing.
  */
@@ -464,8 +464,13 @@ function readArguments(
     }
   }
 
+  const unboundBody = unboundBodyParameter(opFlavor, operation)?.name;
   for (const parameter of unbound) {
     const name = parameter.name ?? '';
+    if (name === unboundBody && body !== undefined && body !== '') {
+      args[name] = invocationArgs ? severalWhereDeclared(invocationArgs[name], parameter) : body;
+      continue;
+    }
     if (query.has(name)) {
       args[name] = fromQuery(query, name, parameter);
       continue;

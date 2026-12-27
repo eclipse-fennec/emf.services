@@ -59,6 +59,24 @@ function holdsModels(slot: Parameter | undefined): boolean {
   return isEObject(eType) && eType.eClass()?.getName() === 'EClass';
 }
 
+function isBody(binding: RestParameterBinding): boolean {
+  return binding.binding === undefined || binding.binding === null || binding.binding === ParameterBinding.BODY;
+}
+
+/**
+ * The parameter that is the body though no binding says so: the only one
+ * without a binding that takes a model, where no binding claims the body.
+ */
+export function unboundBodyParameter(
+  opFlavor: RestOperationFlavor, operation: ServiceOperation | undefined,
+): Parameter | undefined {
+  const bindings = toArray<RestParameterBinding>(opFlavor.parameterBindings);
+  if (bindings.some(isBody)) return undefined;
+  const bound = bindings.map(binding => boundParameter(binding, operation)?.name);
+  const models = toArray<Parameter>(operation?.parameters).filter(p => holdsModels(p) && !bound.includes(p.name));
+  return models.length === 1 ? models[0] : undefined;
+}
+
 /**
  * Whether the body of this operation is a ServiceInvocation document, the
  * shape a call has over messaging: when the flavor binds more than one
@@ -67,9 +85,8 @@ function holdsModels(slot: Parameter | undefined): boolean {
 export function bodyIsAnInvocation(
   opFlavor: RestOperationFlavor, operation = opFlavor.operation as ServiceOperation | undefined,
 ): boolean {
-  const inBody = toArray<RestParameterBinding>(opFlavor.parameterBindings).filter(b =>
-    b.binding === undefined || b.binding === null || b.binding === ParameterBinding.BODY);
-  if (inBody.length !== 1) return inBody.length > 1;
-  const only = boundParameter(inBody[0], operation);
+  const inBody = toArray<RestParameterBinding>(opFlavor.parameterBindings).filter(isBody);
+  if (inBody.length > 1) return true;
+  const only = inBody.length === 1 ? boundParameter(inBody[0], operation) : unboundBodyParameter(opFlavor, operation);
   return manyValued(only) && holdsModels(only);
 }

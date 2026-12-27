@@ -302,6 +302,11 @@ Every change is written before it is acknowledged; a change whose write
 fails is rolled back. A write goes to a file beside the target and
 replaces it in one move, so a crash leaves the previous version.
 
+A file that cannot be read is not overwritten: it is renamed to
+`broker-tags.xmi.unreadable-<timestamp>`, the log says so with level
+`SEVERE`, and the broker starts without tags. Repair that file and put it
+back before the next start, or enter the tags again.
+
 The file is kept apart from the broker state on purpose. Tags are an
 administrator's hand work; a change to the registry model that starts
 the broker empty (the providers simply publish again) must not take

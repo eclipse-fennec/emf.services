@@ -14,13 +14,20 @@
 
 package org.eclipse.fennec.tags.service.store;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -45,8 +52,18 @@ import org.eclipse.fennec.tags.service.TagStore;
  * <p>A write goes to a file beside the target first and replaces it in
  * one move, so a crash in the middle leaves the previous version, not
  * half of a new one.
+ *
+ * <p>A file that cannot be read as a tag registry is given another name,
+ * {@code <file>.unreadable-<timestamp>}, and the tags start empty: a
+ * damaged file must neither keep the broker from starting nor be lost
+ * with the next change. A file that is there and cannot be opened is a
+ * failure of the machine and is reported as one.
  */
 public final class XmiTagStore implements TagStore {
+
+	private static final Logger LOG = Logger.getLogger(XmiTagStore.class.getName());
+
+	private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
 	private final Path file;
 
@@ -64,30 +81,49 @@ public final class XmiTagStore implements TagStore {
 		if (!Files.exists(file)) {
 			return TagsFactory.eINSTANCE.createTagRegistry();
 		}
-		Resource resource = newResource();
-		try (InputStream in = Files.newInputStream(file)) {
-			resource.load(in, Map.of());
+		byte[] content = Files.readAllBytes(file);
+		try {
+			Resource resource = newResource();
+			resource.load(new ByteArrayInputStream(content), Map.of());
+			if (!resource.getContents().isEmpty() && resource.getContents().get(0) instanceof TagRegistry registry) {
+				return registry;
+			}
+			setAside("it holds no tag registry", null);
+		} catch (IOException | RuntimeException damaged) {
+			setAside(damaged.getMessage(), damaged);
 		}
-		if (resource.getContents().isEmpty() || !(resource.getContents().get(0) instanceof TagRegistry registry)) {
-			throw new IOException(file + " holds no tag registry");
-		}
-		return registry;
+		return TagsFactory.eINSTANCE.createTagRegistry();
+	}
+
+	private void setAside(String why, Exception damaged) throws IOException {
+		Path path = file.toAbsolutePath();
+		Path aside = Files.move(path, path.resolveSibling(
+				path.getFileName() + ".unreadable-" + LocalDateTime.now().format(TIMESTAMP)));
+		LOG.log(Level.SEVERE, "[Tags] " + file + " cannot be read (" + why + "). It is kept as " + aside
+				+ ", and the service starts without tags: repair that file and put it back, or enter the tags again",
+				damaged);
 	}
 
 	@Override
 	public void save(TagRegistry registry) throws IOException {
-		Path parent = file.toAbsolutePath().getParent();
-		if (parent != null) {
-			Files.createDirectories(parent);
-		}
 		Resource resource = newResource();
 		// A copy, so the live registry keeps the resource it belongs to.
 		resource.getContents().add(EcoreUtil.copy(registry));
-		Path next = file.resolveSibling(file.getFileName() + ".next");
-		try (OutputStream out = Files.newOutputStream(next)) {
-			resource.save(out, Map.of());
+		ByteArrayOutputStream document = new ByteArrayOutputStream();
+		resource.save(document, Map.of());
+
+		Path target = Files.isSymbolicLink(file) ? file.toRealPath() : file.toAbsolutePath();
+		Files.createDirectories(target.getParent());
+		Path next = target.resolveSibling(target.getFileName() + ".next");
+		try (FileChannel out = FileChannel.open(next, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+				StandardOpenOption.TRUNCATE_EXISTING)) {
+			for (ByteBuffer rest = ByteBuffer.wrap(document.toByteArray()); rest.hasRemaining();) {
+				out.write(rest);
+			}
+			// On the disk before it takes the name: a move alone may survive a power failure without its content.
+			out.force(true);
 		}
-		Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		Files.move(next, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}
 
 	private Resource newResource() {

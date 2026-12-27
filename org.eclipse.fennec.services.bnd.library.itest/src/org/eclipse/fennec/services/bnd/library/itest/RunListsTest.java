@@ -48,7 +48,7 @@ class RunListsTest {
 	private final BundleContext context = FrameworkUtil.getBundle(RunListsTest.class).getBundleContext();
 
 	@ParameterizedTest
-	@ValueSource(strings = { "client", "rsa", "security", "mqtt", "rsaMqtt", "amqp", "rsaAmqp" })
+	@ValueSource(strings = { "client", "rsa", "security", "mqtt", "rsaMqtt", "amqp", "rsaAmqp", "conditions" })
 	void everyBundleOfTheListIsThereAndResolves(String role) throws IOException {
 		Map<String, Bundle> installed = Arrays.stream(context.getBundles())
 				.collect(Collectors.toMap(Bundle::getSymbolicName, Function.identity(), (a, b) -> a));
@@ -78,7 +78,7 @@ class RunListsTest {
 	@ValueSource(strings = { "client/project.bnd", "client/bndrun.bnd", "rsa/project.bnd", "rsa/bndrun.bnd",
 			"security/project.bnd", "security/bndrun.bnd", "mqtt/project.bnd", "mqtt/bndrun.bnd", "rsaMqtt/project.bnd",
 			"rsaMqtt/bndrun.bnd", "amqp/project.bnd", "amqp/bndrun.bnd", "rsaAmqp/project.bnd",
-			"rsaAmqp/bndrun.bnd" })
+			"rsaAmqp/bndrun.bnd", "conditions/project.bnd", "conditions/bndrun.bnd" })
 	void theRangeIsTheReleaseLine(String file) throws IOException {
 		Matcher base = Pattern.compile("^base-version:\\s*(\\d+)\\.(\\d+)\\.(\\d+)\\s*$", Pattern.MULTILINE)
 				.matcher(read("fennec.bnd"));
@@ -92,13 +92,14 @@ class RunListsTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "client", "rsa", "security", "mqtt", "rsaMqtt", "amqp", "rsaAmqp" })
+	@ValueSource(strings = { "client", "rsa", "security", "mqtt", "rsaMqtt", "amqp", "rsaAmqp", "conditions" })
 	void theWorkspaceLibraryIndexesEveryBundleOfOurs(String role) throws IOException {
 		// A downstream workspace resolves the lists from that index; a bundle
 		// of ours missing there is a launch that fails to find it.
 		String index = read("template/fennecServices.maven");
 		for (String symbolicName : names(read("library/" + role + "/bndrun.bnd"))) {
-			if (symbolicName.startsWith("org.eclipse.fennec.services.")) {
+			if (symbolicName.startsWith("org.eclipse.fennec.services.")
+					|| symbolicName.startsWith("org.eclipse.fennec.conditions.")) {
 				assertThat(index).as("%s is in the fennecServices index", symbolicName)
 						.contains(":" + symbolicName + ":");
 			}

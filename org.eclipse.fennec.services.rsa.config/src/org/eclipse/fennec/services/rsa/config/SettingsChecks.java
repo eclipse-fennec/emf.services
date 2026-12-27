@@ -131,6 +131,22 @@ final class SettingsChecks {
 		}
 	}
 
+	/**
+	 * What the settings ask for and no bundle of the framework does: the
+	 * configuration is written all the same, and without a word nobody
+	 * would hear why nothing comes of it.
+	 *
+	 * @param installed the symbolic names of the bundles of the framework
+	 */
+	static List<String> withoutBundle(RsaSettings settings, Set<String> installed) {
+		boolean conditions = !settings.conditions().isEmpty() || !settings.startConditions().isEmpty();
+		if (conditions && !installed.contains(Derivation.CONDITIONS_PID)) {
+			return List.of("conditions are configured, but the bundle " + Derivation.CONDITIONS_PID
+					+ " is not installed: none of them will be there");
+		}
+		return List.of();
+	}
+
 	private static void checkUrl(List<String> problems, String what, String value) {
 		if (value == null || value.isBlank()) {
 			problems.add(what + " is empty");

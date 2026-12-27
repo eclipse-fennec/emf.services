@@ -1,10 +1,12 @@
 # enableFennecServicesRsaAmqp — Remote Service Admin over AMQP: the
-# distribution for the flavor fennec.amqp, on top of
-# enableFennecServicesRsa and enableFennecServicesAmqp. There is no
-# discovery of its own — AMQP carries calls, and a node that serves over
-# it announces over REST. Chosen per node through the role's
-# export.flavors (#349).
+# distribution for the flavor fennec.amqp and the discovery that hears
+# the broker's events over AMQP, on top of enableFennecServicesRsa and
+# enableFennecServicesAmqp. Chosen per node through the role's flavor,
+# export.flavors and discovery.flavor. Both bundles are the ones
+# enableFennecServicesRsaMqtt names: each carries a provider per
+# configuration type.
 fennec.services.range: [0.1.0,0.2.0)
 
 -runbundles.fennec.services.rsa.amqp: \
-	org.eclipse.fennec.services.rsa.distribution.messaging;version='${fennec.services.range}'
+	org.eclipse.fennec.services.rsa.distribution.messaging;version='${fennec.services.range}',\
+	org.eclipse.fennec.services.rsa.discovery.mqtt;version='${fennec.services.range}'

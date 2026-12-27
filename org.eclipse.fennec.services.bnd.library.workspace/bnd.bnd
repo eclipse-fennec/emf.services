@@ -3,8 +3,8 @@ Bundle-Description: \
 	bnd workspace library fennecServices: one line in a downstream \
 	workspace's -library, and the Fennec Services bundles — together \
 	with the project libraries enableFennecServicesClient, …Rsa, \
-	…Security, …Mqtt, …RsaMqtt, …Amqp and …RsaAmqp — resolve from Maven Central. The \
-	index lists exactly what those seven run lists name, so a launch built from them finds \
+	…Security, …Mqtt, …RsaMqtt, …Amqp, …RsaAmqp and …Conditions — resolve from Maven Central. The \
+	index lists exactly what those eight run lists name and the REST whiteboard extensions, so a launch built from them finds \
 	every bundle it asks for.
 
 -resourceonly: true

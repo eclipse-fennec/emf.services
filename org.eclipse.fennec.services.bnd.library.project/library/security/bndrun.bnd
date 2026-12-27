@@ -9,4 +9,4 @@ fennec.services.range: [0.1.0,0.2.0)
 	org.eclipse.fennec.services.security.oauth;version='${fennec.services.range}',\
 	org.eclipse.fennec.services.security.jwt;version='${fennec.services.range}',\
 	org.eclipse.fennec.services.security.mtls;version='${fennec.services.range}',\
-	com.nimbusds.nimbus-jose-jwt;version='[10.3.0,10.3.1)'
+	com.nimbusds.nimbus-jose-jwt;version='[10.3.1,10.3.2)'

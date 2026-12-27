@@ -15,7 +15,8 @@
 	../org.eclipse.fennec.services.bnd.library.project/library/mqtt;version=file,\
 	../org.eclipse.fennec.services.bnd.library.project/library/rsaMqtt;version=file,\
 	../org.eclipse.fennec.services.bnd.library.project/library/amqp;version=file,\
-	../org.eclipse.fennec.services.bnd.library.project/library/rsaAmqp;version=file
+	../org.eclipse.fennec.services.bnd.library.project/library/rsaAmqp;version=file,\
+	../org.eclipse.fennec.services.bnd.library.project/library/conditions;version=file
 
 -runproperties: \
 	org.osgi.service.http.port=-1

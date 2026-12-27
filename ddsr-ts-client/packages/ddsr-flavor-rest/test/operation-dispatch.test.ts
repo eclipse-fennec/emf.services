@@ -102,11 +102,12 @@ describe('serving a contract from its flavor', () => {
   });
 
   it('answers a failing implementation rather than leaving the caller waiting', async () => {
+    const logged: string[] = [];
     const dispatch = restDispatcher(bindingProbe(), {
       echo: () => {
-        throw new Error('no such tenant');
+        throw new Error('no answer from db.internal');
       },
-    });
+    }, { log: line => logged.push(line) });
 
     const answer = await dispatch({
       method: 'GET',
@@ -115,7 +116,8 @@ describe('serving a contract from its flavor', () => {
     });
 
     expect(answer?.status).toBe(500);
-    expect(answer?.body).toBe('no such tenant');
+    expect(answer?.body).toMatch(/^echo failed at the provider \(\w{8} in its log\)$/);
+    expect(logged.join('\n')).toContain('no answer from db.internal');
   });
 
   describe('a declared error', () => {

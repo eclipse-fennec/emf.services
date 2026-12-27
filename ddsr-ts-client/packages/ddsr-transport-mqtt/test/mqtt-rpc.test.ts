@@ -291,16 +291,19 @@ describe('MQTT request/response convention (A2 Etappe 2)', () => {
   it('a handler failure answers with the error envelope, not a timeout', async () => {
     const { flavor, charge } = paymentMqttFlavor();
     const { clientFactory } = testHarness();
+    const logged: string[] = [];
     const server = new MqttOperationServer(flavor, {
-      charge: () => { throw new Error('insufficient funds'); },
-    }, { clientFactory, log: () => undefined });
+      charge: () => { throw new Error('no answer from db.internal'); },
+    }, { clientFactory, log: line => logged.push(line) });
     await server.start();
 
     const plugin = new MqttFlavorPlugin({ clientFactory, log: () => undefined });
     const opFlavor = firstOpFlavor(flavor);
 
     await expect(plugin.invoke(charge, { amount: 1 }, flavor, opFlavor))
-      .rejects.toThrow(/insufficient funds/);
+      .rejects.toThrow(/^(?!.*db\.internal).*failed at the provider/);
+    // The reason is for whoever runs the provider.
+    expect(logged.join('\n')).toContain('no answer from db.internal');
     await plugin.close();
     await server.stop();
   });
@@ -358,7 +361,7 @@ describe('MQTT request/response convention (A2 Etappe 2)', () => {
       .then(() => undefined, (error: unknown) => error);
 
     expect(failure).not.toBeInstanceOf(DdsrServiceError);
-    expect(String(failure)).toMatch(/boom/);
+    expect(String(failure)).toMatch(/charge failed at the provider/);
     await plugin.close();
     await server.stop();
   });
@@ -973,7 +976,7 @@ describe('a stream a service returns travels over the messaging broker', () => {
     })().then(() => undefined, (error: unknown) => error);
 
     expect(seen).toEqual([1, 2]);
-    expect(String(failure)).toMatch(/the sensor went away/);
+    expect(String(failure)).toMatch(/count failed at the provider/);
     await plugin.close();
     await server.stop();
   });

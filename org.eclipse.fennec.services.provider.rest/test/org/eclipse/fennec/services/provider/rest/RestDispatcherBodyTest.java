@@ -481,7 +481,7 @@ class RestDispatcherBodyTest {
 				new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8)));
 
 		assertThat(response.getStatus()).as("an error the contract does not declare").isEqualTo(500);
-		assertThat(String.valueOf(response.getEntity())).contains("no room");
+		assertThat(String.valueOf(response.getEntity())).contains("store failed at the provider").doesNotContain("no room");
 	}
 
 	// ---------------------------------------------------------- #219

@@ -306,7 +306,7 @@ class RestDispatcherStreamTest {
 	}
 
 	@Test
-	void aFailureIsTheLastEventAndCarriesWhy() throws IOException {
+	void aFailureIsTheLastEventAndSaysUnderWhichNumberItIsLogged() throws IOException {
 		Counted service = new Counted(new Sensor());
 		Response response = call("broken", service);
 
@@ -314,8 +314,8 @@ class RestDispatcherStreamTest {
 		((StreamingOutput) response.getEntity()).write(body);
 		String events = body.toString(UTF_8);
 
-		assertThat(events).startsWith(": connected").contains("event: error").contains("the sensor is gone")
-				.doesNotContain("event: end");
+		assertThat(events).startsWith(": connected").contains("event: error").contains("broken failed at the provider")
+				.doesNotContain("the sensor is gone").doesNotContain("event: end");
 		assertThat(service.out).hasValue(0);
 	}
 

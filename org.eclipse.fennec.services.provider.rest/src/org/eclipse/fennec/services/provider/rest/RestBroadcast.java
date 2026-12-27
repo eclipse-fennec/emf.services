@@ -29,6 +29,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.OverflowPolicy;
+import org.eclipse.fennec.services.common.UndeclaredFailures;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
 
 import jakarta.ws.rs.core.StreamingOutput;
@@ -277,7 +278,7 @@ final class RestBroadcast {
 							+ " values was full and the contract says a receiver that falls behind fails";
 					try {
 						last = RestStreams.frame(RestStreams.ERROR,
-								encoder.failure(new IllegalStateException(why)));
+								encoder.failure(new UndeclaredFailures.ForTheCaller(why)));
 					} catch (Exception unsayable) {
 						last = RestStreams.frame(RestStreams.ERROR, null);
 					}

@@ -14,7 +14,8 @@
 import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
 import {
-  KeysUnavailableError, bearerScheme, callerCheckOf, checkCall, declaredCode, declaredRaisedBy, stop, toArray,
+  FailureForCaller, KeysUnavailableError, bearerScheme, callerCheckOf, checkCall, declaredCode, declaredRaisedBy, stop,
+  toArray, undeclaredFailure,
 } from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
@@ -157,7 +158,7 @@ export class MqttOperationServer {
       try {
         const values = await this.handlers[operationName]({});
         if (!isAsyncIterable(values)) {
-          throw new Error(`${operationName} broadcasts by its contract, and its handler returned no async iterable`);
+          throw new FailureForCaller(`${operationName} broadcasts by its contract, and its handler returned no async iterable`);
         }
         const iterator = values[Symbol.asyncIterator]();
         this.running.push(iterator);
@@ -175,7 +176,7 @@ export class MqttOperationServer {
         await client.publishAsync(topic, declared
           ? encodeBroadcast(source, undefined, (error as Error).message || declared.name || 'declared error', opFlavor,
             declaredCode(declared) ?? 0)
-          : encodeBroadcast(source, undefined, String(error), opFlavor), { qos, retain: false })
+          : encodeBroadcast(source, undefined, undeclaredFailure(operationName, error, this.log), opFlavor), { qos, retain: false })
           .catch(() => undefined);
       }
     };
@@ -289,7 +290,7 @@ export class MqttOperationServer {
     try {
       const result = await this.handlers[operationName](request.args);
       if (isAsyncIterable(result)) {
-        throw new Error(`${operationName} answered with a stream, and the call opened no session for one`);
+        throw new FailureForCaller(`${operationName} answered with a stream, and the call opened no session for one`);
       }
       answer = encodeResponse(request.id, source, result, undefined, opFlavor);
     } catch (error) {
@@ -309,7 +310,7 @@ export class MqttOperationServer {
       answer = declared
         ? encodeResponse(request.id, source, undefined,
             (error as Error).message || declared.name || 'declared error', {}, declaredCode(declared) ?? 0)
-        : encodeResponse(request.id, source, undefined, String(error));
+        : encodeResponse(request.id, source, undefined, undeclaredFailure(operationName, error, this.log));
     }
     try {
       await client.publishAsync(request.replyTo, answer, { retain: false });
@@ -340,7 +341,7 @@ export class MqttOperationServer {
         }
         const result = await this.handlers[operationName](request.args);
         if (!isAsyncIterable(result)) {
-          throw new Error(`${operationName} streams by its contract, and its handler returned no async iterable`);
+          throw new FailureForCaller(`${operationName} streams by its contract, and its handler returned no async iterable`);
         }
         return result;
       },
@@ -361,7 +362,7 @@ export class MqttOperationServer {
         return declared
           ? encodeResponse(session.id, source, undefined,
               (error as Error).message || declared.name || 'declared error', {}, code, reason)
-          : encodeResponse(session.id, source, undefined, String(error), {}, 0, reason);
+          : encodeResponse(session.id, source, undefined, undeclaredFailure(operationName, error, this.log), {}, 0, reason);
       },
       listen: (channel, deliver) => { this.sessions.set(channel, deliver); },
       unlisten: channel => { this.sessions.delete(channel); },

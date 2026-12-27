@@ -31,7 +31,8 @@ export interface BrokerCatalog {
 
   /**
    * Add a contract. Adding the identical contract again is accepted; a
-   * different one under a name already taken is not.
+   * different one under a name already taken is added beside it, and a
+   * consumer tells them apart by the fingerprint.
    * @param serviceInterface The contract to add, fully populated.
    * @param requestor Symbolic identity that initiated the change (governance audit).
    * @throws {DdsrServiceError} A different contract already holds that name.

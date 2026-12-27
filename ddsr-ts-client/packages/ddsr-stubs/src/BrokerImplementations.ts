@@ -19,12 +19,14 @@ export interface BrokerImplementations {
    * Announcing the identical implementation again is the same
    * registration, not a second one.
    * @param provider The provider document, carrying exactly one implementation. Contracts it references may travel as sibling roots.
+   * @param heartbeatIntervalSeconds How often the provider will send a heartbeat. The broker supervises it from this call on and declares it lost after two missed intervals. Absent: supervised from its first heartbeat, or never.
    * @throws {DdsrServiceError} The implementation names a contract the catalog does not hold.
    * @throws {DdsrServiceError} The caller is not the provider of that implementation.
    * @throws {DdsrServiceError} The implementation states a different contract than the one it is registered against.
    * @throws {DdsrServiceError} The broker could not write its registry; nothing was changed.
+   * @throws {DdsrServiceError} The interval is not one the broker accepts.
    */
-  publishImplementation(provider: ServiceProvider): Promise<Diagnostic>;
+  publishImplementation(provider: ServiceProvider, heartbeatIntervalSeconds?: number): Promise<Diagnostic>;
 
   /**
    * Change a live implementation in place — same identity, drifted
@@ -62,7 +64,7 @@ export const BrokerImplementationsVersion = '1.0.0';
  * hashes to exactly this - compatibility by identity, so a provider
  * that changed its operations is not called with these signatures.
  */
-export const BrokerImplementationsFingerprint = 'sd1:1298e8f2f8c4cc0600d54b4ce2878abf54f2758544caf573597b2144252d681d';
+export const BrokerImplementationsFingerprint = 'sd1:f5bfeda63544327d8c0e7d61f1f250ac751564effd1c7cb9e475f8ffae029b8f';
 
 /**
  * Resolve one, contract-addressed. Returns undefined when the broker

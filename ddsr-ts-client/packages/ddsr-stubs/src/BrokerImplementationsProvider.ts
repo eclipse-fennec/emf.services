@@ -24,8 +24,9 @@ export interface BrokerImplementationsImplementation {
    * Announcing the identical implementation again is the same
    * registration, not a second one.
    * @param provider The provider document, carrying exactly one implementation. Contracts it references may travel as sibling roots.
+   * @param heartbeatIntervalSeconds How often the provider will send a heartbeat. The broker supervises it from this call on and declares it lost after two missed intervals. Absent: supervised from its first heartbeat, or never.
    */
-  publishImplementation(provider: ServiceProvider): Diagnostic | Promise<Diagnostic>;
+  publishImplementation(provider: ServiceProvider, heartbeatIntervalSeconds?: number): Diagnostic | Promise<Diagnostic>;
 
   /**
    * Change a live implementation in place — same identity, drifted
@@ -98,6 +99,13 @@ export function buildBrokerImplementationsInterface(): ServiceInterface {
   exception4.properties.push(props.int('code', 500));
   serviceInterface.exceptions.push(exception4);
 
+  const exception5 = factory.createServiceException();
+  exception5.name = 'HeartbeatInvalid';
+  exception5.type = 'HeartbeatInvalid';
+  exception5.description = 'The interval is not one the broker accepts.';
+  exception5.properties.push(props.int('code', 215));
+  serviceInterface.exceptions.push(exception5);
+
   const operation0 = factory.createServiceOperation();
   operation0.name = 'publishImplementation';
   operation0.description = 'Announce one implementation of a contract that is in the catalog. Announcing the identical implementation again is the same registration, not a second one.';
@@ -105,6 +113,7 @@ export function buildBrokerImplementationsInterface(): ServiceInterface {
   operation0.exceptions.push(exception1);
   operation0.exceptions.push(exception3);
   operation0.exceptions.push(exception4);
+  operation0.exceptions.push(exception5);
   const operation0Result = factory.createParameter();
   operation0Result.name = 'result';
   operation0Result.description = 'What the broker made of it.';
@@ -115,6 +124,13 @@ export function buildBrokerImplementationsInterface(): ServiceInterface {
   operation0Parameter0.description = 'The provider document, carrying exactly one implementation. Contracts it references may travel as sibling roots.';
   operation0Parameter0.eType = eTypeProxy('http://eclipse.org/fennec/services/1.0#//ServiceProvider');
   operation0.parameters.push(operation0Parameter0);
+  const operation0Parameter1 = factory.createParameter();
+  operation0Parameter1.name = 'heartbeatIntervalSeconds';
+  operation0Parameter1.type = 'int';
+  operation0Parameter1.description = 'How often the provider will send a heartbeat. The broker supervises it from this call on and declares it lost after two missed intervals. Absent: supervised from its first heartbeat, or never.';
+  operation0Parameter1.index = 1;
+  operation0Parameter1.optional = true;
+  operation0.parameters.push(operation0Parameter1);
   serviceInterface.operations.push(operation0);
 
   const operation1 = factory.createServiceOperation();

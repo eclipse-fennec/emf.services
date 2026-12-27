@@ -186,6 +186,36 @@ class ImportWhatIsAskedForTest {
 	}
 
 	@Test
+	@DisplayName("no part of a node is looked up at the broker, and nothing a node decides about access with")
+	void partsOfANodeAreNeverRemote() {
+		RecordingDiscovery discovery = new RecordingDiscovery();
+		new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery).added(List.of(
+				listenerFor("(objectClass=org.eclipse.fennec.services.common.TokenVerifier)"),
+				listenerFor("(objectClass=org.eclipse.fennec.services.common.CallerIdentity)"),
+				listenerFor("(objectClass=org.eclipse.fennec.services.common.ApiKeySupplier)"),
+				listenerFor("(objectClass=org.eclipse.fennec.services.security.jwt.JwtVerifier)"),
+				listenerFor("(&(objectClass=org.eclipse.fennec.services.common.TokenSupplier)(fennec.tokens=oauth))"),
+				listenerFor("(objectClass=org.eclipse.fennec.tags.service.TagStore)"),
+				listenerFor("(objectClass=org.eclipse.fennec.conditions.client.RemoteConditions)"),
+				listenerFor("(objectClass=org.eclipse.emf.ecore.resource.ResourceSet)"),
+				listenerFor("(objectClass=jakarta.ws.rs.client.ClientBuilder)")));
+
+		assertThat(discovery.watched).isEmpty();
+	}
+
+	@Test
+	@DisplayName("contracts of applications, of the examples and of the broker's own services are looked up")
+	void applicationContractsMayBeRemote() {
+		RecordingDiscovery discovery = new RecordingDiscovery();
+		new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery).added(List.of(
+				listenerFor("(objectClass=com.acme.Thing)"),
+				listenerFor("(objectClass=org.eclipse.fennec.services.examples.rsa.api.Greeter)"),
+				listenerFor("(objectClass=org.eclipse.fennec.conditions.client.api.Conditions)")));
+
+		assertThat(discovery.watched).containsExactlyInAnyOrder("Thing", "Greeter", "Conditions");
+	}
+
+	@Test
 	@DisplayName("a provider that appeared while no admin existed is imported when one arrives")
 	void whatAppearedTooEarlyIsNotLost() {
 		RecordingDiscovery discovery = new RecordingDiscovery();

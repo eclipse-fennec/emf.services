@@ -38,6 +38,7 @@ import java.util.logging.Logger;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.common.ServingModes;
 import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
@@ -212,7 +213,8 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 	 */
 	private final AtomicReference<TokenVerifier> verifier = new AtomicReference<>();
 
-	@Reference(name = "verifier", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "verifier", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+			target = LocalServices.TARGET)
 	void setVerifier(TokenVerifier verifier) {
 		this.verifier.set(verifier);
 	}

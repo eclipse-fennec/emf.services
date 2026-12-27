@@ -28,6 +28,7 @@ import org.osgi.service.remoteserviceadmin.ExportReference;
 import org.osgi.service.remoteserviceadmin.ExportRegistration;
 import org.osgi.service.remoteserviceadmin.ImportReference;
 import org.osgi.service.remoteserviceadmin.ImportRegistration;
+import org.osgi.service.remoteserviceadmin.RemoteConstants;
 import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
 
 /**
@@ -157,6 +158,21 @@ class LateAdminTest {
 		topology.addAdmin(admin);
 
 		assertThat(admin.importedEndpoints).containsExactly("waiting-endpoint");
+	}
+
+	@Test
+	@DisplayName("a described endpoint does not become a part of this node either")
+	void aPartOfThisNodeIsNotImportedFromADescription() {
+		ImportWhatIsDiscovered topology = new ImportWhatIsDiscovered();
+		WillingAdmin admin = new WillingAdmin();
+		topology.addAdmin(admin);
+
+		topology.endpointChanged(Fakes.added(new EndpointDescription(Map.of(
+				"objectClass", new String[] { "org.eclipse.fennec.services.common.TokenVerifier" },
+				RemoteConstants.ENDPOINT_ID, "verifier",
+				RemoteConstants.SERVICE_IMPORTED_CONFIGS, new String[] { "fennec.rest" }))), null);
+
+		assertThat(admin.importedEndpoints).isEmpty();
 	}
 
 	@Test

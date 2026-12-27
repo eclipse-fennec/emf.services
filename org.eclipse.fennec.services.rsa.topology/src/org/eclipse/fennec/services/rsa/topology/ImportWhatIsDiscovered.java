@@ -130,6 +130,11 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 
 	private void add(EndpointDescription endpoint) {
 		String id = endpoint.getId();
+		if (!endpoint.getInterfaces().stream().allMatch(RemoteInterfaces::mayBeRemote)) {
+			LOG.info("[DDSR] not importing the discovered endpoint " + id + ": " + endpoint.getInterfaces()
+					+ " belongs to this framework");
+			return;
+		}
 		if (manual || imported.containsKey(id)) {
 			return;
 		}

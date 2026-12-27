@@ -34,6 +34,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.common.ClientOrigin;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.common.ProviderTokens;
 import org.eclipse.fennec.services.common.TlsContexts;
 import org.eclipse.fennec.services.common.ApiKeySupplier;
@@ -223,7 +224,8 @@ public final class RestTransport {
 	 */
 	private final List<ApiKeySupplier> apiKeys = new CopyOnWriteArrayList<>();
 
-	@Reference(name = "apiKeys", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "apiKeys", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC,
+			target = LocalServices.TARGET)
 	void addApiKey(ApiKeySupplier supplier) {
 		apiKeys.add(supplier);
 	}

@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.security.jwt.internal;
 
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.common.CallerIdentity;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier.TokenRejectedException;
@@ -53,7 +54,7 @@ public final class TokenCallerIdentity implements CallerIdentity {
 	@Reference(name = "tokens", target = "(" + TokenSupplier.KIND + "=" + TokenSupplier.KIND_OAUTH + ")")
 	TokenSupplier tokens;
 
-	@Reference
+	@Reference(target = LocalServices.TARGET)
 	JwtVerifier verifier;
 
 	@Override

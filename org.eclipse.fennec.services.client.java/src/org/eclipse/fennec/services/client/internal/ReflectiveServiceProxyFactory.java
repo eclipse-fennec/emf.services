@@ -52,6 +52,7 @@ import org.eclipse.fennec.services.client.ServiceProxyFactory;
 import org.eclipse.fennec.services.client.TrackedServiceLocator;
 import org.eclipse.fennec.services.common.CallerIdentity;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.invocation.JavaValues;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
@@ -104,7 +105,8 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	 * Every service this framework serves itself, as they come and go: a
 	 * whiteboard, because whether a locator points here is asked per call.
 	 */
-	@Reference(name = "local", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "local", cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC,
+			target = LocalServices.TARGET)
 	void addLocal(LocalEndpoint endpoint, Map<String, Object> properties) {
 		local.add(keyOf(properties), endpoint);
 	}
@@ -123,7 +125,8 @@ public final class ReflectiveServiceProxyFactory implements ServiceProxyFactory 
 	 * an open node has none, and then only operations that demand no
 	 * caller are called locally.
 	 */
-	@Reference(name = "identity", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC)
+	@Reference(name = "identity", cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+			target = LocalServices.TARGET)
 	void setIdentity(CallerIdentity identity) {
 		this.identity.set(identity);
 	}

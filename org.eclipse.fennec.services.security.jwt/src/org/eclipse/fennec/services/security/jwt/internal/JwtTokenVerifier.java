@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.security.jwt.internal;
 
 import org.eclipse.fennec.services.Principal;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier.KeysUnavailableException;
@@ -29,7 +30,7 @@ import org.osgi.service.component.annotations.Reference;
 @Component
 public final class JwtTokenVerifier implements TokenVerifier {
 
-	@Reference
+	@Reference(target = LocalServices.TARGET)
 	JwtVerifier verifier;
 
 	@Override

@@ -1,6 +1,15 @@
+# Messages of bnd that say nothing about this build. Each entry is searched for
+# anywhere in a message, and it is a glob: "[abc]" is one character out of three.
+# "[Include Override]:" therefore matched "e:" and " :" as well, that is nearly
+# every error there is, and a generation that failed left the build green. A
+# bracket is written as "?" here.
+#
+# A snapshot that has expired on Central is a warning, not an error: what a
+# project really needs fails by itself when it cannot be found.
 -fixupmessages: \
 	"Bndtools: The .classpath";is:=ignore,\
-	"[Include Override]:";is:=ignore,\
+	"?Include Override?:";is:=ignore,\
 	"jpms.jarname calculated module names from file name: ";is:=ignore,\
 	"No translation found for macro: fennec-baselining";is:=ignore,\
-	"No translation found for macro: maven-central";is:=ignore
+	"No translation found for macro: maven-central";is:=ignore,\
+	"No metadata for revision";is:=warning

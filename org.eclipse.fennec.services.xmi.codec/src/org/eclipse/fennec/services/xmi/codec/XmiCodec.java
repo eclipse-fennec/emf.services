@@ -19,7 +19,6 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
@@ -92,27 +91,6 @@ import org.osgi.service.component.ComponentServiceObjects;
 public final class XmiCodec {
 
 	private static final Logger LOG = Logger.getLogger(XmiCodec.class.getName());
-
-	/**
-	 * SAX feature that makes the parser reject any document carrying a
-	 * {@code <!DOCTYPE ...>} declaration. This is the single most
-	 * effective switch here: without a DTD there is no external entity
-	 * to dereference and no entity to expand recursively.
-	 */
-	private static final String DISALLOW_DOCTYPE = "http://apache.org/xml/features/disallow-doctype-decl";
-
-	private static final String EXTERNAL_GENERAL_ENTITIES = "http://xml.org/sax/features/external-general-entities";
-
-	private static final String EXTERNAL_PARAMETER_ENTITIES = "http://xml.org/sax/features/external-parameter-entities";
-
-	private static final String LOAD_EXTERNAL_DTD = "http://apache.org/xml/features/nonvalidating/load-external-dtd";
-
-	/**
-	 * {@code javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING} as a
-	 * literal, so this bundle does not need an import on {@code javax.xml}
-	 * just for one constant. Turns on the JAXP processing limits.
-	 */
-	private static final String SECURE_PROCESSING = "http://javax.xml.XMLConstants/feature/secure-processing";
 
 	private XmiCodec() {
 	}
@@ -305,8 +283,14 @@ public final class XmiCodec {
 				// ones that go through a MessageBodyReader.
 				// The size cap covers every encoding; the parser features
 				// are XML's own and would mean nothing to another format.
-				res.load(WireBody.limited(in, maxBytes),
-						res instanceof XMLResource ? secureLoadOptions() : Map.of());
+				InputStream body = WireBody.limited(in, maxBytes);
+				if (res instanceof XMLResource) {
+					WireParsers.OneRead read = WireParsers.shared().reading(body);
+					res.load(read.in(), Map.of(XMLResource.OPTION_PARSER_FEATURES, WireParsers.FEATURES,
+							XMLResource.OPTION_USE_PARSER_POOL, read));
+				} else {
+					res.load(body, Map.of());
+				}
 			} catch (IOException parseError) {
 				// Malformed or unacceptable XMI is a client problem — 400,
 				// not 500. The parser message stays in the log: it can carry
@@ -401,26 +385,6 @@ public final class XmiCodec {
 			type = type.substring(0, parameters).trim();
 		}
 		return type.equals("application/xml") || type.equals("text/xml") || type.endsWith("+xml");
-	}
-
-	/**
-	 * Load options that make the underlying SAX parser hostile to
-	 * everything a DDSR wire document has no business containing.
-	 * <p>
-	 * The features are handed over as EMF's {@code OPTION_PARSER_FEATURES}
-	 * so they reach the actual {@code XMLReader}.
-	 */
-	private static Map<String, Object> secureLoadOptions() {
-		Map<String, Boolean> features = new HashMap<>();
-		features.put(DISALLOW_DOCTYPE, Boolean.TRUE);
-		features.put(EXTERNAL_GENERAL_ENTITIES, Boolean.FALSE);
-		features.put(EXTERNAL_PARAMETER_ENTITIES, Boolean.FALSE);
-		features.put(LOAD_EXTERNAL_DTD, Boolean.FALSE);
-		features.put(SECURE_PROCESSING, Boolean.TRUE);
-
-		Map<String, Object> options = new HashMap<>();
-		options.put(XMIResource.OPTION_PARSER_FEATURES, features);
-		return options;
 	}
 
 	/**

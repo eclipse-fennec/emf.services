@@ -236,8 +236,9 @@ provider builds its own:
    missing scopes, like the dispatcher. The m2t resource template
    writes each operation's effective requirement in exactly these
    annotations, and a generated resource whose contract says anything
-   about callers selects a `fennec-auth-*` filter, so an application
-   that states no mode does not serve it. `JavaContracts` reads `"**"`
+   about callers selects a `fennec-auth-*` filter and `fennec-roles`, so
+   an application that states no mode, or one whose roles nobody checks,
+   does not serve it. `JavaContracts` reads `"**"`
    back as a requirement without scopes.
    The decision itself is made in one place (#346): `CallGuard` in the
    api bundle (`common`) holds an operation's requirement against the
@@ -467,7 +468,9 @@ two properties, and needs both:
 
 Without the second, an application asking for bearer on a node without
 a verifier would be deployed unguarded. With it, the whiteboard does
-not deploy it at all.
+not deploy it at all. An application with hand-written resources that
+carry `@RolesAllowed` selects `(osgi.jakartars.name=fennec-roles)` as
+well: the roles are checked by an extension of its own.
 
 An application that takes the place of the whiteboard's default one
 (`osgi.jakartars.name=.default`, base `/`) has to wait for its filter

@@ -36,7 +36,7 @@ import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource;
  */
 @JakartarsResource
 @JakartarsName("directory-rest")
-@JakartarsExtensionSelect("(osgi.jakartars.name=fennec-auth-*)")
+@JakartarsExtensionSelect({"(osgi.jakartars.name=fennec-auth-*)", "(|(osgi.jakartars.name=fennec-roles)(osgi.jakartars.name=fennec-auth-none))"})
 @Component(service = PersonDirectoryRestResource.class, scope = ServiceScope.PROTOTYPE)
 @Path("/directory")
 public class PersonDirectoryRestResource {

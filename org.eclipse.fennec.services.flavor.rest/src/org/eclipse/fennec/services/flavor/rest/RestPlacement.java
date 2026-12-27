@@ -101,14 +101,14 @@ public final class RestPlacement {
 				continue;
 			}
 			if (binding == null) {
-				placement.undeclared.put(argument.getKey(), argument.getValue());
+				placement.undeclared.put(argument.getKey(), inQuery(operationFlavor, argument));
 				continue;
 			}
 			String wireName = wireNameOf(binding, argument.getKey());
 			switch (where) {
-			case PATH -> placement.path.put(wireName, segment(argument.getKey(), argument.getValue()));
-			case QUERY -> placement.query.put(wireName, argument.getValue());
-			case HEADER -> placement.header.put(wireName, argument.getValue());
+			case PATH -> placement.path.put(wireName, segment(argument));
+			case QUERY -> placement.query.put(wireName, inQuery(operationFlavor, argument));
+			case HEADER -> placement.header.put(wireName, single(argument, where));
 			case BODY -> {
 				placement.declaredBody.put(wireName, argument.getValue());
 				placement.bodyByParameter.put(argument.getKey(), argument.getValue());
@@ -123,13 +123,15 @@ public final class RestPlacement {
 	 * another operation's: {@code DELETE /persons/} instead of
 	 * {@code DELETE /persons/42}, and a server resolves the two dots.
 	 */
-	private static Object segment(String parameter, Object value) {
+	private static Object segment(Map.Entry<String, Object> argument) {
+		String parameter = argument.getKey();
+		Object value = argument.getValue();
 		String text = value == null ? "" : String.valueOf(value);
 		if (text.isEmpty() || ".".equals(text) || "..".equals(text)) {
 			throw new IllegalArgumentException(
 					parameter + " is part of the path and cannot be " + (value == null ? "absent" : "'" + text + "'"));
 		}
-		return value;
+		return single(argument, ParameterBinding.PATH);
 	}
 
 	/** The argument that is the body though no binding says so, or {@code null}. */
@@ -170,6 +172,40 @@ public final class RestPlacement {
 
 	private static boolean isBody(RestParameterBinding binding) {
 		return binding.getBinding() == null || binding.getBinding() == ParameterBinding.BODY;
+	}
+
+	/**
+	 * An argument in the query: several values are the parameter repeated.
+	 * A list that is absent is read as an empty one; bytes that are absent
+	 * are {@code null}, so no bytes travel as one empty value.
+	 */
+	private static Object inQuery(RestOperationFlavor operationFlavor, Map.Entry<String, Object> argument) {
+		Object value = argument.getValue();
+		if (!JavaValues.isSeveral(value)) {
+			return value;
+		}
+		List<Object> values = JavaValues.elementsOf(value);
+		if (values.contains(null)) {
+			throw new IllegalStateException("the list '" + argument.getKey() + "' has a null in it, which a query"
+					+ " cannot say; bind it to BODY beside another argument, or leave the null out");
+		}
+		return values.isEmpty() && Invocations.isBytes(parameterNamed(operationFlavor, argument.getKey()))
+				? List.of("") : value;
+	}
+
+	/** An argument in a place that holds one value. */
+	private static Object single(Map.Entry<String, Object> argument, ParameterBinding where) {
+		if (JavaValues.isSeveral(argument.getValue())) {
+			throw new IllegalStateException("'" + argument.getKey() + "' is bound to " + where
+					+ ", which holds one value; it has several");
+		}
+		return argument.getValue();
+	}
+
+	private static Parameter parameterNamed(RestOperationFlavor operationFlavor, String name) {
+		ServiceOperation operation = operationFlavor.getOperation();
+		return operation == null ? null : operation.getParameters().stream()
+				.filter(parameter -> name.equals(parameter.getName())).findFirst().orElse(null);
 	}
 
 	/** Whether {@link #body()} is a {@code ServiceInvocation} (#365). */

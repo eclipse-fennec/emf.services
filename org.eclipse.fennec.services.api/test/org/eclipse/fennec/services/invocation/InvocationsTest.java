@@ -152,12 +152,16 @@ class InvocationsTest {
 
 		ServiceInvocation invocation = Invocations.invocation(store, args("person", value));
 
-		assertThat(Invocations.argumentsOf(invocation).get("person"))
+		Object travelling = Invocations.argumentsOf(invocation).get("person");
+		assertThat(travelling)
 			.as("a reference would point at something the receiver does not have")
-			.isSameAs(value);
+			.isInstanceOfSatisfying(ServiceInterface.class, copy -> assertThat(copy.getName()).isEqualTo("Payment"));
 		assertThat(invocation.getArguments().get(0).getValue().eContents())
 			.as("contained, so it is written with the message")
-			.containsExactly(value);
+			.containsExactly((ServiceInterface) travelling);
+		assertThat(value.eContainer())
+			.as("and the caller's own object is free, for the next call too")
+			.isNull();
 	}
 
 	@Test
@@ -183,7 +187,9 @@ class InvocationsTest {
 		ServiceInvocationResult result = Invocations.result(List.of(first, second));
 
 		assertThat(result.getValue()).isInstanceOf(EObjectListProperty.class);
-		assertThat(Invocations.valueOf(result)).asList().containsExactly(first, second);
+		assertThat(Invocations.valueOf(result)).asList()
+				.extracting(value -> ((ServiceInterface) value).getName()).containsExactly("First", "Second");
+		assertThat(first.eContainer()).as("the service's own objects are left alone").isNull();
 	}
 
 	@Test

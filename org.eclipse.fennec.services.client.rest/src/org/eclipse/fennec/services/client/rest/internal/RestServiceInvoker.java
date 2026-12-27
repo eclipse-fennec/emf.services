@@ -567,6 +567,10 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				// No content for many values is none of them (#351): an empty
 				// list, as over messaging and locally — not null, which would
 				// make the same contract answer differently per transport.
+				// Bytes are the exception: no bytes come as a document.
+				if (Invocations.isBytes(returned)) {
+					return null;
+				}
 				return returned != null && returned.getUpperBound() != 1 ? List.of() : null;
 			}
 			// A model comes back whenever a provider is registered for what
@@ -580,6 +584,12 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				// sibling roots (#88), and the value is the first of them.
 				// The siblings stay reachable through its references.
 				List<EObject> roots = response.readEntity(XmiBundle.class).roots();
+				if (returned != null && !roots.isEmpty() && roots.get(0) instanceof ServiceInvocationResult result
+						&& !(returned.getEType() instanceof EClass)) {
+					// Several values that are no models: the document they
+					// are over messaging.
+					return Invocations.asDeclared(Invocations.valueOf(result), returned);
+				}
 				if (returned != null && returned.getUpperBound() != 1) {
 					if (!(returned.getEType() instanceof EClass) && !roots.isEmpty()
 							&& roots.get(0) instanceof ServiceInvocationResult result) {

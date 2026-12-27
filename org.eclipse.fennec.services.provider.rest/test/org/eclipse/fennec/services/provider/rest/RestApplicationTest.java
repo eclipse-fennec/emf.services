@@ -343,7 +343,7 @@ class RestApplicationTest {
 		ContainerResponse answer = application(0).apply(request("GET", "add?n=abc"), out).get(10, TimeUnit.SECONDS);
 
 		assertThat(answer.getStatus()).isEqualTo(400);
-		assertThat(out.toString(UTF_8)).isEqualTo("n is no int: 'abc'");
+		assertThat(out.toString(UTF_8)).isEqualTo("n is no int");
 		assertThat(service.taken).hasValue(0);
 	}
 

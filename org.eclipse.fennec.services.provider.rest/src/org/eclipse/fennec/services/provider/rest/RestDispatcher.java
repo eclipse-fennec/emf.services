@@ -961,7 +961,10 @@ public class RestDispatcher {
 
 	private static Optional<String> missingRequired(ServiceOperation operation, Map<String, Object> arguments) {
 		for (Parameter parameter : operation.getParameters()) {
-			if (!parameter.isOptional() && arguments.get(parameter.getName()) == null) {
+			// A byte[] may be null in Java, but its elements may not, and that
+			// is all a derived contract says about it.
+			if (!parameter.isOptional() && arguments.get(parameter.getName()) == null
+					&& !Invocations.isBytes(parameter)) {
 				return Optional.of(parameter.getName());
 			}
 		}
@@ -1116,15 +1119,16 @@ public class RestDispatcher {
 	}
 
 	/**
-	 * No result and an empty collection are both 204; the rest is the
-	 * declared success code, in the first media type the flavor says it
+	 * No result and an empty list are both 204 (no bytes are not: they are
+	 * a value); the rest is the declared success code, in the first media type the flavor says it
 	 * produces — that statement is the contract's, not this dispatcher's
 	 * guess from the result's Java type.
 	 */
 	private static Response answer(RestOperationFlavor operationFlavor, Object result) {
-		boolean several = JavaValues.isSeveral(result) || result instanceof byte[];
-		List<Object> values = several ? JavaValues.elementsOf(result) : List.of();
-		if (result == null || several && values.isEmpty()) {
+		Parameter returned = operationFlavor.getOperation() == null ? null
+				: operationFlavor.getOperation().getReturnValue();
+		if (result == null || JavaValues.isSeveral(result) && JavaValues.elementsOf(result).isEmpty()
+				&& !Invocations.isBytes(returned)) {
 			return Response.noContent().build();
 		}
 		// A failure that came back as a value rather than as a throw: the
@@ -1135,18 +1139,18 @@ public class RestDispatcher {
 					Response.status(RestErrors.statusFor(operationFlavor, (Diagnostic) result)).entity(result));
 		}
 		int status = operationFlavor.getReturnCodes().isEmpty() ? 200 : operationFlavor.getReturnCodes().get(0);
-		Parameter returned = operationFlavor.getOperation() == null ? null
-				: operationFlavor.getOperation().getReturnValue();
-		if (several && !values.stream().allMatch(EObject.class::isInstance)) {
+		// A value of an Ecore data type as the literal of that type (#368):
+		// the text a reader's data type takes back, not what toString says.
+		Object written = Invocations.asWritten(result, returned);
+		if (JavaValues.isSeveral(written)
+				&& !JavaValues.elementsOf(written).stream().allMatch(EObject.class::isInstance)
+				|| Invocations.isBytes(returned)) {
 			// Several values that are no models have no text of their own:
 			// they travel as they do over messaging, whatever media type
 			// the flavor names for one value.
 			return Response.status(status).type(MediaType.APPLICATION_XML_TYPE)
-					.entity(new XmiBundle(Invocations.result(result, returned))).build();
+					.entity(new XmiBundle(Invocations.result(written, returned))).build();
 		}
-		// A value of an Ecore data type as the literal of that type (#368):
-		// the text a reader's data type takes back, not what toString says.
-		Object written = Invocations.asWritten(several ? values : result, returned);
 		return withMediaType(operationFlavor, Response.status(status).entity(withContext(written)));
 	}
 
@@ -1163,10 +1167,10 @@ public class RestDispatcher {
 	 * case is the single-root document it always was.
 	 */
 	private static Object withContext(Object result) {
-		if (result instanceof Collection<?> several && several.stream().allMatch(EObject.class::isInstance)) {
+		if (JavaValues.isSeveral(result)) {
 			// Many values (#302): one document, the values in order and
 			// then their context — never a bare list, which has no writer.
-			List<EObject> values = several.stream().map(EObject.class::cast).toList();
+			List<EObject> values = JavaValues.elementsOf(result).stream().map(EObject.class::cast).toList();
 			return new XmiBundle(ResultDocument.rootsOfAll(values));
 		}
 		if (!(result instanceof EObject value)) {

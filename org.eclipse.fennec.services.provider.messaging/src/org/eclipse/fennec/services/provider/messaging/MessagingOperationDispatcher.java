@@ -55,6 +55,7 @@ import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.Flows;
 import org.eclipse.fennec.services.invocation.Invocations;
+import org.eclipse.fennec.services.invocation.ResultDocument;
 import org.eclipse.fennec.services.invocation.OperationHandler;
 import org.eclipse.fennec.services.invocation.ServiceMethods;
 import org.eclipse.fennec.services.messaging.MessagingLink;
@@ -410,7 +411,8 @@ public final class MessagingOperationDispatcher {
 		Map<String, Object> arguments = Invocations.argumentsOf(invocation);
 		Map<String, Object> ordered = new LinkedHashMap<>();
 		for (Parameter parameter : operation.getParameters()) {
-			ordered.put(parameter.getName(), Invocations.asDeclared(arguments.get(parameter.getName()), parameter));
+			ordered.put(parameter.getName(), Invocations
+					.orDefault(Invocations.asDeclared(arguments.get(parameter.getName()), parameter), parameter));
 		}
 		if (target instanceof OperationHandler handler) {
 			return ServiceMethods.call(handler, operation.getName(), ordered);
@@ -600,7 +602,7 @@ public final class MessagingOperationDispatcher {
 			throws Exception {
 		return new CloudEventCodec.Message(
 				CloudEvents.describing(CloudEvents.newEnvelope(CloudEvents.TYPE_BROADCAST, source, contentType), result),
-				write(List.of(result), contentType));
+				write(ResultDocument.roots(result), contentType));
 	}
 
 	/**
@@ -714,7 +716,7 @@ public final class MessagingOperationDispatcher {
 			throws Exception {
 		return new CloudEventCodec.Message(
 				CloudEvents.describing(MessagingRoute.reply(request, source, contentType), result),
-				write(List.of(result), contentType));
+				write(ResultDocument.roots(result), contentType));
 	}
 
 	private ServiceInvocation invocationOf(byte[] document, String contentType) throws Exception {

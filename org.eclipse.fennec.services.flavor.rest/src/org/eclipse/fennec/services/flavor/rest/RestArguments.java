@@ -25,6 +25,7 @@ import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.RestParameterBinding;
+import org.eclipse.fennec.services.invocation.Invocations;
 
 /**
  * The arguments of one call, read back out of a request the way the
@@ -124,8 +125,19 @@ public final class RestArguments {
 	 * body ({@link #bodyParameter}) — the convention the SDKs used before
 	 * the bindings were driven, and the one {@link RestPlacement} still
 	 * writes with.
+	 *
+	 * <p>A list that is absent is an empty one. Bytes that are absent are
+	 * none ({@code null}), and no bytes are one empty value.
 	 */
 	private static Object fromQuery(Parameter parameter, List<String> values) {
+		if (Invocations.isBytes(parameter)) {
+			if (values == null || values.isEmpty()) {
+				return null;
+			}
+			if (values.equals(List.of(""))) {
+				return List.of();
+			}
+		}
 		if (parameter.getUpperBound() != 1) {
 			List<Object> all = new ArrayList<>();
 			if (values != null) {
@@ -151,18 +163,19 @@ public final class RestArguments {
 	 * readable without a table here.
 	 *
 	 * @throws IllegalArgumentException for text that is no value of the
-	 *         type, naming the parameter
+	 *         type, naming the parameter and not the text, which may be a
+	 *         secret
 	 */
 	static Object convert(Parameter parameter, String raw) {
 		EClassifier eType = parameter.getEType();
-		boolean literal = eType instanceof EDataType && !eType.eIsProxy();
-		String type = literal ? eType.getName() : parameter.getType();
+		EDataType literal = eType instanceof EDataType dataType && !dataType.eIsProxy() ? dataType : null;
+		String type = literal != null ? literal.getName() : parameter.getType();
 		if (type == null) {
 			return raw;
 		}
 		try {
-			if (literal) {
-				return eType.getEPackage().getEFactoryInstance().createFromString((EDataType) eType, raw);
+			if (literal != null) {
+				return Invocations.fromLiteral(literal, raw);
 			}
 			return switch (type) {
 				case "int" -> Integer.valueOf(raw);
@@ -176,7 +189,7 @@ public final class RestArguments {
 			};
 		} catch (RuntimeException unreadable) {
 			throw new IllegalArgumentException(
-					parameter.getName() + " is no " + type + ": '" + raw + "'", unreadable);
+					parameter.getName() + " is no " + type);
 		}
 	}
 
@@ -188,6 +201,6 @@ public final class RestArguments {
 		if ("false".equalsIgnoreCase(raw)) {
 			return Boolean.FALSE;
 		}
-		throw new IllegalArgumentException(raw);
+		throw new IllegalArgumentException("neither true nor false");
 	}
 }

@@ -200,6 +200,17 @@ class LocalServiceInvokerTest {
 	}
 
 	@Test
+	@DisplayName("bytes are the receiver's own, and no bytes are not none")
+	void bytesAreCopied() {
+		byte[] pin = { 1, 2 };
+
+		assertThat((byte[]) LocalServiceInvoker.copied(pin)).isEqualTo(pin).isNotSameAs(pin);
+		assertThat((List<?>) LocalServiceInvoker.copied(List.of(pin))).singleElement().isNotSameAs(pin);
+		assertThat((byte[]) LocalServiceInvoker.copied(new byte[0])).isEmpty();
+		assertThat(LocalServiceInvoker.copied(null)).isNull();
+	}
+
+	@Test
 	@DisplayName("one trace: a calling and a serving span, the context handed from one to the other")
 	void oneTrace() {
 		ServiceLocator locator = new FixedLocator(servedHere(contract(null)));

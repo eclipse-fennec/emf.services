@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.ConsumerSession;
@@ -147,6 +148,9 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 			liveness.resume(Instant.now());
 		}
 		cold.loadColdStubs();
+		Set<String> owned = cold.ownerKeys();
+		state.registrations().forEach(registration -> owned.add(Owners.keyOf(registration)));
+		state.owners().retain(owned);
 		setDisconnectGraceSeconds(settings.sessionDisconnectGraceSeconds());
 		setDefaultCutoverGraceMillis(settings.cutoverGraceMillis());
 	}

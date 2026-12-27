@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.FlavorKind;
@@ -55,6 +57,8 @@ class ConsumerImplRebindTest {
 		final Map<String, List<ServiceReference>> byInterface = new LinkedHashMap<>();
 		final Map<ServiceReference, ServiceImplementation> implByRef = new LinkedHashMap<>();
 		int lookupCalls;
+		volatile Runnable beforeLookup = () -> {
+		};
 
 		ServiceReference publish(String refId, String host) {
 			ServiceInterface si = ServicesFactory.eINSTANCE.createServiceInterface();
@@ -85,6 +89,7 @@ class ConsumerImplRebindTest {
 		@Override
 		public List<ServiceReference> getServiceReferences(String interfaceName, String filter, ConsumerCapability cap) {
 			lookupCalls++;
+			beforeLookup.run();
 			return new ArrayList<>(byInterface.getOrDefault(interfaceName, List.of()));
 		}
 
@@ -274,18 +279,84 @@ class ConsumerImplRebindTest {
 	}
 
 	@Test
-	void rebindExcludingTheCurrentRegistrationIsWhatTheProxyUsesAfterATransportFailure() {
+	void rebindingFromTheFailedRegistrationIsWhatTheProxyUsesAfterATransportFailure() {
 		broker.publish("ref-1", "http://a:1");
 		broker.publish("ref-2", "http://b:1");
 		ConsumerImpl consumer = consumer(false);
 		TrackedServiceLocator locator = (TrackedServiceLocator) consumer.find(PAYMENT, null).get(0);
 
-		assertThat(locator.rebind(true)).isTrue();
+		assertThat(locator.rebindFrom("ref-1")).isTrue();
 		assertThat(locator.reference().getId()).isEqualTo("ref-2");
 
 		broker.retire("ref-1");
-		assertThat(locator.rebind(true)).as("nothing but the failed one left").isFalse();
+		assertThat(locator.rebindFrom("ref-2")).as("nothing but the failed one left").isFalse();
 		assertThat(locator.reference().getId()).as("unchanged on failure").isEqualTo("ref-2");
+	}
+
+	@Test
+	void severalCallsThatFailedOnOneRegistrationMoveTheBindingOnce() {
+		broker.publish("ref-1", "http://dead:1");
+		broker.publish("ref-2", "http://alive:1");
+		TrackedServiceLocator locator = (TrackedServiceLocator) consumer(false).find(PAYMENT, null).get(0);
+
+		assertThat(locator.rebindFrom("ref-1")).isTrue();
+		assertThat(locator.rebindFrom("ref-1")).as("the second caller failed on the same one").isTrue();
+
+		assertThat(hostOf(locator)).as("not back to the one that does not answer").isEqualTo("http://alive:1");
+	}
+
+	@Test
+	void aCallerThatWaitedForTheRebindOfAnotherUsesWhatThatFound() throws Exception {
+		broker.publish("ref-1", "http://a:1");
+		TrackedServiceLocator locator = (TrackedServiceLocator) consumer(false).find(PAYMENT, null).get(0);
+		broker.retire("ref-1");
+		broker.publish("ref-2", "http://b:1");
+		source.emit(bare(ServiceEventType.UNREGISTERING, "ref-1", ServiceEventReasons.WITHDRAWN));
+
+		List<Thread> callers = new CopyOnWriteArrayList<>();
+		broker.beforeLookup = () -> {
+			// The first lookup lasts until the other caller waits for it.
+			broker.beforeLookup = () -> {
+			};
+			await(() -> callers.stream().anyMatch(caller -> caller.getState() == Thread.State.BLOCKED));
+		};
+		List<String> hosts = new CopyOnWriteArrayList<>();
+		for (int i = 0; i < 2; i++) {
+			callers.add(new Thread(() -> {
+				try {
+					hosts.add(hostOf(locator));
+				} catch (RuntimeException failed) {
+					hosts.add(failed.toString());
+				}
+			}));
+		}
+		callers.forEach(Thread::start);
+		for (Thread caller : callers) {
+			caller.join(10_000);
+		}
+
+		assertThat(hosts).containsExactly("http://b:1", "http://b:1");
+	}
+
+	@Test
+	void whatACallIsMadeWithDoesNotChangeWhenTheLocatorRebinds() {
+		broker.publish("ref-1", "http://a:1");
+		broker.publish("ref-2", "http://b:1");
+		TrackedServiceLocator locator = (TrackedServiceLocator) consumer(false).find(PAYMENT, null).get(0);
+
+		ServiceLocator target = locator.bound();
+		locator.rebindFrom("ref-1");
+
+		assertThat(hostOf(locator)).isEqualTo("http://b:1");
+		assertThat(target.reference().getId()).isEqualTo("ref-1");
+		assertThat(hostOf(target)).isEqualTo("http://a:1");
+	}
+
+	private static void await(BooleanSupplier condition) {
+		long end = System.nanoTime() + 5_000_000_000L;
+		while (!condition.getAsBoolean() && System.nanoTime() < end) {
+			Thread.onSpinWait();
+		}
 	}
 
 	@Test
@@ -294,7 +365,7 @@ class ConsumerImplRebindTest {
 		broker.publish("ref-2", "http://b:1");
 		ConsumerImpl consumer = consumer(false);
 		TrackedServiceLocator locator = (TrackedServiceLocator) consumer.find(PAYMENT, null).get(0);
-		locator.rebind(true);
+		locator.rebindFrom("ref-1");
 		assertThat(locator.reference().getId()).isEqualTo("ref-2");
 
 		source.emit(bare(ServiceEventType.UNREGISTERING, "ref-2", ServiceEventReasons.WITHDRAWN));

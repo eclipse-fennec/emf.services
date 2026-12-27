@@ -73,7 +73,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 		private final ServiceImplementation implementation;
 		private final ServiceReference reference;
 		boolean rebindAnswer = true;
-		final List<Boolean> rebindCalls = new ArrayList<>();
+		final List<String> rebindCalls = new ArrayList<>();
 
 		ScriptedLocator() {
 			ServiceInterface si = ServicesFactory.eINSTANCE.createServiceInterface();
@@ -111,8 +111,13 @@ class ReflectiveServiceProxyFactoryRetryTest {
 		@Override public String filter() { return null; }
 
 		@Override
-		public boolean rebind(boolean excludeCurrent) {
-			rebindCalls.add(excludeCurrent);
+		public ServiceLocator bound() {
+			return this;
+		}
+
+		@Override
+		public boolean rebindFrom(String failedReferenceId) {
+			rebindCalls.add(failedReferenceId);
 			return rebindAnswer;
 		}
 	}
@@ -135,7 +140,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 
 		assertThat(balance).isEqualTo(42.0);
 		assertThat(invoker.calls).isEqualTo(2);
-		assertThat(locator.rebindCalls).as("excludeCurrent — never back to the one that failed").containsExactly(true);
+		assertThat(locator.rebindCalls).as("away from the one that failed").containsExactly("ref-1");
 	}
 
 	@Test
@@ -368,7 +373,7 @@ class ReflectiveServiceProxyFactoryRetryTest {
 			Thread.sleep(20);
 		}
 
-		assertThat(locator.rebindCalls).containsExactly(true);
+		assertThat(locator.rebindCalls).containsExactly("ref-1");
 		assertThat(invoker.asked).as("asked once more after the rebind").hasSize(2);
 		invoker.asked.get(1).complete(7.0);
 		assertThat(balance.get(5, TimeUnit.SECONDS)).isEqualTo(7.0);

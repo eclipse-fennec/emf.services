@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.client.internal;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.logging.Logger;
@@ -29,6 +30,7 @@ import org.eclipse.fennec.services.ServiceOperationFlavor;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
 import org.eclipse.fennec.services.client.DdsrServiceUnavailableException;
+import org.eclipse.fennec.services.client.ServiceLocator;
 import org.eclipse.fennec.services.client.TrackedServiceLocator;
 
 final class ServiceLocatorImpl implements TrackedServiceLocator {
@@ -103,8 +105,7 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	@Override
 	public ServiceImplementation implementation() {
-		ensureBound();
-		return binding.implementation();
+		return ensureBound().implementation();
 	}
 
 	@Override
@@ -162,21 +163,50 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 		return reference.getProvider().getImplementations().get(0);
 	}
 
-	private void ensureBound() {
-		State was = binding.state();
-		if (was == State.LIVE || rebinder == null) {
-			return;
+	private Binding ensureBound() {
+		Binding now = binding;
+		if (now.state() == State.LIVE || rebinder == null) {
+			return now;
 		}
-		if (!rebind(was == State.REBIND)) {
-			throw new DdsrServiceUnavailableException(interfaceName, boundReferenceId(), was == State.STALE);
+		synchronized (this) {
+			// Another caller may have bound it while this one waited.
+			now = binding;
+			if (now.state() == State.LIVE) {
+				return now;
+			}
+			if (!resolve(now.state() == State.REBIND)) {
+				throw new DdsrServiceUnavailableException(interfaceName, boundReferenceId(),
+						now.state() == State.STALE);
+			}
+			return binding;
 		}
 	}
 
 	@Override
-	public synchronized boolean rebind(boolean excludeCurrent) {
+	public ServiceLocator bound() {
+		Binding now = ensureBound();
+		return new ServiceLocatorImpl(now.reference(), now.implementation());
+	}
+
+	@Override
+	public synchronized boolean rebindFrom(String failedReferenceId) {
+		Binding now = binding;
 		if (rebinder == null) {
-			return binding.state() == State.LIVE;
+			return false;
 		}
+		if (now.state() == State.LIVE && !Objects.equals(failedReferenceId, boundReferenceId())) {
+			return true;
+		}
+		return resolve(true);
+	}
+
+	/**
+	 * Looks the service up again, under this locator's lock.
+	 *
+	 * @param excludeCurrent whether the registration it is bound to is
+	 *        skipped even if the broker still lists it
+	 */
+	private boolean resolve(boolean excludeCurrent) {
 		String currentId = boundReferenceId();
 		List<Resolved> candidates = rebinder.resolve(interfaceName, filter);
 		Resolved chosen = null;
@@ -213,8 +243,11 @@ final class ServiceLocatorImpl implements TrackedServiceLocator {
 
 	@Override
 	public Optional<RestFlavor> restFlavor() {
-		ensureBound();
-		ServiceImplementation impl = binding.implementation();
+		return restFlavorOf(ensureBound());
+	}
+
+	private static Optional<RestFlavor> restFlavorOf(Binding bound) {
+		ServiceImplementation impl = bound.implementation();
 		if (impl == null) {
 			return Optional.empty();
 		}

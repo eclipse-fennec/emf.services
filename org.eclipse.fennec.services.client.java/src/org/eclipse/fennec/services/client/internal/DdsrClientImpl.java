@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import java.util.Set;
 
 import org.eclipse.fennec.services.FlavorKind;
+import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.client.DdsrClient;
@@ -46,10 +47,12 @@ public final class DdsrClientImpl implements DdsrClient {
 
 	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind) {
-		this(implementations, lookup, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null, 0);
+		this(implementations, lookup, null, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null, 0);
 	}
 
 	/**
+	 * @param catalog where a contract the broker lost is entered again;
+	 *        {@code null} for a client that only calls
 	 * @param eventTransport which transport the event source is, asked
 	 *        rather than held: the source is a dynamic reference, and a
 	 *        value read once at construction would name whichever one
@@ -57,10 +60,10 @@ public final class DdsrClientImpl implements DdsrClient {
 	 * @param heartbeatSeconds the interval in which
 	 *        {@link #heartbeatRegistrations(long)} is called, 0 for never
 	 */
-	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup,
+	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup, BrokerCatalog catalog,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind,
 			Supplier<String> eventTransport, long heartbeatSeconds) {
-		this.provider = new ProviderImpl(implementations, lookup, heartbeatSeconds);
+		this.provider = new ProviderImpl(implementations, lookup, catalog, heartbeatSeconds);
 		this.consumer = new ConsumerImpl(lookup, supportedFlavors, consumerId, eventSource, greedyRebind);
 		this.runtime = new ClientRuntimeImpl(provider, consumer, consumer::streamConnected, eventTransport);
 	}

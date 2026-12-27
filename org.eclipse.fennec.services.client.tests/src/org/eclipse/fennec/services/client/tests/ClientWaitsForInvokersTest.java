@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
+import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
@@ -92,7 +93,8 @@ class ClientWaitsForInvokersTest {
 		// only thing a test can be about.
 		Dictionary<String, Object> rest = new Hashtable<>();
 		rest.put("ddsr.broker.transport", "rest");
-		for (Class<?> proxy : List.of(BrokerLookup.class, BrokerImplementations.class, BrokerSessions.class)) {
+		for (Class<?> proxy : List.of(BrokerLookup.class, BrokerImplementations.class, BrokerSessions.class,
+				BrokerCatalog.class)) {
 			registered.add(context.registerService(proxy.getName(), answeringNothing(proxy), rest));
 		}
 		registered.add(context.registerService(EventSource.class.getName(),

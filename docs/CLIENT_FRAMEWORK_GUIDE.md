@@ -220,7 +220,10 @@ broker no longer knows (404 on the heartbeat: broker restart, cold cache,
 earlier silence) is published again through the normal publish protocol
 and the application's `Registration` handle follows the fresh reference —
 keep the handle, do not re-publish yourself. A registration the broker still
-holds is reused, and reported with a heartbeat at once. `0` disables heartbeats; the
+holds is reused, and reported with a heartbeat at once. If the broker lost
+the contract as well, it is entered in the catalog again first. A `withdraw()` is final:
+when the broker cannot take it, the handle gets no more heartbeats and is never
+published again, and the withdraw is sent again in every interval. `0` disables heartbeats; the
 broker then never retires that provider for silence.
 
 #### Typed operations — EMF values and lists (#41)

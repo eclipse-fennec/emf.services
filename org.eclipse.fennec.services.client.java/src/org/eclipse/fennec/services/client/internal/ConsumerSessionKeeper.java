@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.client.internal;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -60,6 +61,13 @@ final class ConsumerSessionKeeper {
 	 */
 	private final Supplier<Collection<String>> acquisitions;
 
+	/** How long a release waits for a renewal that is on its way: the two must not overtake each other. */
+	private static final long RELEASE_PATIENCE_MILLIS = 2_000;
+
+	private boolean renewing;
+
+	private boolean released;
+
 	ConsumerSessionKeeper(BrokerSessions sessions, String consumerId, List<FlavorKind> supportedFlavors,
 			Supplier<Collection<String>> acquisitions) {
 		this.sessions = sessions;
@@ -77,11 +85,38 @@ final class ConsumerSessionKeeper {
 	 * the broker's TTL already covers it — so a broker that is briefly
 	 * unreachable must not surface as an error in a client that is
 	 * otherwise working.
+	 *
+	 * @return false when the broker did not take it, and it is worth
+	 *         trying again before the next interval
 	 */
-	void renew() {
+	boolean renew() {
 		if (sessions == null || consumerId == null || consumerId.isBlank()) {
-			return;
+			return true;
 		}
+		synchronized (this) {
+			if (released) {
+				return true;
+			}
+			renewing = true;
+		}
+		try {
+			return put();
+		} finally {
+			boolean late;
+			synchronized (this) {
+				renewing = false;
+				late = released;
+				notifyAll();
+			}
+			if (late) {
+				// Whoever released did not wait for this one, and it may have
+				// brought the session back.
+				delete();
+			}
+		}
+	}
+
+	private boolean put() {
 		try {
 			ConsumerSession session = ServicesFactory.eINSTANCE.createConsumerSession();
 			session.setConsumerId(consumerId);
@@ -98,10 +133,13 @@ final class ConsumerSessionKeeper {
 				// a failure to reach it, because until the next renewal the
 				// broker holds none of this consumer's leases (#170).
 				LOG.warning("[DDSR-Client] session renewal refused (" + answer.getCode()
-						+ "), retrying next interval: " + answer.getMessage());
+						+ "), trying again: " + answer.getMessage());
+				return false;
 			}
+			return true;
 		} catch (RuntimeException renewalFailure) {
-			LOG.warning("[DDSR-Client] session renewal failed, retrying next interval: " + renewalFailure);
+			LOG.warning("[DDSR-Client] session renewal failed, trying again: " + renewalFailure);
+			return false;
 		}
 	}
 
@@ -125,6 +163,26 @@ final class ConsumerSessionKeeper {
 		if (sessions == null || consumerId == null || consumerId.isBlank()) {
 			return;
 		}
+		synchronized (this) {
+			released = true;
+			long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RELEASE_PATIENCE_MILLIS);
+			while (renewing) {
+				long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+				if (left <= 0) {
+					break;
+				}
+				try {
+					wait(left);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+		}
+		delete();
+	}
+
+	private void delete() {
 		try {
 			sessions.deleteSession(consumerId);
 			System.out.println("[DDSR-Client] session released at broker: " + consumerId);

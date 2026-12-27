@@ -39,7 +39,7 @@ final class NodeScope {
 			Map.entry(Derivation.CLIENT_REST_PID, Map.of("transport", ANY, "payloadModels", ANY)),
 			Map.entry(Derivation.CLIENT_REST_EVENTS_PID, Map.of("transport", ANY)),
 			Map.entry(Derivation.CLIENT_PID, Map.of("implementations", OVER_REST, "sessions", OVER_REST,
-					"lookup", OVER_REST, "invoker", ANY, "invokerProvider", ANY)),
+					"lookup", OVER_REST, "catalog", OVER_REST, "invoker", ANY, "invokerProvider", ANY)),
 			Map.entry(Derivation.CONDITIONS_PID, Map.of("client", ANY, "proxies", ANY, "conditions", ANY)),
 			Map.entry(Derivation.DISCOVERY_PID, Map.of("client", ANY, "catalog", OVER_REST)),
 			Map.entry(Derivation.DISCOVERY_MQTT_PID, Map.of("client", ANY, "catalog", OVER_REST,

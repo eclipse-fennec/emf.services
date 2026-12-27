@@ -44,6 +44,16 @@ public final class Derivation {
 
 	static final String WHITEBOARD_FACTORY = "JakartarsServletWhiteboardRuntimeComponent";
 
+	/**
+	 * The same whiteboard from SJRWS, which has one configuration instead of
+	 * a factory. Which of the two takes effect is decided by the bundles of
+	 * the launch; the other one configures nothing.
+	 */
+	static final String SJRWS_WHITEBOARD_PID = "org.eclipse.osgitech.sjrws.whiteboard";
+
+	/** The dispatcher has the contract's own limit, up to this one. */
+	private static final long LARGEST_BODY = 64L * 1024 * 1024;
+
 	static final String CLIENT_PID = "org.eclipse.fennec.services.client";
 
 	static final String CLIENT_REST_PID = "org.eclipse.fennec.services.client.rest";
@@ -115,6 +125,11 @@ public final class Derivation {
 					"org.apache.felix.http.runtime.init.id", settings.httpId())));
 			plan.add(DerivedConfiguration.ofFactory(WHITEBOARD_FACTORY, settings.httpId(), Map.of(
 					"jersey.jakartars.whiteboard.name", settings.registryName() + " Rest",
+					"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
+			plan.add(DerivedConfiguration.of(SJRWS_WHITEBOARD_PID, Map.of(
+					"sjrws.max.entity.size", LARGEST_BODY,
+					"sjrws.max.requests", 256,
+					"sjrws.max.suspended", 1024,
 					"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
 		}
 		contracts(plan, settings);

@@ -67,6 +67,10 @@ final class NodeScope {
 	}
 
 	private static DerivedConfiguration scope(DerivedConfiguration entry, String node) {
+		if (Derivation.SJRWS_WHITEBOARD_PID.equals(entry.pid())) {
+			// Not a factory, and only one node manages HTTP.
+			return entry;
+		}
 		Map<String, Object> properties = new LinkedHashMap<>(entry.properties());
 		for (String key : STATED) {
 			if (properties.get(key) instanceof String target && !SHARED.contains(target)) {

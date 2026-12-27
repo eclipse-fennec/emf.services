@@ -20,15 +20,13 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.fennec.services.rsa.spi.EndpointScopes;
+import org.eclipse.fennec.services.rsa.discovery.EndpointListeners;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.BundleEvent;
-import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -36,7 +34,6 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
-import org.osgi.service.remoteserviceadmin.EndpointEvent;
 import org.osgi.service.remoteserviceadmin.EndpointEventListener;
 import org.osgi.service.remoteserviceadmin.EndpointListener;
 import org.osgi.util.tracker.BundleTracker;
@@ -64,53 +61,41 @@ public class LocalDiscoveryExtender implements BundleTrackerCustomizer<List<Endp
 
 	private static final Logger LOG = Logger.getLogger(LocalDiscoveryExtender.class.getName());
 
-	private final Map<EndpointEventListener, List<String>> eventListeners = new ConcurrentHashMap<>();
-
-	private final Map<EndpointListener, List<String>> legacyListeners = new ConcurrentHashMap<>();
-
-	/** What each bundle told us, so it can be taken back when it goes. */
-	private final Map<Bundle, List<EndpointDescription>> described = new ConcurrentHashMap<>();
+	/** The listeners here, and what the bundles told us. */
+	private final EndpointListeners listeners = new EndpointListeners();
 
 	private BundleTracker<List<EndpointDescription>> tracker;
-
-	private Object componentId;
 
 	// Method injection with the properties: the scope a listener asked
 	// for is half the news, and it changes as listeners come and go.
 	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addEventListener(EndpointEventListener listener, Map<String, Object> properties) {
-		if (someoneElse(properties)) {
-			List<String> scope = EndpointScopes.of(properties);
-			eventListeners.put(listener, scope);
-			replay(listener, scope);
-		}
+		listeners.add(listener, properties);
+	}
+
+	void updatedEventListener(EndpointEventListener listener, Map<String, Object> properties) {
+		listeners.update(listener, properties);
 	}
 
 	void removeEventListener(EndpointEventListener listener) {
-		eventListeners.remove(listener);
+		listeners.remove(listener);
 	}
 
 	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
 	void addLegacyListener(EndpointListener listener, Map<String, Object> properties) {
-		if (someoneElse(properties)) {
-			List<String> scope = EndpointScopes.of(properties);
-			legacyListeners.put(listener, scope);
-			replay(listener, scope);
-		}
+		listeners.add(listener, properties);
+	}
+
+	void updatedLegacyListener(EndpointListener listener, Map<String, Object> properties) {
+		listeners.update(listener, properties);
 	}
 
 	void removeLegacyListener(EndpointListener listener) {
-		legacyListeners.remove(listener);
-	}
-
-	private boolean someoneElse(Map<String, Object> properties) {
-		Object id = properties.get("component.id");
-		return id == null || !id.equals(componentId);
+		listeners.remove(listener);
 	}
 
 	@Activate
-	void activate(ComponentContext context, BundleContext bundleContext) {
-		this.componentId = context.getProperties().get("component.id");
+	void activate(BundleContext bundleContext) {
 		// Active bundles only: a description is a claim that something is
 		// reachable, and a bundle that has not started is not making it.
 		tracker = new BundleTracker<>(bundleContext, Bundle.ACTIVE, this);
@@ -124,7 +109,6 @@ public class LocalDiscoveryExtender implements BundleTrackerCustomizer<List<Endp
 			tracker.close();
 			tracker = null;
 		}
-		described.clear();
 	}
 
 	@Override
@@ -137,7 +121,7 @@ public class LocalDiscoveryExtender implements BundleTrackerCustomizer<List<Endp
 		for (URL document : documentsOf(bundle, header)) {
 			try (InputStream in = document.openStream()) {
 				endpoints.addAll(EndpointDescriptions.read(in));
-			} catch (IOException unreadable) {
+			} catch (IOException | RuntimeException unreadable) {
 				// One unreadable file must not hide the others, and the
 				// bundle that carries it has to be named.
 				LOG.log(Level.WARNING, "[DDSR] " + bundle.getSymbolicName() + " carries an endpoint description "
@@ -147,10 +131,9 @@ public class LocalDiscoveryExtender implements BundleTrackerCustomizer<List<Endp
 		if (endpoints.isEmpty()) {
 			return null;
 		}
-		described.put(bundle, endpoints);
 		LOG.info("[DDSR] " + bundle.getSymbolicName() + " describes " + endpoints.size() + " endpoint(s)");
-		for (EndpointDescription endpoint : endpoints) {
-			deliver(new EndpointEvent(EndpointEvent.ADDED, endpoint));
+		for (int i = 0; i < endpoints.size(); i++) {
+			listeners.put(keyOf(bundle, i), endpoints.get(i));
 		}
 		return endpoints;
 	}
@@ -164,91 +147,43 @@ public class LocalDiscoveryExtender implements BundleTrackerCustomizer<List<Endp
 
 	@Override
 	public void removedBundle(Bundle bundle, BundleEvent event, List<EndpointDescription> endpoints) {
-		described.remove(bundle);
-		for (EndpointDescription endpoint : endpoints) {
-			deliver(new EndpointEvent(EndpointEvent.REMOVED, endpoint));
+		for (int i = 0; i < endpoints.size(); i++) {
+			listeners.drop(keyOf(bundle, i));
 		}
 		LOG.info("[DDSR] " + bundle.getSymbolicName() + " went, and with it " + endpoints.size() + " endpoint(s)");
 	}
 
+	private static String keyOf(Bundle bundle, int index) {
+		return bundle.getBundleId() + "/" + index;
+	}
+
 	/**
-	 * The files a {@code Remote-Service} header names. An entry is a file
-	 * or a directory; a directory means every XML file directly in it,
-	 * which is what the specification says and what lets a bundle add one
-	 * without touching its manifest.
+	 * The files a {@code Remote-Service} header names, in the bundle and in
+	 * its fragments. An entry is a file, whose name may have wildcards, or a
+	 * directory; a directory means every XML file directly in it, which is
+	 * what the specification says and what lets a bundle add one without
+	 * touching its manifest.
 	 */
-	private static List<URL> documentsOf(Bundle bundle, String header) {
+	static List<URL> documentsOf(Bundle bundle, String header) {
 		List<URL> documents = new ArrayList<>();
 		for (String entry : header.split(",")) {
-			String path = entry.trim();
+			String path = entry.split(";", 2)[0].trim();
 			if (path.isEmpty()) {
 				continue;
 			}
-			if (path.endsWith("/")) {
-				Enumeration<URL> found = bundle.findEntries(path, "*.xml", false);
-				while (found != null && found.hasMoreElements()) {
-					documents.add(found.nextElement());
-				}
-				continue;
-			}
-			URL document = bundle.getEntry(path);
-			if (document != null) {
-				documents.add(document);
-			} else {
+			int slash = path.lastIndexOf('/');
+			String directory = slash < 0 ? "/" : path.substring(0, slash + 1);
+			String file = path.substring(slash + 1);
+			Enumeration<URL> found = bundle.findEntries(directory, file.isEmpty() ? "*.xml" : file, false);
+			if (found == null) {
 				LOG.warning("[DDSR] " + bundle.getSymbolicName() + " names " + path + " in its "
 						+ REMOTE_SERVICE_HEADER + " header, and there is no such entry");
+				continue;
+			}
+			while (found.hasMoreElements()) {
+				documents.add(found.nextElement());
 			}
 		}
 		return documents;
-	}
-
-	private void deliver(EndpointEvent event) {
-		EndpointDescription endpoint = event.getEndpoint();
-		eventListeners.forEach((listener, scope) -> {
-			String matched = EndpointScopes.matching(scope, endpoint);
-			if (matched != null) {
-				safely(() -> listener.endpointChanged(event, matched), listener);
-			}
-		});
-		legacyListeners.forEach((listener, scope) -> {
-			String matched = EndpointScopes.matching(scope, endpoint);
-			if (matched == null) {
-				return;
-			}
-			safely(() -> {
-				if (event.getType() == EndpointEvent.REMOVED) {
-					listener.endpointRemoved(endpoint, matched);
-				} else {
-					listener.endpointAdded(endpoint, matched);
-				}
-			}, listener);
-		});
-	}
-
-	/** Everything already read, for a listener that just showed up. */
-	private void replay(Object listener, List<String> scope) {
-		for (List<EndpointDescription> endpoints : described.values()) {
-			for (EndpointDescription endpoint : endpoints) {
-				String matched = EndpointScopes.matching(scope, endpoint);
-				if (matched == null) {
-					continue;
-				}
-				EndpointEvent event = new EndpointEvent(EndpointEvent.ADDED, endpoint);
-				if (listener instanceof EndpointEventListener events) {
-					safely(() -> events.endpointChanged(event, matched), listener);
-				} else if (listener instanceof EndpointListener legacy) {
-					safely(() -> legacy.endpointAdded(endpoint, matched), listener);
-				}
-			}
-		}
-	}
-
-	private static void safely(Runnable delivery, Object listener) {
-		try {
-			delivery.run();
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] " + listener.getClass().getName() + " threw on an endpoint event",
-					failure);
-		}
 	}
 }

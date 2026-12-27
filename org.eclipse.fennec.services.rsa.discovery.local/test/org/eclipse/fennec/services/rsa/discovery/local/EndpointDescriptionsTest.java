@@ -157,4 +157,39 @@ class EndpointDescriptionsTest {
 
 		assertThat(read(two)).extracting(EndpointDescription::getId).containsExactly("one", "two");
 	}
+
+	@Test
+	@DisplayName("the schema's primitive names are types, and an array of them is a primitive one")
+	void primitiveNames() throws IOException {
+		EndpointDescription endpoint = read(document("""
+				 <property name="endpoint.service.id" value-type="long" value="7"></property>
+				 <property name="open" value-type="boolean" value="true"></property>
+				 <property name="ports" value-type="int"><array><value>1</value><value>2</value></array></property>
+				 <property name="mixed" value-type="Long"><array><value>1</value><value>two</value></array></property>
+				""")).get(0);
+		assertThat(endpoint.getServiceId()).isEqualTo(7L);
+		assertThat(endpoint.getProperties()).containsEntry("open", true)
+				.containsEntry("ports", new int[] { 1, 2 })
+				.containsEntry("mixed", new String[] { "1", "two" });
+	}
+
+	@Test
+	@DisplayName("a description that says too little does not hide the others")
+	void anIncompleteOneIsLeftOut() throws IOException {
+		String complete = document("");
+		String both = complete.replace("<endpoint-description>",
+				"<endpoint-description><property name=\"endpoint.id\" value=\"broken\"/></endpoint-description>"
+						+ "<endpoint-description>");
+		assertThat(read(both)).extracting(EndpointDescription::getId).containsExactly("someURI");
+	}
+
+	@Test
+	@DisplayName("XML kept as a property is XML again")
+	void xmlStaysWellFormed() throws IOException {
+		EndpointDescription endpoint = read(document("""
+				 <property name="doc"><xml><a b="&quot;x&quot; &lt; y">1 &lt; 2 &amp; 3</a></xml></property>
+				""")).get(0);
+		assertThat(endpoint.getProperties()).containsEntry("doc",
+				"<a b=\"&quot;x&quot; &lt; y\">1 &lt; 2 &amp; 3</a>");
+	}
 }

@@ -15,11 +15,14 @@ package org.eclipse.fennec.services.rsa.discovery.local;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
@@ -27,6 +30,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
+import org.osgi.service.remoteserviceadmin.RemoteConstants;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -54,10 +58,15 @@ public final class EndpointDescriptions {
 
 	static final String NAMESPACE = "http://www.osgi.org/xmlns/rsa/v1.0.0";
 
+	private static final Logger LOG = Logger.getLogger(EndpointDescriptions.class.getName());
+
 	private EndpointDescriptions() {
 	}
 
-	/** Every description in one document. */
+	/**
+	 * Every description in one document. One that says too little to be an
+	 * endpoint is named in the log and left out; the others are not.
+	 */
 	public static List<EndpointDescription> read(InputStream document) throws IOException {
 		Element root = parse(document);
 		List<EndpointDescription> endpoints = new ArrayList<>();
@@ -74,7 +83,12 @@ public final class EndpointDescriptions {
 				}
 			}
 			if (!properties.isEmpty()) {
-				endpoints.add(new EndpointDescription(properties));
+				try {
+					endpoints.add(new EndpointDescription(properties));
+				} catch (IllegalArgumentException incomplete) {
+					LOG.warning("[DDSR] leaving out the endpoint description of "
+							+ properties.get(RemoteConstants.ENDPOINT_ID) + ": " + incomplete.getMessage());
+				}
 			}
 		}
 		return endpoints;
@@ -125,7 +139,7 @@ public final class EndpointDescriptions {
 		if (!xml.isEmpty()) {
 			// Kept as the text it is: the property is a document, and
 			// re-serialising it would change it.
-			return textOf(xml.get(0)).trim();
+			return contentOf(xml.get(0)).trim();
 		}
 		if (property.hasAttribute("value")) {
 			return scalar(property.getAttribute("value"), type);
@@ -136,7 +150,7 @@ public final class EndpointDescriptions {
 	private static List<String> values(Element container) {
 		List<String> values = new ArrayList<>();
 		for (Element value : childrenNamed(container, "value")) {
-			values.add(textOf(value).trim());
+			values.add(value.getTextContent().trim());
 		}
 		return values;
 	}
@@ -149,33 +163,47 @@ public final class EndpointDescriptions {
 		return scalars;
 	}
 
+	/**
+	 * An array of the type the document says, primitive where it names a
+	 * primitive. When a value is not of that type the array is one of texts,
+	 * as {@link #scalar} keeps the text of a single one.
+	 */
 	private static Object asArray(List<String> values, String type) {
 		List<Object> scalars = scalars(values, type);
-		Object[] array = switch (type) {
-		case "Long" -> new Long[values.size()];
-		case "Double" -> new Double[values.size()];
-		case "Float" -> new Float[values.size()];
-		case "Integer" -> new Integer[values.size()];
-		case "Byte" -> new Byte[values.size()];
-		case "Character" -> new Character[values.size()];
-		case "Boolean" -> new Boolean[values.size()];
-		case "Short" -> new Short[values.size()];
-		default -> new String[values.size()];
-		};
-		return scalars.toArray(array);
+		Class<?> component = COMPONENTS.getOrDefault(type, String.class);
+		Class<?> boxed = MethodType.methodType(component).wrap().returnType();
+		if (!scalars.stream().allMatch(boxed::isInstance)) {
+			return values.toArray(String[]::new);
+		}
+		Object array = Array.newInstance(component, scalars.size());
+		for (int i = 0; i < scalars.size(); i++) {
+			Array.set(array, i, scalars.get(i));
+		}
+		return array;
 	}
+
+	/** The names the schema knows, those of the primitive types among them. */
+	private static final Map<String, Class<?>> COMPONENTS = Map.ofEntries(
+			Map.entry("Long", Long.class), Map.entry("long", long.class),
+			Map.entry("Double", Double.class), Map.entry("double", double.class),
+			Map.entry("Float", Float.class), Map.entry("float", float.class),
+			Map.entry("Integer", Integer.class), Map.entry("int", int.class),
+			Map.entry("Byte", Byte.class), Map.entry("byte", byte.class),
+			Map.entry("Character", Character.class), Map.entry("char", char.class),
+			Map.entry("Boolean", Boolean.class), Map.entry("boolean", boolean.class),
+			Map.entry("Short", Short.class), Map.entry("short", short.class));
 
 	private static Object scalar(String value, String type) {
 		try {
 			return switch (type) {
-			case "Long" -> Long.valueOf(value);
-			case "Double" -> Double.valueOf(value);
-			case "Float" -> Float.valueOf(value);
-			case "Integer" -> Integer.valueOf(value);
-			case "Byte" -> Byte.valueOf(value);
-			case "Character" -> value.isEmpty() ? null : Character.valueOf(value.charAt(0));
-			case "Boolean" -> Boolean.valueOf(value);
-			case "Short" -> Short.valueOf(value);
+			case "Long", "long" -> Long.valueOf(value);
+			case "Double", "double" -> Double.valueOf(value);
+			case "Float", "float" -> Float.valueOf(value);
+			case "Integer", "int" -> Integer.valueOf(value);
+			case "Byte", "byte" -> Byte.valueOf(value);
+			case "Character", "char" -> value.isEmpty() ? null : Character.valueOf(value.charAt(0));
+			case "Boolean", "boolean" -> Boolean.valueOf(value);
+			case "Short", "short" -> Short.valueOf(value);
 			default -> value;
 			};
 		} catch (NumberFormatException notANumber) {
@@ -200,19 +228,19 @@ public final class EndpointDescriptions {
 		return children;
 	}
 
-	private static String textOf(Element element) {
-		StringBuilder text = new StringBuilder();
+	/** What an {@code <xml>} property holds, as a document again. */
+	private static String contentOf(Element element) {
+		StringBuilder content = new StringBuilder();
 		NodeList nodes = element.getChildNodes();
 		for (int i = 0; i < nodes.getLength(); i++) {
 			Node node = nodes.item(i);
 			if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
-				text.append(node.getNodeValue());
+				content.append(escaped(node.getNodeValue()));
 			} else if (node instanceof Element nested) {
-				// An <xml> property keeps its markup.
-				text.append(markupOf(nested));
+				content.append(markupOf(nested));
 			}
 		}
-		return text.toString();
+		return content.toString();
 	}
 
 	private static String markupOf(Element element) {
@@ -220,9 +248,13 @@ public final class EndpointDescriptions {
 		for (int i = 0; i < element.getAttributes().getLength(); i++) {
 			Node attribute = element.getAttributes().item(i);
 			markup.append(' ').append(attribute.getNodeName()).append("=\"")
-					.append(attribute.getNodeValue()).append('"');
+					.append(escaped(attribute.getNodeValue()).replace("\"", "&quot;")).append('"');
 		}
-		markup.append('>').append(textOf(element)).append("</").append(element.getNodeName()).append('>');
+		markup.append('>').append(contentOf(element)).append("</").append(element.getNodeName()).append('>');
 		return markup.toString();
+	}
+
+	private static String escaped(String text) {
+		return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
 }

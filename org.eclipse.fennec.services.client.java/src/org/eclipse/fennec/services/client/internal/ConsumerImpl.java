@@ -292,6 +292,10 @@ final class ConsumerImpl implements DdsrConsumer {
 		List<ServiceLocator> result = new ArrayList<>(refs.size());
 		for (ServiceReference ref : refs) {
 			ServiceImplementation impl = lookup.getImplementationForReference(ref);
+			if (impl == null) {
+				// Withdrawn after the lookup had listed it.
+				continue;
+			}
 			// Remember which interfaces this reference serves. An
 			// UNREGISTERING event carries no interface information — by then
 			// the implementation is detached — so what we learn here is what
@@ -314,7 +318,9 @@ final class ConsumerImpl implements DdsrConsumer {
 		List<ServiceLocatorImpl.Resolved> resolved = new ArrayList<>(refs.size());
 		for (ServiceReference ref : refs) {
 			ServiceImplementation impl = lookup.getImplementationForReference(ref);
-			resolved.add(new ServiceLocatorImpl.Resolved(ref, impl));
+			if (impl != null) {
+				resolved.add(new ServiceLocatorImpl.Resolved(ref, impl));
+			}
 		}
 		return resolved;
 	}

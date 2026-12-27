@@ -172,6 +172,29 @@ class ConsumerImplRebindTest {
 	}
 
 	@Test
+	void whatIsWithdrawnWhileItIsLookedUpIsNotFound() {
+		ServiceReference gone = broker.publish("ref-1", "http://a:1");
+		broker.publish("ref-2", "http://a:2");
+		broker.implByRef.remove(gone);
+
+		assertThat(consumer(false).find(PAYMENT, null)).extracting(found -> found.reference().getId())
+				.containsExactly("ref-2");
+	}
+
+	@Test
+	void aLocatorIsNotBoundToWhatIsWithdrawnMeanwhile() {
+		broker.publish("ref-1", "http://a:1");
+		ServiceLocator locator = consumer(false).find(PAYMENT, null).get(0);
+		broker.retire("ref-1");
+		broker.implByRef.remove(broker.publish("ref-2", "http://a:2"));
+		broker.publish("ref-3", "http://a:3");
+
+		source.emit(bare(ServiceEventType.UNREGISTERING, "ref-1", null));
+
+		assertThat(hostOf((TrackedServiceLocator) locator)).isEqualTo("http://a:3");
+	}
+
+	@Test
 	void modifiedRefreshesTheLocatorInPlaceWithoutALookup() {
 		broker.publish("ref-1", "http://a:1");
 		ConsumerImpl consumer = consumer(false);

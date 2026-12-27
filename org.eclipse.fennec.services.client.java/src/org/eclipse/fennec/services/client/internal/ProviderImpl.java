@@ -318,6 +318,10 @@ final class ProviderImpl implements DdsrProvider {
 		return d.getSeverity() == DiagnosticSeverity.ERROR || d.getSeverity() == DiagnosticSeverity.CANCEL;
 	}
 
+	/** What the broker holds for us: identical (im1 match), same contract but drifted, or a contract drift. */
+	private record Held(ServiceReference reference, boolean identical, boolean sameContract) {
+	}
+
 	/**
 	 * The three-valued reconnect check: looks for a reference the broker
 	 * already holds for exactly this implementation, identified purely by
@@ -332,10 +336,6 @@ final class ProviderImpl implements DdsrProvider {
 	 * policy question, but publish stays the safe default because the
 	 * broker validates against the live catalog anyway).
 	 */
-	/** What the broker holds for us: identical (im1 match), same contract but drifted, or a contract drift. */
-	private record Held(ServiceReference reference, boolean identical, boolean sameContract) {
-	}
-
 	private Held brokerHeldReference(ServiceProvider self, ServiceImplementation impl) {
 		if (impl.getServiceInterfaces().isEmpty() || self.getName() == null) {
 			return null;

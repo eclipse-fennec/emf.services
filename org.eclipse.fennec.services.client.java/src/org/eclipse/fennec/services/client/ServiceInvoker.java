@@ -61,21 +61,6 @@ public interface ServiceInvoker {
 	Object invoke(ServiceLocator locator, String operationName, Map<String, Object> args);
 
 	/**
-	 * The same call for a caller that does not wait: the stage completes
-	 * with what {@link #invoke} would have returned and fails with what
-	 * it would have thrown.
-	 *
-	 * <p>What a transport makes of it is its own. One that has an
-	 * answer told to it — a messaging broker delivers it — completes the
-	 * stage from there and occupies no thread in between. One that can
-	 * only wait, as an HTTP client waits for its response, makes the
-	 * synchronous call on {@code blocking}, which is what this default
-	 * does.
-	 *
-	 * @param blocking where a call that has to wait is made; a
-	 *                 transport that does not wait never uses it
-	 */
-	/**
 	 * Whether this transport carries a stream a service returns. A proxy
 	 * calls an operation that streams over a flavor whose invoker says
 	 * so, where the service announces one, and leaves the others to the
@@ -100,6 +85,21 @@ public interface ServiceInvoker {
 				+ " carries no streams"));
 	}
 
+	/**
+	 * The same call for a caller that does not wait: the stage completes
+	 * with what {@link #invoke} would have returned and fails with what
+	 * it would have thrown.
+	 *
+	 * <p>What a transport makes of it is its own. One that has an
+	 * answer told to it — a messaging broker delivers it — completes the
+	 * stage from there and occupies no thread in between. One that can
+	 * only wait, as an HTTP client waits for its response, makes the
+	 * synchronous call on {@code blocking}, which is what this default
+	 * does.
+	 *
+	 * @param blocking where a call that has to wait is made; a
+	 *                 transport that does not wait never uses it
+	 */
 	default CompletionStage<Object> invokeAsync(ServiceLocator locator, String operationName,
 			Map<String, Object> args, Executor blocking) {
 		CompletableFuture<Object> outcome = new CompletableFuture<>();

@@ -211,6 +211,11 @@ is this framework and this export, never another node. When the
 endpoint goes, the next call travels over an announced flavor again,
 and the same proxy keeps working.
 
+**On which thread.** An ordinary call runs on the caller's thread. An
+asynchronous one runs on a thread of the proxy factory, as over a transport;
+there are at most 256 of them, further calls wait for their turn. A stream
+asks the service when somebody subscribes.
+
 **What is not skipped.**
 
 - *The role check.* An operation that demands a caller is called as

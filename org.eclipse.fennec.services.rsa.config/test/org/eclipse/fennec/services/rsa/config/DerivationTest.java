@@ -266,7 +266,9 @@ class DerivationTest {
 				.as("3.1.1 is what a connection speaks unless told otherwise, so nothing is said")
 				.doesNotContainKey("mqtt.version");
 		assertThat(byLabel(three, Derivation.INVOKER_MESSAGING_PID).properties())
-				.as("#391: the invoker requires a configuration, so there is one with nothing in it").isEmpty();
+				.as("the invoker requires a configuration, and is told the node's own broker")
+				.containsOnlyKeys("credentials.brokers")
+				.containsEntry("credentials.brokers", new String[] { "tcp://mosquitto:1883" });
 		assertThat(byLabel(three, Derivation.CONNECTION_MESSAGING_PID).properties()).isEmpty();
 		assertThat(speaksMqtt.withMqttVersion(4).mqttVersion()).as("anything else is 3").isEqualTo(3);
 	}
@@ -288,7 +290,7 @@ class DerivationTest {
 				.as("the serving side waits for nobody").containsOnlyKeys("max.body.bytes");
 		assertThat(byLabel(Derivation.forConsumer(node.withCallTimes(new CallTimes(60, 0, -1))),
 				Derivation.INVOKER_MESSAGING_PID).properties())
-				.as("what is not set is not said").containsOnlyKeys("reply.timeout.seconds");
+				.as("what is not set is not said").containsOnlyKeys("reply.timeout.seconds", "credentials.brokers");
 	}
 
 	@Test

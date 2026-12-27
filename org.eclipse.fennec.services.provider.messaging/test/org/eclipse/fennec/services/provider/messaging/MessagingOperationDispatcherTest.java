@@ -319,7 +319,9 @@ class MessagingOperationDispatcherTest {
 
 		ServiceInvocationResult answer = answerIn(sent.get(0));
 		assertThat(answer.getDiagnostic()).isNotNull();
-		assertThat(answer.getDiagnostic().getMessage()).contains("insufficient funds");
+		assertThat(answer.getDiagnostic().getMessage())
+			.as("the reason is for the provider's log")
+			.contains("failed at the provider").doesNotContain("insufficient funds");
 		assertThat(Invocations.valueOf(answer))
 			.as("a failure has no value and must not read as one")
 			.isNull();
@@ -631,7 +633,8 @@ class MessagingOperationDispatcherTest {
 		assertThat(ended).isInstanceOf(MessagingOperationDispatcher.BroadcastFailed.class);
 		CloudEventCodec.Message last = ((MessagingOperationDispatcher.BroadcastFailed) ended).last();
 		assertThat(last.attributes().getType()).isEqualTo(CloudEvents.TYPE_BROADCAST);
-		assertThat(resultIn(last).getDiagnostic().getMessage()).contains("the sensor is gone");
+		assertThat(resultIn(last).getDiagnostic().getMessage())
+			.contains("failed at the provider").doesNotContain("the sensor is gone");
 	}
 
 	/** Fails after one value, with the error the contract declares. */

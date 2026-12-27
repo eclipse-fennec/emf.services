@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.rsa.config;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -365,6 +366,20 @@ public record RsaSettings(
 	/** Whether they reach it over a messaging broker at all. */
 	public boolean hearsOverMessaging() {
 		return hearsOverMqtt() || hearsOverAmqp();
+	}
+
+	/** The messaging brokers this node talks to by its own configuration: for its events and its flavors. */
+	public List<String> messagingBrokers() {
+		Set<String> types = new LinkedHashSet<>(admins());
+		types.add(effectiveDiscoveryFlavor());
+		List<String> brokers = new ArrayList<>();
+		if (types.contains(MQTT)) {
+			brokers.add(mqttUrl);
+		}
+		if (types.contains(AMQP)) {
+			brokers.add(amqpUrl);
+		}
+		return brokers;
 	}
 
 	/**

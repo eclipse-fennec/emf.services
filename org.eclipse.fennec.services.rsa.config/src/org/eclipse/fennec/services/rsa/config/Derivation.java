@@ -436,6 +436,9 @@ public final class Derivation {
 		sayIfSet(invoker, "reply.timeout.seconds", calls.replyTimeoutSeconds());
 		sayIfSet(invoker, "connect.timeout.seconds", calls.connectTimeoutSeconds());
 		sayIfSet(invoker, "broadcast.buffer", calls.broadcastBuffer());
+		// The only brokers a user name and a password are ever shown to: a
+		// flavor may name any other.
+		invoker.put("credentials.brokers", settings.messagingBrokers().toArray(String[]::new));
 		plan.add(connection(INVOKER_MESSAGING_PID, invoker));
 		if (servesOverMessaging) {
 			plan.add(connection(CONNECTION_MESSAGING_PID, connection));

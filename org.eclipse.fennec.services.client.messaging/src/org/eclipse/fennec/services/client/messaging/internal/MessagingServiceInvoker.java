@@ -21,10 +21,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
@@ -65,6 +67,8 @@ import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.messaging.LinkSettings.Reconnect;
 import org.eclipse.fennec.services.messaging.MessagingLink;
 import org.eclipse.fennec.services.messaging.MessagingLink.NotSentException;
+import org.eclipse.fennec.services.runtime.LinkDTO;
+import org.eclipse.fennec.services.runtime.LinkState;
 import org.eclipse.fennec.services.telemetry.CallSpan;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.telemetry.TraceCarrier;
@@ -74,6 +78,8 @@ import org.gecko.messaging.api.annotations.RequireMessaging;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
+import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -175,8 +181,17 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 		@AttributeDefinition(name = "User name", required = false,
 				description = "The user this node connects to brokers as. Empty: the broker's default. "
-						+ "Stated here and never in a broker URL — the URL is what a flavor announces.")
+						+ "Stated here and never in a broker URL — the URL is what a flavor announces. Shown "
+						+ "only to the brokers of credentials.brokers.")
 		String username() default "";
+
+		@AttributeDefinition(name = "Brokers for user name and password", required = false,
+				description = "The messaging brokers that get the user name and the password: a host, "
+						+ "host:port, or a broker URL (a TLS one means TLS only). Which broker a call goes to is "
+						+ "what a provider announces, so every other broker is connected to without them. Empty: "
+						+ "the brokers this node has connections of its own to, for its events and for what it "
+						+ "serves.")
+		String[] credentials_brokers() default {};
 
 		@AttributeDefinition(name = "Password", type = AttributeType.PASSWORD, required = false,
 				description = "The user's password.")
@@ -289,6 +304,9 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	private final Map<InboxKey, CompletableFuture<ReplyInbox>> inboxes = new LinkedHashMap<>();
 
 	private final StreamWindow streams = new StreamWindow();
+
+	/** Brokers a log line said they get no password. */
+	private final Set<String> withoutCredentials = ConcurrentHashMap.newKeySet();
 
 	/**
 	 * Where a caller is told its answer, and where a subscription is waited
@@ -880,11 +898,16 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 
 	private MessagingLink open(MessagingRoute route, Config config) {
 		String id = UUID.randomUUID().toString().substring(0, 8);
+		boolean known = config.username().isBlank() || showsCredentials(route.broker(), config);
+		if (!known && withoutCredentials.add(LinkSettings.address(route.broker()))) {
+			LOG.warning("[DDSR-MSG] " + LinkSettings.address(route.broker()) + " gets no user name and password: it is"
+					+ " not among this node's own brokers. credentials.brokers of " + PID + " names those that do");
+		}
 		MessagingLink link = opening.open(context,
 				new LinkSettings(LINK_NAME + id, route.broker(), "ddsr-consumer-" + id,
 						config.tls_keystore(), config._tls_keystore_password(),
 						config.tls_truststore(), config._tls_truststore_password())
-						.onExchange(route.exchange()).as(config.username(), config._password())
+						.onExchange(route.exchange()).as(known ? config.username() : "", known ? config._password() : "")
 						.carrying(config.max_body_bytes()).speaking(config.mqtt_version())
 				.reconnecting(new Reconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())));
 		// Gave up on its broker (#297): one dead link is not a dead invoker
@@ -899,6 +922,37 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			}
 		});
 		return link;
+	}
+
+	/**
+	 * Whether a broker gets the user name and the password: one the
+	 * configuration names, or — when it names none — one this node already
+	 * has a connection of its own to, for its events or for what it serves.
+	 */
+	private boolean showsCredentials(String broker, Config config) {
+		CredentialBrokers named = new CredentialBrokers(Arrays.asList(config.credentials_brokers()));
+		return (named.isEmpty() ? new CredentialBrokers(ownBrokers()) : named).contains(broker);
+	}
+
+	/** The brokers this node connects to because its own configuration says so. */
+	private List<String> ownBrokers() {
+		List<String> own = new ArrayList<>();
+		try {
+			for (ServiceReference<LinkState> reference : context.getServiceReferences(LinkState.class, null)) {
+				LinkState state = context.getService(reference);
+				if (state != null) {
+					LinkDTO link = state.link();
+					context.ungetService(reference);
+					// Never one of this invoker's: those go where flavors say.
+					if (link.name != null && !link.name.startsWith(LINK_NAME)) {
+						own.add(link.url);
+					}
+				}
+			}
+		} catch (InvalidSyntaxException impossible) {
+			throw new IllegalStateException(impossible);
+		}
+		return own;
 	}
 
 	/**

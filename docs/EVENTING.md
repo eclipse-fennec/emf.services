@@ -120,14 +120,22 @@ proxy once a provider exists. It acts on an event, and the event was
 missed. So the SDK compares what it reads with what it knew and
 delivers the difference to the listeners: `REGISTERED` for a reference
 that is new, `UNREGISTERING` with reason `RESYNCED` for one that is no
-longer listed (#271, Java and TypeScript alike). Nothing else is
-synthesised: a missed `MODIFIED` shows up as the current state on the
-next lookup.
+longer listed (#271, Java and TypeScript alike). The Java client also
+delivers `MODIFIED` for a reference whose implementation has another
+fingerprint than before, which is how a locator learns of a new address
+it missed; in TypeScript that shows up on the next lookup.
 
-The Java client reconnects on a fixed delay, 3 seconds by default
+When the broker cannot answer the lookup of the snapshot, the Java
+client asks again after 2 seconds, then less and less often up to every
+30, until it has an answer — the stream may stay up for weeks and is no
+second chance.
+
+The Java client reconnects after 3 seconds by default
 (`org.eclipse.fennec.services.client.rest.events`,
-`reconnect.seconds`). There is no backoff and no `Last-Event-ID`,
-because there is nothing to resume.
+`reconnect.seconds`). Every attempt that fails doubles the pause, up to
+15 seconds, and each pause is shortened by up to a quarter at random so
+that not every node returns at once. There is no `Last-Event-ID`, because
+there is nothing to resume.
 
 Every answer is reconnected to except one. **204 No Content stops the
 stream**, which is how a server tells an event stream client to stop

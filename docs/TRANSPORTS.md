@@ -149,7 +149,7 @@ real target would be taken down and rebuilt, with everything above it.
 | Property | Default |
 | --- | --- |
 | `flavors` | `REST` — what this consumer hears: events about services it can call (the broadcast is the same for everyone, #252) |
-| `reconnect.seconds` | `3` |
+| `reconnect.seconds` | `3` — the first pause after a dropped stream, at least 1; doubled with every failed attempt up to 15 s (or this value, if larger) and shortened by up to a quarter at random. A changed `broker.url` or client is connected to at once |
 
 It is required as well where a client hears over REST, and may be empty
 (#391).

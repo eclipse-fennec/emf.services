@@ -43,9 +43,18 @@ public interface EventSource {
 		 * instead of expecting missed events to be replayed — the broker
 		 * keeps no per-client history and the stream carries no sequence
 		 * numbers. Also called for the initial connect, so a consumer has
-		 * exactly one code path for "my view may be stale".
+		 * exactly one code path for "my view may be stale" — and for an
+		 * event that arrived and could not be read, which is the same.
 		 */
 		void onStreamEstablished();
+
+		/**
+		 * The stream dropped; the source connects again on its own and then
+		 * says {@link #onStreamEstablished()}. Until then nothing is heard.
+		 * A default: a source that does not notice has nothing to call.
+		 */
+		default void onStreamLost() {
+		}
 
 		/**
 		 * The server said to stop, and the source will not reconnect on

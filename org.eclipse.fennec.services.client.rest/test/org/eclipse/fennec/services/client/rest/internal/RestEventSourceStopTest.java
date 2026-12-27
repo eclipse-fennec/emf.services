@@ -20,9 +20,12 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.client.EventSource;
@@ -87,13 +90,64 @@ class RestEventSourceStopTest {
 		return target;
 	}
 
+	private static Supplier<WebTarget> always(WebTarget target) {
+		return () -> target;
+	}
+
+	@Test
+	@DisplayName("a stream that drops says so, and says when it is back")
+	void lostAndEstablishedAlternate() throws Exception {
+		List<String> told = new CopyOnWriteArrayList<>();
+		CountDownLatch ended = new CountDownLatch(1);
+		EventSource.Handler handler = new EventSource.Handler() {
+
+			@Override
+			public void onEvent(ServiceEvent event) {
+			}
+
+			@Override
+			public void onStreamEstablished() {
+				told.add("established");
+			}
+
+			@Override
+			public void onStreamLost() {
+				told.add("lost");
+			}
+
+			@Override
+			public void onStreamEnded() {
+				ended.countDown();
+			}
+		};
+
+		try (AutoCloseable stream = new RestEventSource()
+				.open(always(answering(new AtomicInteger(), 200, 503, 200, 204)), handler)) {
+			assertThat(ended.await(5, TimeUnit.SECONDS)).isTrue();
+		}
+
+		assertThat(told).as("nothing is lost that was not there").containsExactly("established", "lost",
+				"established", "lost");
+	}
+
+	@Test
+	@DisplayName("a broker that stays away is asked less and less often, up to a limit")
+	void attemptsBecomeRarer() {
+		for (int failures = 0; failures < 40; failures++) {
+			long expected = Math.min(3000L << Math.min(failures, 10), 15_000);
+			assertThat(RestEventSource.retryMillis(3, failures)).isBetween(expected * 3 / 4, expected);
+		}
+		assertThat(RestEventSource.retryMillis(60, 5)).as("never more often than configured")
+				.isBetween(45_000L, 60_000L);
+	}
+
 	@Test
 	@DisplayName("204 on the first connect ends the stream: no establish, no reconnect")
 	void noContentStops() throws Exception {
 		AtomicInteger connects = new AtomicInteger();
 		Recording handler = new Recording();
 
-		try (AutoCloseable stream = new RestEventSource().open(answering(connects, 204), handler)) {
+		try (AutoCloseable stream = new RestEventSource().open(always(answering(connects, 204)), handler)) {
 			assertThat(handler.ended.await(5, TimeUnit.SECONDS)).as("the subscriber is told").isTrue();
 			Thread.sleep(200);
 		}
@@ -108,7 +162,7 @@ class RestEventSourceStopTest {
 		AtomicInteger connects = new AtomicInteger();
 		Recording handler = new Recording();
 
-		try (AutoCloseable stream = new RestEventSource().open(answering(connects, 200, 204), handler)) {
+		try (AutoCloseable stream = new RestEventSource().open(always(answering(connects, 200, 204)), handler)) {
 			assertThat(handler.ended.await(5, TimeUnit.SECONDS)).isTrue();
 			Thread.sleep(200);
 		}
@@ -123,7 +177,7 @@ class RestEventSourceStopTest {
 		AtomicInteger connects = new AtomicInteger();
 		Recording handler = new Recording();
 
-		try (AutoCloseable stream = new RestEventSource().open(answering(connects, 503, 404, 204), handler)) {
+		try (AutoCloseable stream = new RestEventSource().open(always(answering(connects, 503, 404, 204)), handler)) {
 			assertThat(handler.ended.await(5, TimeUnit.SECONDS)).isTrue();
 		}
 

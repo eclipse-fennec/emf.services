@@ -212,7 +212,50 @@ class ServiceListenerRegistryTest {
 		r.add("Payment", null, event -> {
 		});
 		assertThat(source.opened).as("asking again is what opens it again").isEqualTo(2);
+		source.handler.onStreamEstablished();
 		assertThat(r.isStreamOpen()).isTrue();
+	}
+
+	@Test
+	void theStreamIsOpenOnlyWhileItIsConnected() {
+		ServiceListenerRegistry r = registry();
+		r.add("Payment", null, event -> {
+		});
+		assertThat(r.isStreamOpen()).as("asked for, and the broker may be away").isFalse();
+
+		source.handler.onStreamEstablished();
+		assertThat(r.isStreamOpen()).isTrue();
+
+		source.handler.onStreamLost();
+		assertThat(r.isStreamOpen()).isFalse();
+	}
+
+	@Test
+	void afterCloseNoListenerOpensTheStreamAgain() {
+		ServiceListenerRegistry r = registry();
+		r.close();
+
+		r.add("Payment", null, event -> {
+		});
+
+		assertThat(source.opened).isZero();
+	}
+
+	@Test
+	void aListenerHearsWhatItCausedAfterWhatItIsHearing() {
+		ServiceListenerRegistry r = registry();
+		List<String> heard = new ArrayList<>();
+		r.add("Payment", null, event -> {
+			String id = event.getReference().getId();
+			if (id.equals("ref-1")) {
+				r.onEvent(registeredEvent("ref-2", "Payment"));
+			}
+			heard.add(id);
+		});
+
+		source.handler.onEvent(registeredEvent("ref-1", "Payment"));
+
+		assertThat(heard).containsExactly("ref-1", "ref-2");
 	}
 
 	@Test
@@ -228,6 +271,7 @@ class ServiceListenerRegistryTest {
 		r.add("Payment", null, b);
 
 		assertThat(source.opened).as("one connection, not one per listener").isEqualTo(1);
+		source.handler.onStreamEstablished();
 		assertThat(r.isStreamOpen()).isTrue();
 
 		r.remove(a);
@@ -296,7 +340,7 @@ class ServiceListenerRegistryTest {
 		carrying[0] = true;
 		r.add("Other", null, event -> delivered.incrementAndGet());
 
-		assertThat(r.isStreamOpen()).as("asked again, and this time it could carry").isTrue();
+		assertThat(source.opened).as("asked again, and this time it could carry").isEqualTo(1);
 		source.handler.onEvent(registeredEvent("ref-1", "Payment"));
 		assertThat(delivered.get()).isEqualTo(1);
 	}
@@ -361,7 +405,7 @@ class ServiceListenerRegistryTest {
 		r.add("Payment", null, event -> payment.add(event.getType()));
 
 		// What a find() would record for the locators it returned.
-		r.noteReference("ref-from-lookup", Set.of("Payment"));
+		r.noteReference("ref-from-lookup", Set.of("Payment"), null);
 		source.handler.onEvent(unregisteringEvent("ref-from-lookup"));
 
 		assertThat(payment).containsExactly(ServiceEventType.UNREGISTERING);
@@ -384,8 +428,8 @@ class ServiceListenerRegistryTest {
 	@Test
 	void aConsumerCanLetGoOfAReferenceItNoLongerUses() {
 		ServiceListenerRegistry registry = new ServiceListenerRegistry(new FakeSource(), null);
-		registry.noteReference("ref-1", Set.of("Payment"));
-		registry.noteReference("ref-2", Set.of("Payment"));
+		registry.noteReference("ref-1", Set.of("Payment"), null);
+		registry.noteReference("ref-2", Set.of("Payment"), null);
 
 		assertThat(registry.knownReferenceIds()).containsExactlyInAnyOrder("ref-1", "ref-2");
 
@@ -399,7 +443,7 @@ class ServiceListenerRegistryTest {
 	@Test
 	void lettingGoOfSomethingUnknownIsHarmless() {
 		ServiceListenerRegistry registry = new ServiceListenerRegistry(new FakeSource(), null);
-		registry.noteReference("ref-1", Set.of("Payment"));
+		registry.noteReference("ref-1", Set.of("Payment"), null);
 
 		registry.forgetReference("never-seen");
 		registry.forgetReference(null);

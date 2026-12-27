@@ -15,7 +15,7 @@ import type { ServiceOperation } from '@ddsr/model';
 import {
   DdsrClientError, asDeclared, decodeResult, deserializeFromXmi, isEObject, resultValues,
 } from '@ddsr/client';
-import { manyValued } from './placement.js';
+import { isBytes, manyValued } from './placement.js';
 import { readable } from './request-builder.js';
 
 /**
@@ -32,7 +32,8 @@ export function parseResponse(contentType: string, text: string, operation?: Ser
   const returned = operation?.returnValue;
   const many = manyValued(returned);
   if (text.trim() === '') {
-    if (many) return [];
+    // No bytes come as a document, so this is none at all.
+    if (many) return isBytes(returned) ? undefined : [];
     // An empty text is an answer only where a text is declared.
     return text !== '' || contentType.startsWith('text/') && returned?.type === 'string' ? text : undefined;
   }

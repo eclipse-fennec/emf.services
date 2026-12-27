@@ -620,7 +620,8 @@ configured, the `aud` of the token the broker is shown. A guarded operation
 fails before anything is sent, with a message that says what is missing,
 when the scheme names no audience, when it names only the broker's, or when
 the node has no supplier for providers; an open operation is then called
-without a token. A provider therefore needs an audience of its own.
+without a token, which a node that has tokens logs once per provider. A
+provider therefore needs an audience of its own.
 
 The contracts served beside the broker (`Tags`, `Conditions`) carry the
 broker's audience. They are called with the broker's token, by address:

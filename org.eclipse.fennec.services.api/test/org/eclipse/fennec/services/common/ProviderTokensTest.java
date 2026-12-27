@@ -18,10 +18,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.SecurityRequirement;
+import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.ProviderTokens.NoTokenException;
@@ -81,6 +85,42 @@ class ProviderTokensTest {
 		assertThatThrownBy(() -> ask(flavor(" "), operation(true), tokens)).isInstanceOf(NoTokenException.class)
 				.hasMessageContaining("names no audience");
 		assertThat(asked).isEmpty();
+	}
+
+	@Test
+	void aTokenThatIsWithheldIsSaidOncePerProvider() {
+		List<String> said = new ArrayList<>();
+		Handler log = new Handler() {
+			@Override
+			public void publish(LogRecord entry) {
+				said.add(entry.getMessage());
+			}
+
+			@Override
+			public void flush() {
+				// nothing held
+			}
+
+			@Override
+			public void close() {
+				// nothing open
+			}
+		};
+		Logger logger = Logger.getLogger(ProviderTokens.class.getName());
+		logger.addHandler(log);
+		try {
+			RestFlavor flavor = flavor();
+			ServiceImplementation controller = F.createServiceImplementation();
+			controller.setName("quiet-controller");
+			controller.getFlavors().add(flavor);
+			ask(flavor, operation(false), tokens);
+			ask(flavor, operation(false), tokens);
+			ask(flavor("ledger"), operation(false), tokens);
+			ask(flavor(), operation(false), () -> null);
+		} finally {
+			logger.removeHandler(log);
+		}
+		assertThat(said).singleElement().asString().contains("quiet-controller", "without an audience");
 	}
 
 	@Test

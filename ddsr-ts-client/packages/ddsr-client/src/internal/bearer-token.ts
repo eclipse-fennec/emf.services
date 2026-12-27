@@ -71,6 +71,9 @@ export async function providerToken(flavor: ServiceFlavor, operation: ServiceOpe
     return token;
   }
   if (!demanded) {
+    if (!audience && brokers.length > 0) {
+      sayWithheld(flavor, scheme.issuer, announced);
+    }
     return undefined;
   }
   if (!tokens || audience) {
@@ -86,6 +89,23 @@ export async function providerToken(flavor: ServiceFlavor, operation: ServiceOpe
     + ` audience, and this node shows a token of ${brokers.join(', ')} to its own broker. The provider has to name`
     + ' one audience of its own (audiences); a contract served beside the broker is called with the broker\'s token'
     + ' when the path of its address is under the one of the client\'s brokerUrl');
+}
+
+/** What was said already; no more of it than a node has providers of this kind. */
+const said = new Set<string>();
+const MOST_SAID = 256;
+
+/** The provider sees an anonymous caller, and nobody there can tell why. */
+function sayWithheld(flavor: ServiceFlavor, issuer: string | undefined, announced: readonly string[]): void {
+  const provider = (flavor.eContainer?.() as { name?: string } | null | undefined)?.name ?? flavor.name;
+  const key = `${provider} ${issuer} ${announced.join(',')}`;
+  if (said.size >= MOST_SAID || said.has(key)) {
+    return;
+  }
+  said.add(key);
+  console.warn(`[DDSR] calls to ${provider} carry no token: it announces a bearer scheme of ${issuer}`
+    + (announced.length === 0 ? ' without an audience' : ` with no audience of its own (${announced.join(', ')})`)
+    + ', so its operations that demand no caller see an anonymous one');
 }
 
 /**

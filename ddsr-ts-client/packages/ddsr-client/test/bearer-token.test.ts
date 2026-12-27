@@ -11,7 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlavorPlugin } from '../src/api/flavor-plugin';
 import { BrokerHttp } from '../src/internal/broker-http';
 import { DdsrClientImpl } from '../src/internal/ddsr-client-impl';
@@ -171,6 +171,17 @@ describe('providerToken', () => {
     await expect(providerToken(flavor('ddsr-broker'), record, tokens)).rejects.toThrow(/audience of its own/);
     expect(await providerToken(flavor('ddsr-broker'), version, tokens)).toBeUndefined();
     expect(asked).toEqual([]);
+  });
+
+  it('is said once per provider when an open operation goes without one', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const quiet = { ...flavor(), name: 'quiet-controller' } as unknown as ServiceFlavor;
+    await providerToken(quiet, version, tokens);
+    await providerToken(quiet, version, tokens);
+    await providerToken(flavor('ledger'), version, tokens);
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(warned.mock.calls[0]?.[0]).toMatch(/quiet-controller.*without an audience/);
+    warned.mockRestore();
   });
 
   it('is not asked for without an audience, or for one that is several scopes', async () => {

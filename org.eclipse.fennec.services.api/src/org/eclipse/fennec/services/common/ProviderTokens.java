@@ -14,9 +14,12 @@ package org.eclipse.fennec.services.common;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.ServiceFlavor;
+import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceOperation;
 
 /**
@@ -45,6 +48,13 @@ public final class ProviderTokens {
 		}
 	}
 
+	private static final Logger LOG = Logger.getLogger(ProviderTokens.class.getName());
+
+	/** What was said already; no more of it than a node has providers of this kind. */
+	private static final Set<String> SAID = ConcurrentHashMap.newKeySet();
+
+	private static final int MOST_SAID = 256;
+
 	private ProviderTokens() {
 		// no instances
 	}
@@ -61,6 +71,18 @@ public final class ProviderTokens {
 		}
 		Set<String> brokers = tokens.brokerAudiences();
 		return scheme.getAudiences().stream().allMatch(audience -> audience != null && brokers.contains(audience.strip()));
+	}
+
+	/** The provider sees an anonymous caller, and nobody there can tell why. */
+	private static void sayWithheld(ServiceFlavor flavor, String issuer, List<String> announced) {
+		String provider = flavor.eContainer() instanceof ServiceImplementation implementation
+				? implementation.getName() : flavor.getName();
+		if (SAID.size() < MOST_SAID && SAID.add(provider + " " + issuer + " " + announced)) {
+			LOG.warning("[DDSR] calls to " + provider + " carry no token: it announces a bearer scheme of " + issuer
+					+ (announced.isEmpty() ? " without an audience" : " with no audience of its own ("
+							+ String.join(", ", announced) + ")")
+					+ ", so its operations that demand no caller see an anonymous one");
+		}
 	}
 
 	/**
@@ -91,6 +113,9 @@ public final class ProviderTokens {
 			return token;
 		}
 		if (!demanded) {
+			if (audience == null && !brokers.isEmpty()) {
+				sayWithheld(flavor, scheme.getIssuer(), announced);
+			}
 			return null;
 		}
 		if (audience != null) {

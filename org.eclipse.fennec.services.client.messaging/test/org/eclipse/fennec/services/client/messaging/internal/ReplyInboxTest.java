@@ -18,7 +18,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
@@ -58,36 +57,41 @@ class ReplyInboxTest {
 	@Test
 	void answers_reach_the_call_they_name_whatever_order_they_arrive_in() throws Exception {
 		ReplyInbox inbox = new ReplyInbox("reply/me", "reply/me/#");
-		inbox.expect("call-1");
-		inbox.expect("call-2");
+		CompletableFuture<CloudEventCodec.Message> answer1 = new CompletableFuture<>();
+		inbox.expect("call-1", answer1);
+		CompletableFuture<CloudEventCodec.Message> answer2 = new CompletableFuture<>();
+		inbox.expect("call-2", answer2);
 
 		// The second call is answered first — the usual case when two
 		// providers of one contract are not equally fast.
 		inbox.deliver(answerTo("call-2", "<two/>"));
 		inbox.deliver(answerTo("call-1", "<one/>"));
 
-		assertThat(bodyOf(inbox.await("call-1", 1, TimeUnit.SECONDS))).isEqualTo("<one/>");
-		assertThat(bodyOf(inbox.await("call-2", 1, TimeUnit.SECONDS))).isEqualTo("<two/>");
+		assertThat(bodyOf(answer1.join())).isEqualTo("<one/>");
+		assertThat(bodyOf(answer2.join())).isEqualTo("<two/>");
 	}
 
 	@Test
 	void an_answer_nobody_waits_for_is_dropped_and_not_given_to_the_next_caller() throws Exception {
 		ReplyInbox inbox = new ReplyInbox("reply/me", "reply/me/#");
-		inbox.expect("call-1");
+		CompletableFuture<CloudEventCodec.Message> answer1 = new CompletableFuture<>();
+		inbox.expect("call-1", answer1);
 		inbox.forget("call-1");
 
 		inbox.deliver(answerTo("call-1", "<late/>"));
 
-		inbox.expect("call-2");
-		assertThat(inbox.await("call-2", 50, TimeUnit.MILLISECONDS))
+		CompletableFuture<CloudEventCodec.Message> answer2 = new CompletableFuture<>();
+		inbox.expect("call-2", answer2);
+		assertThat(answer2)
 			.as("a late answer belongs to the call that is gone, not to the next one")
-			.isNull();
+			.isNotDone();
 	}
 
 	@Test
 	void a_message_that_is_not_an_answer_does_not_take_the_subscription_down() throws Exception {
 		ReplyInbox inbox = new ReplyInbox("reply/me", "reply/me/#");
-		inbox.expect("call-1");
+		CompletableFuture<CloudEventCodec.Message> answer1 = new CompletableFuture<>();
+		inbox.expect("call-1", answer1);
 
 		assertThatCode(() -> {
 			// What is no CloudEvent never gets this far: the connection
@@ -102,17 +106,20 @@ class ReplyInboxTest {
 		}).doesNotThrowAnyException();
 
 		inbox.deliver(answerTo("call-1", "<good/>"));
-		assertThat(bodyOf(inbox.await("call-1", 1, TimeUnit.SECONDS)))
+		assertThat(bodyOf(answer1.join()))
 			.as("the call after the bad messages still gets its answer")
 			.isEqualTo("<good/>");
 	}
 
 	@Test
-	void a_wait_that_runs_out_says_so_rather_than_hanging() throws Exception {
+	void whoever_waits_is_told_when_nothing_arrives_any_more() {
 		ReplyInbox inbox = new ReplyInbox("reply/me", "reply/me/#");
-		inbox.expect("call-1");
+		CompletableFuture<CloudEventCodec.Message> answer = new CompletableFuture<>();
+		inbox.expect("call-1", answer);
 
-		assertThat(inbox.await("call-1", 30, TimeUnit.MILLISECONDS)).isNull();
+		inbox.fail(new IllegalStateException("refused"));
+
+		assertThat(answer).isCompletedExceptionally();
 	}
 
 	/**
@@ -123,7 +130,8 @@ class ReplyInboxTest {
 	@Test
 	void aCallThatDoesNotWaitIsToldWhenItsAnswerArrives() {
 		ReplyInbox inbox = new ReplyInbox("reply/me", "reply/me/#");
-		CompletableFuture<CloudEventCodec.Message> answer = inbox.expect("call-1");
+		CompletableFuture<CloudEventCodec.Message> answer = new CompletableFuture<>();
+		inbox.expect("call-1", answer);
 
 		assertThat(answer).isNotDone();
 		inbox.deliver(answerTo("call-2", "<somebody else's/>"));

@@ -522,6 +522,7 @@ subscribes to the channel through a buffer of its own: Gecko
 Messaging's subscription extensions `osgi.messaging.bufferSize` and
 `osgi.messaging.queuePolicy`, the policy being the contract's
 `overflow`. A receiver that joins late hears what is sent from then on.
+The end is also sent when the provider stops serving the contract.
 
 ### A stream as the answer
 

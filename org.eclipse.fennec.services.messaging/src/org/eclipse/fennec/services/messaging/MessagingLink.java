@@ -24,6 +24,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Flow;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -56,6 +57,7 @@ import org.gecko.messaging.api.runtime.ConnectionListener;
 import org.gecko.messaging.api.runtime.ConnectionState;
 import org.gecko.messaging.api.runtime.MessageServiceRuntime;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
@@ -132,21 +134,79 @@ public final class MessagingLink implements AutoCloseable {
 	public interface Reply {
 
 		/**
-		 * Answer, and wait for the broker to have it.
+		 * Answer. Never waits: whoever answers may be on the thread that
+		 * delivers the requests after this one.
 		 *
-		 * @throws Exception when the request named no reply address, or
-		 *                   the answer could not be handed over
+		 * @return completes when the broker has the answer; fails with a
+		 *         {@link NoReplyAddressException} when the request named no
+		 *         reply address, with a {@link NotSentException} when it is
+		 *         certain that the answer was not sent, and otherwise with
+		 *         why it could not be handed over
 		 */
-		void send(CloudEventCodec.Message answer) throws Exception;
+		CompletionStage<Void> send(CloudEventCodec.Message answer);
 
 	}
 
-	/** How long an answer may take to reach the broker. */
-	private static final long REPLY_PUBLISH_TIMEOUT_MILLIS = 30_000;
+	/** The message certainly did not leave this node. */
+	public static final class NotSentException extends IllegalStateException {
+
+		private static final long serialVersionUID = 1L;
+
+		public NotSentException(String message) {
+			super(message);
+		}
+	}
+
+	/** A request that does not say where its answer goes. */
+	public static final class NoReplyAddressException extends IllegalStateException {
+
+		private static final long serialVersionUID = 1L;
+
+		public NoReplyAddressException(String message) {
+			super(message);
+		}
+	}
+
+	/**
+	 * Told what becomes of a subscription the link keeps. A broker may
+	 * refuse to restore one - its access rules changed - while the
+	 * connection stands; the link tries again with every connect and from
+	 * time to time.
+	 */
+	public interface Watcher {
+
+		/** The subscription is gone; nothing arrives until {@link #restored}. */
+		void lost(Throwable why);
+
+		/** The subscription is in place again. */
+		void restored();
+	}
+
+	/** How long a message may wait for the broker, and the broker's confirmation take. */
+	private static final long HAND_OVER_MILLIS = 30_000;
+
+	/** How often a subscription the broker refused is tried again. */
+	private static final long RETRY_MILLIS = 30_000;
+
+	/** On the configuration of an instance: the framework run it belongs to. */
+	static final String FRAMEWORK_PROPERTY = "fennec.framework";
+
+	/**
+	 * Runs what follows an answer, a confirmation or an end, for the thread
+	 * of the library that brings it: it brings those of everybody else too.
+	 */
+	private static final Executor ASIDE = task -> Thread.ofVirtual().name("fennec-messaging-aside").start(task);
 
 	private final BundleContext context;
 
 	private final LinkSettings settings;
+
+	private final Outbox outbox = new Outbox(ASIDE, HAND_OVER_MILLIS);
+
+	private final AtomicBoolean retrying = new AtomicBoolean();
+
+	/** {@link #RETRY_MILLIS}, less in a test. */
+	volatile long retryMillis = RETRY_MILLIS;
 
 	private final String filter;
 
@@ -267,14 +327,41 @@ public final class MessagingLink implements AutoCloseable {
 		}
 		try {
 			ConfigurationAdmin configurations = context.getService(admin);
+			Hashtable<String, Object> instanceConfiguration = settings.configuration();
+			String framework = context.getProperty(Constants.FRAMEWORK_UUID);
+			if (framework != null) {
+				clearLeftovers(configurations, framework);
+				instanceConfiguration.put(FRAMEWORK_PROPERTY, framework);
+			}
 			configuration = configurations.getFactoryConfiguration(factoryPid, settings.name(), "?");
-			configuration.update(settings.configuration());
-		} catch (IOException | RuntimeException unwritable) {
+			configuration.update(instanceConfiguration);
+		} catch (IOException | InvalidSyntaxException | RuntimeException unwritable) {
 			close();
 			throw new IllegalStateException("could not configure the messaging instance for " + settings,
 					unwritable);
 		} finally {
 			context.ungetService(admin);
+		}
+	}
+
+	/**
+	 * Deletes the instances of an earlier run. A configuration outlives a
+	 * framework that was killed, and with it the connection of a link nobody
+	 * has any more.
+	 */
+	private static void clearLeftovers(ConfigurationAdmin configurations, String framework)
+			throws IOException, InvalidSyntaxException {
+		Configuration[] marked = configurations.listConfigurations("(&(" + FRAMEWORK_PROPERTY + "=*)(!("
+				+ FRAMEWORK_PROPERTY + "=" + framework + ")))");
+		if (marked == null) {
+			return;
+		}
+		for (Configuration left : marked) {
+			try {
+				left.delete();
+			} catch (IllegalStateException alreadyGone) {
+				// another link was faster
+			}
 		}
 	}
 
@@ -289,12 +376,19 @@ public final class MessagingLink implements AutoCloseable {
 	 * @throws IllegalStateException when the broker refuses it
 	 */
 	public AutoCloseable subscribe(String topicFilter, int qos, Receiver receiver) {
-		return want(new Subscribed(topicFilter, qos, (instance, message) -> {
+		return subscribe(topicFilter, qos, receiver, null);
+	}
+
+	/** The same, with somebody told when the broker takes the subscription away. */
+	public AutoCloseable subscribe(String topicFilter, int qos, Receiver receiver, Watcher watcher) {
+		Subscribed subscribed = new Subscribed(topicFilter, qos, (instance, message) -> {
 			CloudEventCodec.Message carried = Envelopes.fromMessage(message);
 			if (carried != null) {
 				receiver.received(message.getContext().getChannel(), carried);
 			}
-		}));
+		});
+		subscribed.watcher = watcher;
+		return want(subscribed);
 	}
 
 	/**
@@ -317,7 +411,9 @@ public final class MessagingLink implements AutoCloseable {
 	 * fills the buffer.
 	 *
 	 * <p>A subscription that ends on its own — {@code FAIL} on a full
-	 * buffer — is not made again: {@code ended} is told why, once.
+	 * buffer, a refusal of the broker — is not made again: {@code ended} is
+	 * told why, once. It is also told when the link is closed or gives up,
+	 * so whoever receives always learns of an end it did not ask for.
 	 *
 	 * @return closing it ends the subscription. Idempotent.
 	 * @throws IllegalStateException when the broker refuses it
@@ -333,7 +429,7 @@ public final class MessagingLink implements AutoCloseable {
 		subscribed.buffer = buffer;
 		subscribed.onEnded = failure -> {
 			wanted.remove(subscribed);
-			ended.accept(failure);
+			ASIDE.execute(() -> ended.accept(failure));
 		};
 		return want(subscribed);
 	}
@@ -350,31 +446,36 @@ public final class MessagingLink implements AutoCloseable {
 	 * @throws IllegalStateException when the broker refuses it
 	 */
 	public AutoCloseable serve(String topicFilter, int qos, RequestReceiver receiver) {
-		return want(new Subscribed(topicFilter, qos, (instance, message) -> {
+		return serve(topicFilter, qos, receiver, null);
+	}
+
+	/** The same, with somebody told when the broker takes the subscription away. */
+	public AutoCloseable serve(String topicFilter, int qos, RequestReceiver receiver, Watcher watcher) {
+		Subscribed subscribed = new Subscribed(topicFilter, qos, (instance, message) -> {
 			CloudEventCodec.Message carried = Envelopes.fromMessage(message);
 			if (carried == null) {
 				return;
 			}
 			MessageContext request = message.getContext();
 			receiver.received(request.getChannel(), carried, answer -> {
-				if (request.getReplyToChannel() == null) {
-					throw new IllegalStateException("the request on " + request.getChannel()
-							+ " named no reply address");
+				String reply = request.getReplyToChannel();
+				if (reply == null) {
+					return CompletableFuture.failedFuture(new NoReplyAddressException(
+							"the request on " + request.getChannel() + " named no reply address"));
 				}
 				// The correlation the requester waits for: the one its
 				// request carried, when it carried one. A requester that
 				// correlates by the request's own id sent none, and then
 				// the answer's envelope — which names that id — says it.
-				published(request.getReplyToChannel(), answer);
-				await(instance.publisher.publish(builder -> Envelopes.toMessage(builder,
-						request.getReplyToChannel(), answer, qos, request.getCorrelationId())),
-						REPLY_PUBLISH_TIMEOUT_MILLIS, request.getReplyToChannel());
+				return handOver(instance, reply, answer, qos, request.getCorrelationId());
 			});
-		}));
+		});
+		subscribed.watcher = watcher;
+		return want(subscribed);
 	}
 
 	/**
-	 * Publish a request and wait for its answer.
+	 * Publish a request and be told its answer.
 	 *
 	 * <p>For a call whose flavor names no place for answers. The
 	 * instance subscribes a reply channel of its own before the request
@@ -382,59 +483,19 @@ public final class MessagingLink implements AutoCloseable {
 	 * correlates — by the id of the request's envelope, which is what
 	 * this project correlates by on every wire.
 	 *
-	 * @return the answer
-	 * @throws TimeoutException              when no answer came in time
-	 * @throws UnsupportedOperationException when the instance offers no
-	 *                                       request/reply
-	 * @throws Exception                     when the link is not
-	 *                                       connected or the request
-	 *                                       could not be handed over
-	 */
-	public CloudEventCodec.Message request(String topic, CloudEventCodec.Message message, int qos,
-			long timeoutMillis) throws Exception {
-		Instance current = instance;
-		if (current == null) {
-			throw new IllegalStateException("no connection to " + settings.address() + " yet");
-		}
-		if (current.requests == null) {
-			throw new UnsupportedOperationException("the connection to " + settings.address()
-					+ " offers no request and reply");
-		}
-		MessageContextBuilder builder = current.builders.getService();
-		Message request;
-		try {
-			builder.extensionEntry(MessagingConstants.EXTENSION_REPLY_TIMEOUT, timeoutMillis);
-			request = Envelopes.toMessage(builder, topic, message, qos, message.attributes().getEventId());
-		} finally {
-			current.builders.ungetService(builder);
-		}
-		published(topic, message);
-		Promise<Message> answered = current.requests.publishWithReply(request);
-		// A little longer than the instance waits itself, so that its
-		// timeout — which names the reason — is the one that is reported.
-		await(answered, timeoutMillis + 1_000, topic);
-		CloudEventCodec.Message answer = Envelopes.fromMessage(answered.getValue());
-		if (answer == null) {
-			throw new IllegalStateException("the answer on " + topic + " is no CloudEvent");
-		}
-		return answer;
-	}
-
-	/**
-	 * A request whose answer is told, not waited for.
-	 *
-	 * <p>The same request as {@link #request}, for a caller that has
-	 * something better to do with its thread: the stage completes on a
-	 * thread of the messaging instance when the answer is there, and
-	 * fails the way {@code request} throws — with a
-	 * {@link TimeoutException} when the instance waited in vain.
+	 * @return completes with the answer, never on a thread of the
+	 *         messaging instance; fails with a {@link TimeoutException}
+	 *         when no answer came in time, with a {@link NotSentException}
+	 *         when the request certainly was not sent, and with an
+	 *         {@link UnsupportedOperationException} when the instance offers
+	 *         no request and reply
 	 */
 	public CompletionStage<CloudEventCodec.Message> requestLater(String topic, CloudEventCodec.Message message,
 			int qos, long timeoutMillis) {
 		Instance current = instance;
-		if (current == null) {
+		if (current == null || !isConnected()) {
 			return CompletableFuture
-					.failedFuture(new IllegalStateException("no connection to " + settings.address() + " yet"));
+					.failedFuture(new NotSentException("no connection to " + settings.address() + " yet"));
 		}
 		if (current.requests == null) {
 			return CompletableFuture.failedFuture(new UnsupportedOperationException(
@@ -450,13 +511,13 @@ public final class MessagingLink implements AutoCloseable {
 				current.builders.ungetService(builder);
 			}
 			published(topic, message);
-			return stageOf(current.requests.publishWithReply(request)).thenApply(answered -> {
+			return stageOf(current.requests.publishWithReply(request)).thenApplyAsync(answered -> {
 				CloudEventCodec.Message answer = Envelopes.fromMessage(answered);
 				if (answer == null) {
 					throw new IllegalStateException("the answer on " + topic + " is no CloudEvent");
 				}
 				return answer;
-			});
+			}, ASIDE);
 		} catch (RuntimeException unsendable) {
 			return CompletableFuture.failedFuture(unsendable);
 		}
@@ -539,16 +600,19 @@ public final class MessagingLink implements AutoCloseable {
 	 *
 	 * @param sessionChannelPrefix where the responder's session channels
 	 *                             lie, or null for generated ones only
+	 * @param window               how many messages the responder may send
+	 *                             ahead of what the subscriber took; zero or
+	 *                             less for as many as the instance buffers
 	 * @param timeoutMillis        how long the responder may take to accept
 	 */
 	public Flow.Publisher<CloudEventCodec.Message> openSession(String topic, CloudEventCodec.Message message,
-			int qos, String sessionChannelPrefix, long timeoutMillis) {
+			int qos, String sessionChannelPrefix, int window, long timeoutMillis) {
 		return subscriber -> {
 			Promise<MessagingSession> opening;
 			try {
 				Instance current = instance;
-				if (current == null) {
-					throw new IllegalStateException("no connection to " + settings.address() + " yet");
+				if (current == null || !isConnected()) {
+					throw new NotSentException("no connection to " + settings.address() + " yet");
 				}
 				if (current.requests == null) {
 					throw new UnsupportedOperationException("the connection to " + settings.address()
@@ -558,6 +622,9 @@ public final class MessagingLink implements AutoCloseable {
 				Message request;
 				try {
 					builder.extensionEntry(MessagingConstants.EXTENSION_REPLY_TIMEOUT, timeoutMillis);
+					if (window > 0) {
+						builder.extensionEntry(MessagingConstants.EXTENSION_SESSION_CREDIT, window);
+					}
 					if (sessionChannelPrefix != null) {
 						// The responder's channel is the prefix, a "/" and an id.
 						builder.extensionEntry(MessagingConstants.EXTENSION_SESSION_CHANNEL_ALLOWED,
@@ -572,8 +639,13 @@ public final class MessagingLink implements AutoCloseable {
 				MessagingLink.<CloudEventCodec.Message>failed(unopenable).subscribe(subscriber);
 				return;
 			}
-			opening.onFailure(unopened -> MessagingLink.<CloudEventCodec.Message>failed(unopened).subscribe(subscriber));
-			opening.onSuccess(session -> {
+			// The subscriber is the application's: not on the thread that
+			// brings the answers of all other calls.
+			stageOf(opening).whenCompleteAsync((session, unopened) -> {
+				if (unopened != null) {
+					MessagingLink.<CloudEventCodec.Message>failed(unopened).subscribe(subscriber);
+					return;
+				}
 				Flow.Publisher<CloudEventCodec.Message> received = Flows.toPublisher(
 						session.receive().map(Envelopes::fromMessage).filter(answer -> answer != null));
 				received.subscribe(new Flow.Subscriber<CloudEventCodec.Message>() {
@@ -609,7 +681,7 @@ public final class MessagingLink implements AutoCloseable {
 						subscriber.onComplete();
 					}
 				});
-			});
+			}, ASIDE);
 		};
 	}
 
@@ -726,21 +798,26 @@ public final class MessagingLink implements AutoCloseable {
 
 	/**
 	 * Publish without waiting: the stage completes when the broker has
-	 * the message, and fails when the hand-over did.
+	 * the message, and fails when the hand-over did — with a
+	 * {@link NotSentException} when the message certainly was not sent.
+	 * Messages wait for one another when the broker is slow to confirm.
 	 */
 	public CompletionStage<Void> publishLater(String topic, CloudEventCodec.Message message, int qos) {
 		Instance current = instance;
-		if (current == null) {
+		if (current == null || !isConnected()) {
 			return CompletableFuture
-					.failedFuture(new IllegalStateException("no connection to " + settings.address() + " yet"));
+					.failedFuture(new NotSentException("no connection to " + settings.address() + " yet"));
 		}
-		try {
+		return handOver(current, topic, message, qos, null);
+	}
+
+	private CompletionStage<Void> handOver(Instance target, String topic, CloudEventCodec.Message message, int qos,
+			String correlation) {
+		return outbox.send(message.data() == null ? 0 : message.data().length, () -> {
 			published(topic, message);
-			return stageOf(current.publisher
-					.publish(builder -> Envelopes.toMessage(builder, topic, message, qos, null)));
-		} catch (RuntimeException unsendable) {
-			return CompletableFuture.failedFuture(unsendable);
-		}
+			return stageOf(target.publisher
+					.publish(builder -> Envelopes.toMessage(builder, topic, message, qos, correlation)));
+		});
 	}
 
 	/**
@@ -764,35 +841,51 @@ public final class MessagingLink implements AutoCloseable {
 		return ready;
 	}
 
-	/** A promise of the instance as a stage, failed with the promise's own failure. */
+	/**
+	 * A promise of the instance as a stage, failed with the promise's own
+	 * failure. Completes on the library's thread: whatever may take time
+	 * goes {@link #ASIDE}.
+	 */
 	private static <T> CompletableFuture<T> stageOf(Promise<T> promise) {
 		CompletableFuture<T> stage = new CompletableFuture<>();
-		promise.onResolve(() -> {
-			try {
-				Throwable failure = promise.getFailure();
-				if (failure != null) {
-					stage.completeExceptionally(failure);
-				} else {
-					stage.complete(promise.getValue());
-				}
-			} catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
-				stage.completeExceptionally(interrupted);
-			} catch (InvocationTargetException unreadable) {
-				stage.completeExceptionally(unreadable.getCause());
-			}
-		});
+		if (promise.isDone()) {
+			settle(promise, stage);
+		} else {
+			promise.onResolve(() -> settle(promise, stage));
+		}
 		return stage;
 	}
 
+	private static <T> void settle(Promise<T> promise, CompletableFuture<T> stage) {
+		try {
+			Throwable failure = promise.getFailure();
+			if (failure != null) {
+				stage.completeExceptionally(failure);
+			} else {
+				stage.complete(promise.getValue());
+			}
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			stage.completeExceptionally(interrupted);
+		} catch (InvocationTargetException unreadable) {
+			stage.completeExceptionally(unreadable.getCause());
+		}
+	}
+
 	private AutoCloseable want(Subscribed subscribed) {
-		wanted.add(subscribed);
+		synchronized (lock) {
+			if (closed) {
+				throw new NotSentException("the connection to " + settings.address() + " is closed");
+			}
+			wanted.add(subscribed);
+		}
 		Instance current = instance;
 		if (current != null) {
 			try {
 				subscribed.on(current);
 			} catch (RuntimeException refused) {
 				wanted.remove(subscribed);
+				subscribed.off();
 				throw refused;
 			}
 		}
@@ -800,6 +893,35 @@ public final class MessagingLink implements AutoCloseable {
 			wanted.remove(subscribed);
 			subscribed.off();
 		};
+	}
+
+	/** Makes the wishes true that the broker refused, or whose stream ended. */
+	private void restore() {
+		Instance current = instance;
+		if (current == null) {
+			return;
+		}
+		for (Subscribed subscribed : wanted) {
+			try {
+				subscribed.on(current);
+			} catch (RuntimeException refused) {
+				LOG.log(Level.FINE, "[DDSR-MSG] still no subscription to " + subscribed.topicFilter + " on "
+						+ settings, refused);
+				retryLater();
+			}
+		}
+	}
+
+	private void retryLater() {
+		if (!retrying.compareAndSet(false, true)) {
+			return;
+		}
+		CompletableFuture.delayedExecutor(retryMillis, TimeUnit.MILLISECONDS, ASIDE).execute(() -> {
+			retrying.set(false);
+			if (!closed && !hasGivenUp()) {
+				restore();
+			}
+		});
 	}
 
 	/**
@@ -994,9 +1116,10 @@ public final class MessagingLink implements AutoCloseable {
 		listeners.clear();
 		givenUpListeners.clear();
 		for (Subscribed subscribed : wanted) {
-			subscribed.off();
+			subscribed.offWithTheLink();
 		}
 		wanted.clear();
+		outbox.close();
 		if (stateRegistration != null) {
 			try {
 				stateRegistration.unregister();
@@ -1047,6 +1170,8 @@ public final class MessagingLink implements AutoCloseable {
 		}
 		if (now && !before) {
 			LOG.info("[DDSR-MSG] " + settings + (event.reconnect() ? " connected again" : " connected"));
+			// Before anyone is told: whoever is relies on what it subscribed.
+			tell(List.of(again -> restore()), event.reconnect());
 			tell(listeners, event.reconnect());
 		} else if (!now && before) {
 			LOG.warning("[DDSR-MSG] " + settings + " lost its connection"
@@ -1144,6 +1269,7 @@ public final class MessagingLink implements AutoCloseable {
 			} catch (RuntimeException refused) {
 				LOG.log(Level.WARNING, "[DDSR-MSG] could not subscribe " + subscribed.topicFilter + " on "
 						+ settings, refused);
+				retryLater();
 			}
 		}
 		return found;
@@ -1266,11 +1392,17 @@ public final class MessagingLink implements AutoCloseable {
 
 		private boolean ended;
 
+		/** Whether the watcher was told of a loss and not yet of its end. */
+		private boolean lost;
+
 		/** A buffer of its own, or null for the instance's. */
 		Buffer buffer;
 
 		/** Told when the subscription ends on its own; null for one that is made again. */
 		Consumer<Throwable> onEnded;
+
+		/** Told when a subscription that is made again is gone, and when it is back; or null. */
+		Watcher watcher;
 
 		Subscribed(String topicFilter, int qos, Handler handler) {
 			this.topicFilter = topicFilter;
@@ -1278,48 +1410,96 @@ public final class MessagingLink implements AutoCloseable {
 			this.handler = handler;
 		}
 
-		/** Subscribe on this instance, once. */
-		synchronized void on(Instance target) {
-			if (ended || on == target) {
-				return;
-			}
-			PushStream<Message> opened = target.subscription.subscribe(target.contextFor(topicFilter, qos, buffer));
-			Promise<Void> running = opened.forEach(message -> deliver(target, message));
-			if (running.isDone()) {
-				Throwable refused;
-				try {
-					refused = running.getFailure();
-				} catch (InterruptedException interrupted) {
-					Thread.currentThread().interrupt();
-					refused = interrupted;
+		/**
+		 * Subscribe on this instance, once. The round trip to the broker is
+		 * made without this lock: closing never waits for it.
+		 */
+		void on(Instance target) {
+			synchronized (this) {
+				if (ended || on == target) {
+					return;
 				}
+				on = target;
+			}
+			PushStream<Message> opened;
+			Promise<Void> running;
+			try {
+				opened = target.subscription.subscribe(target.contextFor(topicFilter, qos, buffer));
+				running = opened.forEach(message -> deliver(target, message));
+				Throwable refused = running.isDone() ? failureOf(running) : null;
 				if (refused != null) {
 					throw new IllegalStateException("the broker at " + settings.address() + " refused "
 							+ topicFilter, refused);
 				}
-			}
-			running.onFailure(failed -> {
-				Consumer<Throwable> tell;
+			} catch (RuntimeException refused) {
 				synchronized (this) {
-					tell = onEnded;
-					if (tell != null) {
-						// Ended on its own — a full buffer that fails. Not
-						// made again: whoever subscribed decides what next.
-						ended = true;
-						stream = null;
+					if (on == target) {
 						on = null;
-						onEnded = null;
 					}
 				}
-				if (tell != null) {
-					tell.accept(failed);
-				} else {
-					LOG.warning("[DDSR-MSG] the subscription to " + topicFilter + " on " + settings + " ended: "
-							+ failed);
+				throw refused;
+			}
+			boolean unwanted;
+			boolean restored;
+			synchronized (this) {
+				unwanted = ended || on != target;
+				restored = !unwanted && lost;
+				if (!unwanted) {
+					stream = opened;
+					lost = false;
 				}
-			});
-			on = target;
-			stream = opened;
+			}
+			if (unwanted) {
+				close(opened);
+				return;
+			}
+			if (restored) {
+				LOG.info("[DDSR-MSG] the subscription to " + topicFilter + " on " + settings + " is in place again");
+				tellWatcher(Watcher::restored);
+			}
+			running.onResolve(() -> over(opened, failureOf(running)));
+		}
+
+		/** The stream ended, and nobody here closed it. */
+		private void over(PushStream<Message> which, Throwable failure) {
+			Consumer<Throwable> tell = null;
+			synchronized (this) {
+				if (stream != which) {
+					return;
+				}
+				stream = null;
+				on = null;
+				if (failure != null && onEnded != null) {
+					// Not made again: whoever subscribed decides what next.
+					tell = onEnded;
+					onEnded = null;
+					ended = true;
+				} else {
+					lost = true;
+				}
+			}
+			if (tell != null) {
+				tell.accept(failure);
+				return;
+			}
+			if (closed || hasGivenUp()) {
+				// Said once, for the whole link.
+				return;
+			}
+			if (failure != null) {
+				LOG.severe("[DDSR-MSG] the subscription to " + topicFilter + " on " + settings + " ended: " + failure
+						+ " — it is tried again");
+			}
+			tellWatcher(told -> told.lost(failure == null
+					? new IllegalStateException("the subscription to " + topicFilter + " ended") : failure));
+			retryLater();
+		}
+
+		private void tellWatcher(Consumer<Watcher> what) {
+			Watcher told = watcher;
+			if (told != null) {
+				tell(List.of(again -> what.accept(told)), false);
+			}
 		}
 
 		synchronized void forget(Instance gone) {
@@ -1329,17 +1509,47 @@ public final class MessagingLink implements AutoCloseable {
 			}
 		}
 
-		synchronized void off() {
-			ended = true;
-			if (stream != null) {
+		void off() {
+			PushStream<Message> open;
+			synchronized (this) {
+				ended = true;
+				open = stream;
+				stream = null;
+				on = null;
+				onEnded = null;
+			}
+			close(open);
+		}
+
+		/** The link goes, and whoever subscribed did not ask for that. */
+		void offWithTheLink() {
+			Consumer<Throwable> tell;
+			synchronized (this) {
+				tell = onEnded;
+			}
+			off();
+			if (tell != null) {
+				tell.accept(new NotSentException("the connection to " + settings.address() + " was closed"));
+			}
+		}
+
+		private void close(PushStream<Message> open) {
+			if (open != null) {
 				try {
-					stream.close();
+					open.close();
 				} catch (RuntimeException alreadyClosed) {
 					// Closed with its instance.
 				}
-				stream = null;
 			}
-			on = null;
+		}
+
+		private Throwable failureOf(Promise<?> settled) {
+			try {
+				return settled.getFailure();
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return interrupted;
+			}
 		}
 
 		/**

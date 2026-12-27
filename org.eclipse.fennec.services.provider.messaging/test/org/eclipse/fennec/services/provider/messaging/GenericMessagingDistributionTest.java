@@ -13,6 +13,13 @@
 
 package org.eclipse.fennec.services.provider.messaging;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import java.util.Hashtable;
+import org.osgi.service.component.ComponentServiceObjects;
+import org.osgi.service.component.ComponentContext;
+import org.osgi.framework.BundleContext;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -135,6 +142,26 @@ class GenericMessagingDistributionTest {
 		order.verify(condition).unregister();
 		order.verify(announcement).delete();
 		order.verify(served).close();
+	}
+
+	@Test
+	@DisplayName("an activation that fails keeps nothing")
+	@SuppressWarnings("unchecked")
+	void aFailedActivationGivesBackWhatItTook() throws Exception {
+		GenericMessagingDistribution distribution = new GenericMessagingDistribution();
+		ComponentServiceObjects<ResourceSet> resourceSets = mock(ComponentServiceObjects.class);
+		ResourceSet taken = mock(ResourceSet.class);
+		when(resourceSets.getService()).thenReturn(taken);
+		set(distribution, "resourceSets", resourceSets);
+		ComponentContext component = mock(ComponentContext.class);
+		when(component.getProperties()).thenReturn(new Hashtable<>());
+		// Names no document at all.
+		GenericMessagingDistribution.Config config = mock(GenericMessagingDistribution.Config.class);
+
+		assertThatThrownBy(() -> distribution.activate(component, mock(BundleContext.class), config))
+				.isInstanceOf(IllegalStateException.class);
+
+		verify(resourceSets).ungetService(taken);
 	}
 
 	@Test

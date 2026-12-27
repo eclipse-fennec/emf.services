@@ -15,6 +15,8 @@ package org.eclipse.fennec.services.client.messaging.internal;
 
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.client.DdsrException;
@@ -56,7 +58,10 @@ final class BroadcastReceiver implements Flow.Subscription {
 
 	private final String describe;
 
-	private final Object lock = new Object();
+	/** Not a monitor: many receivers wait here at once, each on a virtual thread. */
+	private final ReentrantLock lock = new ReentrantLock();
+
+	private final Condition asked = lock.newCondition();
 
 	private final AtomicBoolean running = new AtomicBoolean(true);
 
@@ -94,17 +99,23 @@ final class BroadcastReceiver implements Flow.Subscription {
 			cancel();
 			return;
 		}
-		synchronized (lock) {
+		lock.lock();
+		try {
 			demand = demand + n < 0 ? Long.MAX_VALUE : demand + n;
-			lock.notifyAll();
+			asked.signalAll();
+		} finally {
+			lock.unlock();
 		}
 	}
 
 	@Override
 	public void cancel() {
 		if (running.compareAndSet(true, false)) {
-			synchronized (lock) {
-				lock.notifyAll();
+			lock.lock();
+			try {
+				asked.signalAll();
+			} finally {
+				lock.unlock();
 			}
 			closeQuietly(subscription);
 		}
@@ -141,28 +152,35 @@ final class BroadcastReceiver implements Flow.Subscription {
 		}
 	}
 
-	/** The subscription ended on its own: the buffer filled and its policy fails. */
-	void overflowed(Throwable why) {
-		fail(DdsrException.transport(describe + " fell behind: its buffer was full and the contract says a"
-				+ " receiver that falls behind fails — " + why.getMessage(), why));
+	/**
+	 * The subscription ended without this receiver asking: its buffer filled
+	 * and the policy fails, the broker refused it, or the connection is gone.
+	 */
+	void interrupted(Throwable why) {
+		boolean fellBehind = String.valueOf(why.getMessage()).contains("buffer");
+		fail(DdsrException.transport(fellBehind
+				? describe + " fell behind: its buffer was full and the contract says a receiver that falls"
+						+ " behind fails — " + why.getMessage()
+				: describe + " ended: " + why.getMessage(), why));
 		cancel();
 	}
 
 	private boolean awaitDemand() {
-		synchronized (lock) {
+		lock.lock();
+		try {
 			while (demand == 0 && running.get()) {
-				try {
-					lock.wait();
-				} catch (InterruptedException interrupted) {
-					Thread.currentThread().interrupt();
-					return false;
-				}
+				asked.await();
 			}
 			if (!running.get()) {
 				return false;
 			}
 			demand--;
 			return true;
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			return false;
+		} finally {
+			lock.unlock();
 		}
 	}
 

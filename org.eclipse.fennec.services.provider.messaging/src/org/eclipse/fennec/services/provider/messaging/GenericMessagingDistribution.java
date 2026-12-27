@@ -32,12 +32,10 @@ import org.eclipse.fennec.services.common.Contracts;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
+import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
-import org.osgi.framework.InvalidSyntaxException;
-import org.osgi.framework.ServiceObjects;
-import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -167,7 +165,10 @@ public class GenericMessagingDistribution {
 	@Reference
 	private ConfigurationAdmin configurations;
 
-	private MessagingDistribution.Served served;
+	/** Read by service events, which may come while this activates. */
+	private volatile MessagingDistribution.Served served;
+
+	private ServedImplementation implementations;
 
 	private ResourceSet publishedFrom;
 
@@ -182,6 +183,16 @@ public class GenericMessagingDistribution {
 
 	@Activate
 	void activate(ComponentContext componentContext, BundleContext context, Config config) {
+		try {
+			serve(componentContext, context, config);
+		} catch (RuntimeException | Error failed) {
+			// Nobody deactivates a component that did not become active.
+			deactivate();
+			throw failed;
+		}
+	}
+
+	private void serve(ComponentContext componentContext, BundleContext context, Config config) {
 		Object self = componentContext.getProperties().get("component.id");
 		// Held as long as the model is: releasing it while still reading
 		// the documents it loaded would pull the ground out from under
@@ -209,8 +220,12 @@ public class GenericMessagingDistribution {
 			return;
 		}
 
-		this.served = distribution.serve(flavor,
-				() -> service(context, config.service_filter(), self), contract);
+		ServedImplementation behind = new ServedImplementation(context, config.service_filter(), self,
+				this::serviceChanged);
+		this.implementations = behind;
+		this.served = distribution.serve(flavor, behind::current, contract);
+		// A service that came before there was anything to tell.
+		serviceChanged();
 		LOG.info("[DDSR] serving " + contract + " generically on " + served.channels());
 		// A consumer in this framework calls it without the broker (#340):
 		// a key of its own on what is announced, and the same lookup the
@@ -218,7 +233,7 @@ public class GenericMessagingDistribution {
 		String key = LocalEndpoint.newKey();
 		LocalEndpoint.stamp(implementation, key);
 		LocalEndpoint endpoint = call -> {
-			Object service = service(context, config.service_filter(), self);
+			Object service = behind.current();
 			if (service == null) {
 				throw new IllegalStateException("no service matches " + config.service_filter());
 			}
@@ -233,7 +248,7 @@ public class GenericMessagingDistribution {
 		}
 		String pid = String.valueOf(componentContext.getProperties().get(Constants.SERVICE_PID));
 		ServedContract contractServed = new ServedContract(pid, config.ddsr_contract() + "-distribution",
-				config.broker_url(), implementation, publishedFrom, () -> "on " + flavor.getBrokers());
+				config.broker_url(), implementation, publishedFrom, () -> "on " + brokersOf(flavor));
 		ServiceRegistration<?> registered = context.registerService(ServedContract.serviceTypes(),
 				contractServed, contractServed.properties(false));
 		synchronized (this) {
@@ -250,18 +265,13 @@ public class GenericMessagingDistribution {
 		// and a consumer that hears of this service calls it straight
 		// away. Raising the condition is a service event — the
 		// announcement follows without being called.
-		served.whenListening(() -> {
-			ServiceRegistration<?> current;
-			synchronized (this) {
-				current = condition;
-			}
-			if (current != null) {
-				try {
-					current.setProperties(contractServed.properties(true));
-				} catch (IllegalStateException unregistered) {
-					// on the way down
-				}
-			}
+		served.whenListening(() -> say(contractServed, true));
+		// The broker took a subscription away: calls do not arrive, so
+		// nobody is told to make them until it is back.
+		served.whenInterrupted(cause -> {
+			LOG.severe("[DDSR] " + contract + " is withdrawn for now: " + brokersOf(flavor)
+					+ " no longer lets it listen (" + cause + ")");
+			say(contractServed, false);
 		});
 		// The connection gave up on its broker (#297): nobody answers on
 		// these channels any more, so the condition drops and the
@@ -269,20 +279,36 @@ public class GenericMessagingDistribution {
 		// down. Coming back is a restart of the node, or of this
 		// configuration.
 		served.whenGivenUp(cause -> {
-			ServiceRegistration<?> current;
-			synchronized (this) {
-				current = condition;
-			}
-			if (current != null) {
-				LOG.severe("[DDSR] " + contract + " is withdrawn: its messaging connection gave up on "
-						+ flavor.getBrokers() + " (" + cause + ")");
-				try {
-					current.setProperties(contractServed.properties(false));
-				} catch (IllegalStateException unregistered) {
-					// on the way down
-				}
-			}
+			LOG.severe("[DDSR] " + contract + " is withdrawn: its messaging connection gave up on "
+					+ brokersOf(flavor) + " (" + cause + ")");
+			say(contractServed, false);
 		});
+	}
+
+	private void serviceChanged() {
+		MessagingDistribution.Served current = served;
+		if (current != null) {
+			current.serviceChanged();
+		}
+	}
+
+	/** Says whether the contract may be announced now. */
+	private void say(ServedContract contractServed, boolean publish) {
+		ServiceRegistration<?> current;
+		synchronized (this) {
+			current = condition;
+		}
+		if (current != null) {
+			try {
+				current.setProperties(contractServed.properties(publish));
+			} catch (IllegalStateException unregistered) {
+				// on the way down
+			}
+		}
+	}
+
+	private static List<String> brokersOf(MessagingFlavor flavor) {
+		return flavor.getBrokers().stream().map(LinkSettings::address).toList();
 	}
 
 	@Deactivate
@@ -321,6 +347,10 @@ public class GenericMessagingDistribution {
 		if (served != null) {
 			served.close();
 			served = null;
+		}
+		if (implementations != null) {
+			implementations.close();
+			implementations = null;
 		}
 		if (publishedFrom != null) {
 			resourceSets.ungetService(publishedFrom);
@@ -387,39 +417,5 @@ public class GenericMessagingDistribution {
 		}
 		throw new IllegalStateException("the implementation " + implementation.getName()
 				+ " announces no flavor that travels over messaging to serve");
-	}
-
-	/**
-	 * The service implementing this contract, resolved per call so a
-	 * provider that comes and goes is followed without bookkeeping, and
-	 * never this component itself: DS propagates configuration
-	 * properties onto the service it registers, so a configuration that
-	 * names the contract makes this component match the very filter it
-	 * searches with.
-	 */
-	private static Object service(BundleContext context, String serviceFilter, Object self) {
-		try {
-			ServiceReference<?>[] candidates = context.getServiceReferences((String) null, serviceFilter);
-			if (candidates == null) {
-				return null;
-			}
-			for (ServiceReference<?> candidate : candidates) {
-				// Another transport of the same contract is not an
-				// implementation of it: DS copies `ddsr.contract` from a
-				// distribution's configuration onto the service it
-				// registers, so without this the two generic
-				// distributions serve each other.
-				if (candidate.getProperty("ddsr.distribution") != null) {
-					continue;
-				}
-				if (self == null || !self.equals(candidate.getProperty("component.id"))) {
-					ServiceObjects<?> objects = context.getServiceObjects(candidate);
-					return objects == null ? null : objects.getService();
-				}
-			}
-			return null;
-		} catch (InvalidSyntaxException malformed) {
-			throw new IllegalStateException("service filter is not a filter: " + serviceFilter, malformed);
-		}
 	}
 }

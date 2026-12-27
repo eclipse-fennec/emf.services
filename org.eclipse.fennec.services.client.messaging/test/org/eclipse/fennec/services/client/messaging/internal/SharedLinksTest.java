@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.client.messaging.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -131,15 +132,40 @@ class SharedLinksTest {
 
 	@Test
 	@DisplayName("going down takes all of them, in use or not, of every era")
-	void removeAll() {
+	void closeAllTakesThemOut() {
 		links.begin(before);
 		Use<String> call = links.take(before, BROKER, open);
 		links.begin(after);
 		links.take(after, BROKER, open);
 
-		assertThat(links.removeAll()).containsExactlyInAnyOrder("link 1", "link 2");
+		assertThat(links.closeAll()).containsExactlyInAnyOrder("link 1", "link 2");
 		call.close();
 		assertThat(closed).isEmpty();
+	}
+
+	@Test
+	@DisplayName("after going down nothing is kept: what was opened meanwhile is closed")
+	void nothingIsOpenedAfterwards() {
+		links.begin(before);
+		assertThatThrownBy(() -> links.take(before, BROKER, () -> {
+			String opened = open.get();
+			links.closeAll();
+			return opened;
+		})).isInstanceOf(IllegalStateException.class);
+		assertThat(closed).containsExactly("link 1");
+	}
+
+	@Test
+	@DisplayName("a connection of no use to one call stays while another waits for it")
+	void abandonedByTheLast() {
+		links.begin(before);
+		Use<String> first = links.take(before, BROKER, open);
+		Use<String> second = links.take(before, BROKER, open);
+
+		first.abandon();
+		assertThat(closed).isEmpty();
+		second.abandon();
+		assertThat(closed).containsExactly("link 1");
 	}
 
 	@Test

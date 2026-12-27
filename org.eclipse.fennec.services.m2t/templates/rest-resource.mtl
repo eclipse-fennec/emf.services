@@ -261,12 +261,15 @@ A resource whose contract says anything about callers is not served by an
 application that says nothing about authentication: it requires one of the
 fennec-auth filters, which a filter only satisfies on an application of its
 own mode. Mode none serves it open — the deployment's explicit choice.
+Who checks the roles is an extension of its own (fennec-roles), so it is
+required as well: until it is there, the resource is not served. Mode none has no roles to
+check, and its filter stands for both.
 [/comment]
 [query public guardedByCallers(implementation : ServiceImplementation, flavor : RestFlavor) : Boolean =
 	restOperations(flavor)->exists(o | securityAnnotation(implementation, o.operation)->notEmpty()) /]
 
 [query public guardAnnotation(implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =
-	if guardedByCallers(implementation, flavor) then Sequence{'@JakartarsExtensionSelect("(osgi.jakartars.name=fennec-auth-*)")'}
+	if guardedByCallers(implementation, flavor) then Sequence{'@JakartarsExtensionSelect({"(osgi.jakartars.name=fennec-auth-*)", "(|(osgi.jakartars.name=fennec-roles)(osgi.jakartars.name=fennec-auth-none))"})'}
 	else Sequence{} endif /]
 
 [query public guardImport(implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =

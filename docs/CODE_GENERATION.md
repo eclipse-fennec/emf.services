@@ -236,9 +236,10 @@ contract says nothing. They are not decoration: `RolesAllowedFeature`
 in `…security.jwt` enforces them on every application of a bearer mode,
 with the model's meaning — all the named scopes, not any one of them.
 A resource whose contract says anything about callers also carries
-`@JakartarsExtensionSelect("(osgi.jakartars.name=fennec-auth-*)")`, so
-the whiteboard serves it only in an application that states an
-authentication mode; serve it in one, by its configuration's
+`@JakartarsExtensionSelect` for a `fennec-auth-*` filter and for
+`fennec-roles`, the extension that checks the roles, so the whiteboard
+serves it only in an application that states an authentication mode and
+only while somebody checks them (in mode `none` nobody has to); serve it in one, by its configuration's
 `osgi.jakartars.application.select`. The details are in
 [Security](SECURITY.md) §4.
 

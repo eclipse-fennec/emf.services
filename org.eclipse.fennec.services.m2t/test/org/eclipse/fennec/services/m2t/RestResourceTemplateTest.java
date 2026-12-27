@@ -202,9 +202,11 @@ class RestResourceTemplateTest {
 	void aGuardedResourceIsNotServedByAnApplicationThatStatesNoMode() throws Exception {
 		// Fail closed: without one of the fennec-auth filters on its
 		// application the whiteboard keeps the resource down, rather than
-		// serving an annotation nobody enforces.
+		// serving an annotation nobody enforces. The same goes for the
+		// extension that checks the roles, unless the mode is none.
 		assertThat(resource())
-				.contains("@JakartarsExtensionSelect(\"(osgi.jakartars.name=fennec-auth-*)\")\n@Component(")
+				.contains("@JakartarsExtensionSelect({\"(osgi.jakartars.name=fennec-auth-*)\", "
+						+ "\"(|(osgi.jakartars.name=fennec-roles)(osgi.jakartars.name=fennec-auth-none))\"})\n@Component(")
 				.contains("import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtensionSelect;");
 	}
 }

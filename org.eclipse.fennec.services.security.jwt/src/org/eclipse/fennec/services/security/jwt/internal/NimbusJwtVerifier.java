@@ -36,6 +36,7 @@ import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.source.JWKSetSource;
@@ -43,6 +44,7 @@ import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.jwk.source.URLBasedJWKSetSource;
 import com.nimbusds.jose.proc.BadJOSEException;
+import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.util.DefaultResourceRetriever;
@@ -57,7 +59,8 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
  * {@code none} or an HMAC algorithm fails before any key is looked at.
  * The issuer is matched exactly, the audience must contain one of the
  * configured values, {@code sub}, {@code exp} and {@code iat} are
- * required, and the lifetime is checked with a clock skew.
+ * required, and the lifetime ({@code exp}, {@code nbf}) is checked with a
+ * clock skew. The TypeScript verifier judges a token by the same rules.
  *
  * <p>Configured the way a {@code BearerTokenScheme} of the model is
  * written, and only by configuration ({@code ConfigurationPolicy.REQUIRE}):
@@ -110,7 +113,7 @@ public class NimbusJwtVerifier implements JwtVerifier {
 		String subject_claim() default "sub";
 
 		@AttributeDefinition(name = "Clock skew (seconds)",
-				description = "Tolerance on exp, nbf and iat.")
+				description = "Tolerance on exp and nbf.")
 		int clock_skew_seconds() default 30;
 	}
 
@@ -185,6 +188,10 @@ public class NimbusJwtVerifier implements JwtVerifier {
 		this.subjectClaim = subjectClaim == null || subjectClaim.isBlank() ? "sub" : subjectClaim;
 		processor = new DefaultJWTProcessor<>();
 		processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, keys));
+		// An access token says it is a JWT, says nothing, or says at+jwt as
+		// RFC 9068 has it, which writes it with and without "application/".
+		processor.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(JOSEObjectType.JWT,
+				new JOSEObjectType("at+jwt"), new JOSEObjectType("application/at+jwt"), null));
 		JWTClaimsSet exact = new JWTClaimsSet.Builder().issuer(issuer).build();
 		// Whatever names the caller has to be there: a token without it
 		// would verify and then own nothing, or everything.

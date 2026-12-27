@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
@@ -203,6 +204,43 @@ class MutualTlsAuthFilterTest {
 
 		assertThat(spaced.principalOf(client).subject()).isEqualTo("java-client");
 		assertThatThrownBy(() -> spaced.principalOf(foreign)).isInstanceOf(CertificateRejectedException.class);
+	}
+
+	@Test
+	void trustedIssuersCompareFromEitherEndAndWhateverTheCase() throws Exception {
+		CertificatePrincipals written = new CertificatePrincipals(new String[] { "O=FENNEC, CN=fennec test ca" },
+				new String[0]);
+
+		assertThat(written.principalOf(client).subject()).isEqualTo("java-client");
+		assertThatThrownBy(() -> written.principalOf(foreign)).isInstanceOf(CertificateRejectedException.class);
+	}
+
+	@Test
+	void theHolderIsTheMostSpecificCommonName() throws Exception {
+		TestCertificates certificates = new TestCertificates(Files.createDirectory(dir.resolve("directory")));
+		CertificatePrincipals principals = new CertificatePrincipals(new String[0],
+				new String[] { "alice=service-consumer", "Users=service-admin" });
+
+		VerifiedPrincipal alice = principals
+				.principalOf(certificates.issue("alice", "CN=alice,CN=Users,DC=ad,DC=example"));
+		assertThat(alice.subject()).isEqualTo("alice");
+		assertThat(alice.scopes()).containsExactly("service-consumer");
+		assertThat(principals.principalOf(certificates.issue("bob", "CN=bob+SERIALNUMBER=7,O=Fennec")).subject())
+				.isEqualTo("bob");
+		X509Certificate two = certificates.issue("two", "CN=alice+CN=bob,O=Fennec");
+		assertThatThrownBy(() -> principals.principalOf(two)).as("which of the two is meant is anybody's guess")
+				.isInstanceOf(CertificateRejectedException.class);
+	}
+
+	@Test
+	void anAddressNamedTwiceIsOneAddress() throws Exception {
+		filter.activate(config(new String[0], new String[0], HEADER, new String[] { GATEWAY, " " + GATEWAY, "" }));
+		fromAddress(GATEWAY);
+		when(request.getHeaderString(HEADER)).thenReturn(TestCertificates.pem(admin));
+
+		filter.filter(request);
+
+		assertThat(principal().subject()).isEqualTo("harness");
 	}
 
 	private void fromSession(X509Certificate certificate) {

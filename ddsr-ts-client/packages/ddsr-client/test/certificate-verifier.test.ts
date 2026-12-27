@@ -35,7 +35,7 @@ describe('createCertificateVerifier', () => {
     const principal = verifier.verify(certificate('java-client'));
 
     expect(principal.subject).toBe('java-client');
-    expect(principal.issuer).toBe('O=Fennec, CN=Fennec Test CA');
+    expect(principal.issuer).toBe('CN=Fennec Test CA,O=Fennec');
     expect(principal.scopes).toEqual(['ledger-reader', 'service-consumer']);
   });
 
@@ -49,9 +49,29 @@ describe('createCertificateVerifier', () => {
     expect(spaced.verify(certificate('java-client')).subject).toBe('java-client');
   });
 
+  it('names the holder by its most specific CN, and nobody when there are two in one place', () => {
+    const directory = createCertificateVerifier({ roles: ['alice=service-consumer', 'Users=service-admin'] });
+
+    expect(directory.verify(certificate('directory')))
+      .toMatchObject({ subject: 'alice', scopes: ['service-consumer'] });
+    expect(directory.verify(certificate('comma')).subject).toBe('Doe, Jane');
+    expect(() => directory.verify(certificate('two-names'))).toThrow(CertificateRejectedError);
+  });
+
+  it('compares issuers part by part, whatever the case, and reads a separator inside a value', () => {
+    for (const written of ['CN=Acme CA,O=Acme\\, Inc.', 'o="acme, inc.", cn=ACME  CA']) {
+      expect(createCertificateVerifier({ trustedIssuers: [written] }).verify(certificate('directory')).issuer)
+        .toBe('CN=Acme CA,O=Acme\\, Inc.');
+    }
+    for (const other of ['CN=Acme CA,O=Acme,Inc.', 'CN=Acme CA', 'CN=Acme CA,O=Acme\\, Inc.,C=DE']) {
+      expect(() => createCertificateVerifier({ trustedIssuers: [other] }).verify(certificate('directory')))
+        .toThrow(/not trusted/);
+    }
+  });
+
   it('refuses another authority, a certificate without a CN, and one out of its validity', () => {
     expect(() => verifier.verify(certificate('stranger'))).toThrow(CertificateRejectedError);
-    expect(() => verifier.verify(certificate('nameless'))).toThrow(/no CN/);
+    expect(() => verifier.verify(certificate('nameless'))).toThrow(/no one CN/);
     expect(() => verifier.verify(certificate('expired'))).toThrow(/validity/);
   });
 

@@ -19,13 +19,15 @@ export type ClientCertificate = X509Certificate | { raw: Buffer };
 
 export interface CertificateVerifierOptions {
   /**
-   * DNs of the authorities whose client certificates are accepted, in
-   * any attribute order — `CN=Fennec CA,O=Fennec` and `O=Fennec, CN=Fennec CA`
+   * DNs of the authorities whose client certificates are accepted, written
+   * from either end — `CN=Fennec CA,O=Fennec` and `O=Fennec, CN=Fennec CA`
    * are one authority. Empty: whatever the TLS layer admitted.
    */
   trustedIssuers?: readonly string[];
   /**
-   * The roles a certificate's CN holds here — a certificate carries none.
+   * The roles a certificate's CN holds here, whichever trusted issuer it is
+   * from — a certificate carries none. Name one trusted issuer, or make
+   * sure no two of them issue the same CN.
    * Either a map, or entries `subject=role,role` as the Java node's
    * DDSR_MTLS_ROLES spells them.
    */
@@ -49,7 +51,7 @@ export interface CertificateVerifier {
  * What a client certificate says about its holder, as this node reads it
  * (SECURITY.md §7d) — the twin of the Java node's mapping:
  *
- * - the subject is the certificate's CN, the twin of a token's azp;
+ * - the subject is the certificate's most specific CN, the twin of a token's azp;
  * - the issuer is the issuing authority's DN, so the same CN from
  *   another authority is somebody else;
  * - the roles are this node's mapping of subjects.
@@ -59,7 +61,7 @@ export interface CertificateVerifier {
  * the validity again, and names the holder.
  */
 export function createCertificateVerifier(options: CertificateVerifierOptions = {}): CertificateVerifier {
-  const trusted = (options.trustedIssuers ?? []).filter(dn => dn.trim() !== '').map(canonicalName);
+  const trusted = (options.trustedIssuers ?? []).filter(dn => dn.trim() !== '');
   const roles = rolesOf(options.roles);
   return {
     verify(certificate: ClientCertificate): VerifiedPrincipal {
@@ -68,44 +70,113 @@ export function createCertificateVerifier(options: CertificateVerifierOptions = 
       if (now < Date.parse(x509.validFrom) || now > Date.parse(x509.validTo)) {
         throw new CertificateRejectedError(`certificate outside its validity (${x509.validFrom} – ${x509.validTo})`);
       }
-      const issuer = canonicalName(x509.issuer);
-      if (trusted.length > 0 && !trusted.includes(issuer)) {
-        throw new CertificateRejectedError(`issuer ${oneLine(x509.issuer)} is not trusted`);
+      const issuer = rfc2253(x509.issuer);
+      if (trusted.length > 0 && !trusted.some(dn => sameName(dn, x509.issuer))) {
+        throw new CertificateRejectedError(`issuer ${issuer} is not trusted`);
       }
-      const subject = attribute(x509.subject, 'CN');
+      const subject = commonName(x509.subject);
       if (!subject) {
-        throw new CertificateRejectedError(`the certificate names no CN: ${oneLine(x509.subject)}`);
+        throw new CertificateRejectedError(`the certificate names no one CN: ${rfc2253(x509.subject)}`);
       }
-      return { subject, issuer: oneLine(x509.issuer), scopes: roles.get(subject) ?? [] };
+      return { subject, issuer, scopes: roles.get(subject) ?? [] };
     },
   };
 }
 
-/** `type=value` pairs, attribute types upper-cased and order dropped — one authority, however it is written. */
-function canonicalName(dn: string): string {
-  return dn.split(/[,\n]/)
-    .map(part => part.trim())
-    .filter(part => part !== '')
-    .map(part => {
-      const at = part.indexOf('=');
-      return at < 0 ? part : `${part.slice(0, at).trim().toUpperCase()}=${part.slice(at + 1).trim()}`;
-    })
-    .sort()
-    .join(',');
+/** One `type=value`; a relative name (RDN) is one of them, or several joined by `+`. */
+interface NamePart {
+  type: string;
+  value: string;
 }
 
-function attribute(dn: string, type: string): string | undefined {
-  for (const line of dn.split('\n')) {
-    const at = line.indexOf('=');
-    if (at > 0 && line.slice(0, at).trim().toUpperCase() === type) {
-      return line.slice(at + 1).trim();
+/**
+ * A distinguished name, part by part: Node's form (a line per part, from
+ * the root) as well as RFC 2253's (separated by commas, from the entry).
+ * Both escape a separator inside a value with a backslash.
+ */
+function partsOf(dn: string): NamePart[][] {
+  const name: NamePart[][] = [];
+  let parts: NamePart[] = [];
+  let text = '';
+  let keep = 0;
+  let quoted = false;
+  let bytes: number[] = [];
+  const flush = () => {
+    if (bytes.length > 0) text += Buffer.from(bytes).toString('utf8');
+    bytes = [];
+  };
+  const endPart = () => {
+    flush();
+    // White space around a value is not part of it, unless it was escaped.
+    const trimmed = text.slice(0, keep) + text.slice(keep).trimEnd();
+    const at = trimmed.indexOf('=');
+    if (at > 0) parts.push({ type: trimmed.slice(0, at).trim().toUpperCase(), value: trimmed.slice(at + 1).replace(/^ +/, '') });
+    text = '';
+    keep = 0;
+  };
+  const endName = () => {
+    endPart();
+    if (parts.length > 0) name.push(parts);
+    parts = [];
+  };
+  for (let i = 0; i < dn.length; i++) {
+    const c = dn[i]!;
+    if (c === '\\' && i + 1 < dn.length) {
+      const hex = dn.slice(i + 1, i + 3);
+      if (/^[0-9a-f]{2}$/i.test(hex)) {
+        bytes.push(parseInt(hex, 16));
+        i += 2;
+        continue;
+      }
+      flush();
+      text += dn[++i];
+      keep = text.length;
+      continue;
+    }
+    flush();
+    if (c === '"') quoted = !quoted;
+    else if (quoted) text += c;
+    else if (c === ',' || c === ';' || c === '\n') endName();
+    else if (c === '+') endPart();
+    else text += c;
+  }
+  endName();
+  return name;
+}
+
+/**
+ * One authority, however its name is written: compared part by part, case
+ * and spacing aside, in this order or the reverse — `openssl` prints a name
+ * from the root, RFC 2253 writes it from the entry. As the Java node does.
+ */
+function sameName(one: string, other: string): boolean {
+  const canonical = (dn: string) => partsOf(dn).map(parts => parts
+    .map(({ type, value }) => JSON.stringify([type, value.trim().replace(/\s+/g, ' ').toLowerCase()])).sort().join('+'));
+  const a = canonical(one);
+  const b = canonical(other);
+  return a.join() === b.join() || a.join() === b.reverse().join();
+}
+
+/**
+ * The most specific CN: a directory writes the containers of an entry as
+ * CNs too (`CN=alice,CN=Users,DC=example`), and those everybody in them
+ * shares. Undefined without one, or with two in one place.
+ */
+function commonName(subject: string): string | undefined {
+  for (const parts of partsOf(subject).reverse()) {
+    const names = parts.filter(part => part.type === 'CN');
+    if (names.length > 0) {
+      return names.length === 1 ? names[0]!.value : undefined;
     }
   }
   return undefined;
 }
 
-function oneLine(dn: string): string {
-  return dn.split('\n').map(line => line.trim()).filter(line => line !== '').join(', ');
+/** Node's form as the Java node writes a DN: RFC 2253, from the entry. */
+function rfc2253(dn: string): string {
+  return partsOf(dn).reverse()
+    .map(parts => parts.map(({ type, value }) => `${type}=${value.replace(/[,+"\\<>;]/g, '\\$&')}`).join('+'))
+    .join(',');
 }
 
 function rolesOf(roles: CertificateVerifierOptions['roles']): Map<string, string[]> {

@@ -442,8 +442,16 @@ a credential into a principal:
   pause. They do the same while the node gets no token of its own because
   the token endpoint is unreachable or answers `5xx` or `404`, as a
   server does that is up before the issuer in it (#401); a refused client
-  (`400`, `401`) still waits longer each time. TypeScript answers the
-  same way, without the limit.
+  (`400`, `401`) still waits longer each time. The TypeScript verifier
+  keeps the same pace.
+- Both verifiers keep the issuer's key set for five minutes and then fetch
+  it again, or earlier when a token names a key that is not in it. A key the
+  issuer has withdrawn is therefore accepted for five minutes at most.
+- Java and TypeScript judge a token by the same rules: signed with RS256;
+  `typ` absent, `JWT`, or `at+jwt` as RFC 9068 has it; no `kid` means any
+  of the issuer's keys; a header the token calls critical (`crit`) and the
+  verifier does not know is refused; `iss` exact, one of the audiences,
+  `exp` and `nbf` with the clock skew, `iat` present.
 - `CallPrincipal` (api bundle, next to `CallOrigin`) carries the
   verified model `Principal` on the calling thread, for the broker core.
 
@@ -699,7 +707,9 @@ it (`DDSR_MTLS_GATEWAY_HEADER`) and only from the addresses named
 (`DDSR_MTLS_GATEWAY_ADDRESSES`); from anywhere else it is a claim, not a
 certificate, and the call is `401`. PEM, URL-encoded PEM (nginx
 `$ssl_client_escaped_cert`) and bare base64 DER are read. A certificate
-from the TLS session wins over a header.
+from the TLS session wins over a header, so a gateway should connect to the
+node without one of its own; a call that brings both is logged once as a
+warning.
 
 **Who the holder is.** `…services.security.mtls` turns the certificate
 into the same verified principal a token yields, on the request, as the
@@ -709,17 +719,25 @@ as they read a token holder:
 
 - the **subject** is the certificate's CN — the twin of a token's
   `azp`, and what `consumerId` and the owner of a registration are held
-  against;
+  against. Where a name has several, it is the most specific one: `alice`
+  in `CN=alice,CN=Users,DC=ad,DC=example`. A certificate without a CN, or
+  with two in one place (`CN=alice+CN=bob`), is `401`;
 - the **issuer** is the issuing authority's DN — the same CN from
   another authority is somebody else;
 - the **roles** are the node's own mapping, `DDSR_MTLS_ROLES`, one
   `subject=role,role` per entry, entries separated by `|`. A
   certificate carries no roles; an unmapped subject is authenticated and
-  holds nothing.
+  holds nothing. The mapping names the CN alone, and so does a session's
+  `consumerId`: trust **one** issuer, or make sure that no two of the
+  trusted ones issue the same CN. A node that maps roles and names several
+  trusted issuers says so with a warning.
 
 `DDSR_MTLS_TRUSTED_ISSUERS` (DNs separated by `|`) narrows what the
-trust store admitted; empty leaves it to the trust store. A certificate
-outside its validity, from another authority or without a CN is `401`.
+trust store admitted; empty leaves it to the trust store. DNs are compared
+part by part, whatever the case and spacing, and written from either end:
+`CN=Fennec CA,O=Fennec` and `O=Fennec, CN=Fennec CA` are one authority. A
+certificate outside its validity or from another authority is `401`. Java
+and TypeScript read names by the same rules.
 A certificate belongs to the connection, so there is no optional
 variant of the mode: on a listener that demands one nobody comes in
 without it.

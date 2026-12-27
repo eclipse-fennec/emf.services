@@ -27,6 +27,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.ComponentDescription;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceFlavor;
@@ -43,6 +44,7 @@ import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.LookupBackend;
 import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
 import org.eclipse.fennec.services.common.CallOrigin;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.fingerprint.ServiceDescriptionFingerprint;
 import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
 
@@ -96,9 +98,16 @@ final class Registrations implements Retirement, Republication {
 		this.liveness = liveness;
 	}
 
+	/** On behalf of its owner: whoever looks a parked registration up does not get it. */
 	@Override
 	public Diagnostic republish(ServiceProvider provider, ServiceImplementation implementation) {
-		return publishImplementation(provider, implementation);
+		Principal caller = CallPrincipal.current();
+		CallPrincipal.set(state.owners().of(Owners.keyOf(provider, implementation)));
+		try {
+			return publishImplementation(provider, implementation);
+		} finally {
+			CallPrincipal.set(caller);
+		}
 	}
 
 	void reindex() {
@@ -111,10 +120,15 @@ final class Registrations implements Retirement, Republication {
 		for (ServiceImplementation impl : state.registry().getImplementations()) {
 			if (impl.eContainer() instanceof ServiceProvider provider) {
 				ServiceRegistration reg = pairFor(provider, impl);
+				reg.setPrincipal(state.owners().of(Owners.keyOf(reg)));
 				state.register(reg);
 				lookup.serviceAdded(impl, reg.getReference());
 			}
 		}
+	}
+
+	private static boolean isBlank(String name) {
+		return name == null || name.isBlank();
 	}
 
 	private ServiceRegistration register(ServiceProvider provider, ServiceImplementation implementation,
@@ -123,6 +137,7 @@ final class Registrations implements Retirement, Republication {
 		// Who published it, as verified — what withdraw, modify and
 		// heartbeat are held against. publishedBy is only the claim.
 		Ownership.claim(reg);
+		state.owners().set(Owners.keyOf(reg), reg.getPrincipal(), change);
 		state.register(reg);
 		change.undo(() -> state.drop(reg));
 		change.onceSaved(() -> lookup.serviceAdded(implementation, reg.getReference()));
@@ -171,6 +186,11 @@ final class Registrations implements Retirement, Republication {
 		if (implementation.eContainer() != provider) {
 			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_OWNERSHIP_VIOLATION,
 					"implementation must be contained in provider.implementations");
+		}
+		if (isBlank(provider.getName()) || isBlank(implementation.getName())) {
+			// Name and version are what a registration is found by again.
+			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_INVALID,
+					"provider and implementation need a name: without one they can be neither replaced nor withdrawn");
 		}
 
 		state.writeLock().lock();
@@ -257,6 +277,9 @@ final class Registrations implements Retirement, Republication {
 			// a change like any other — and the one that would let a
 			// stranger take a registration over by re-announcing it.
 			Diagnostic refused = Ownership.refusal(replaced, "publishing over");
+			if (refused == null) {
+				refused = Ownership.providerRefusal(live.getName(), state.owners().ofProvider(live.getName()));
+			}
 			if (refused != null) {
 				return refused;
 			}
@@ -411,6 +434,12 @@ final class Registrations implements Retirement, Republication {
 					reference.getProperties().addAll(decorationBefore);
 				});
 				registration.setPublishedBy(CallOrigin.requestor(null));
+				if (registration.getPrincipal() == null && CallPrincipal.current() != null) {
+					// Kept from a time without verified callers.
+					Ownership.claim(registration);
+					change.undo(() -> registration.setPrincipal(null));
+					state.owners().set(Owners.keyOf(registration), registration.getPrincipal(), change);
+				}
 				// A copy: the caller keeps its document whatever becomes of this.
 				applyModification(liveImpl, liveImpl == implementation ? implementation : copyOf(implementation));
 				reference.getProperties().clear();
@@ -659,6 +688,7 @@ final class Registrations implements Retirement, Republication {
 			return null;
 		}
 		state.unregister(registration, change);
+		state.owners().set(Owners.keyOf(provider, implementation), null, change);
 		cold.forget(registration, change);
 		liveness.forget(registration, change);
 		policies.forgetSupersession(registration, change);

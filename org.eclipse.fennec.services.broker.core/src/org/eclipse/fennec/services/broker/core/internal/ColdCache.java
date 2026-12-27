@@ -26,8 +26,10 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -153,7 +155,7 @@ final class ColdCache {
 	private final Map<ServiceRegistration, Instant> registrationSince = new IdentityHashMap<>();
 
 	/** In-memory remainder of a coldified registration. */
-	private record ColdEntry(String key, List<String> interfaceNames,
+	private record ColdEntry(String key, String ownerKey, List<String> interfaceNames,
 			List<String> addressingFingerprints, String implementationId,
 			String providerName, Path file) {
 	}
@@ -205,6 +207,11 @@ final class ColdCache {
 			state.writeLock().unlock();
 		}
 	}
+	/** What the parked registrations are kept as in {@link Owners}. */
+	Set<String> ownerKeys() {
+		return coldEntries.values().stream().map(ColdEntry::ownerKey).collect(Collectors.toSet());
+	}
+
 	/** Number of cold entries currently parked on disk. */
 	int coldCount() {
 		state.readLock().lock();
@@ -266,12 +273,14 @@ final class ColdCache {
 
 		try (Change change = state.change()) {
 			ServiceReference announced = retirement.retire(provider, impl, change);
+			// Parked, it is still its owner's.
+			state.owners().set(Owners.keyOf(provider, impl), reg.getPrincipal(), change);
 			if (DdsrDiagnostics.isError(change.save())) {
 				LOG.warning("[DDSR] " + key + " stays hot: the registry could not be saved without it");
 				delete(file);
 				return false;
 			}
-			coldEntries.put(key, new ColdEntry(key, names, fingerprints,
+			coldEntries.put(key, new ColdEntry(key, Owners.keyOf(provider, impl), names, fingerprints,
 					impl.getImplementationId(), provider.getName(), file));
 			announcements.emit(ServiceEventType.UNREGISTERING, announced, ServiceEventReasons.COLDIFIED);
 		}
@@ -315,6 +324,7 @@ final class ColdCache {
 				coldEntries.remove(entry.key());
 				ServiceProvider provider = readParked(entry.file());
 				if (provider == null) {
+					state.owners().forget(entry.ownerKey());
 					continue;
 				}
 				Diagnostic d = republication.republish(provider, provider.getImplementations().get(0));
@@ -324,6 +334,7 @@ final class ColdCache {
 					// Nothing is wrong with the entry: the next lookup tries again.
 					coldEntries.put(entry.key(), entry);
 				} else {
+					state.owners().forget(entry.ownerKey());
 					LOG.warning("[DDSR] cold entry " + entry.key() + " failed to rehydrate and was dropped: "
 							+ d.getMessage());
 				}
@@ -392,7 +403,7 @@ final class ColdCache {
 			names.add(si.getName());
 			fingerprints.add(ContractAddressing.fingerprint(si));
 		}
-		coldEntries.put(key, new ColdEntry(key, names, fingerprints,
+		coldEntries.put(key, new ColdEntry(key, Owners.keyOf(provider, impl), names, fingerprints,
 				impl.getImplementationId(), provider.getName(), file));
 	}
 	/** One cold file and nothing it refers to. */

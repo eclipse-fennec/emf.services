@@ -51,7 +51,7 @@ verified identity rather than replaced by it:
 | Self-declared | On an authenticated broker |
 | --- | --- |
 | `consumerId` of a session | bound to the principal's subject; putting, reading or deleting the session of somebody else's id is refused, and an event stream that names one is not counted as that consumer's connection |
-| `ServiceProvider.symbolicName` | must belong to the principal, or the principal must be allowed to publish for it |
+| `ServiceProvider.name` | belongs to the principal that holds a registration under it, in any version; a publish by another one is refused (211). It is free again when nothing is registered under it |
 | `X-DDSR-Origin` (`ClientOrigin`, #125) | stays an audit label without a security claim; it names a deployment, not a person |
 | `X-DDSR-Requestor` | frozen wire name (#4); the fallback when no token is present |
 
@@ -544,10 +544,15 @@ activation — half a configuration is not a verifier.
   `CODE_SESSION_OWNERSHIP_VIOLATION` (231), both 403. An identity is
   subject and issuer together.
 - A call without a principal (in process, or mode none) and a
-  registration without one (published that way, or rebuilt from a
-  snapshot — the principal is not persisted) are left alone: nothing
-  was verified that a refusal could rest on. After a restart the
-  provider's next publish claims its registration again.
+  registration without one (published that way) are left alone: nothing
+  was verified that a refusal could rest on. The next publish or
+  modification by a verified caller claims such a registration.
+- Whose a registration is survives a restart: subject and issuer are in
+  `broker-state-owners.properties` beside the snapshot, for parked
+  registrations too. A lookup that wakes a parked one does not make the
+  caller its owner. After a change of the issuer the old owners are
+  nobody who can still call; stop the broker and delete the file, or
+  their providers are refused with 211 until the registrations are gone.
 
 Verified against a running broker: without a verifier, mode bearer
 serves nothing (404 throughout); with one, no token or a wrong

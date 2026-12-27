@@ -12,6 +12,7 @@
  ********************************************************************/
 package org.eclipse.fennec.services.broker.core.internal;
 
+import java.util.List;
 import java.util.Objects;
 
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -32,10 +33,10 @@ import org.eclipse.fennec.services.common.CallPrincipal;
  * <ul>
  * <li>a call without a principal — an in-process caller, or a broker
  * running with {@code auth.mode=none};
- * <li>a registration without one — published that way, or rebuilt from
- * a snapshot after a restart, where the principal is not persisted and
- * the provider's next publish claims it again.
+ * <li>a registration without one — published that way. Its provider's next
+ * publish or modification claims it.
  * </ul>
+ * Over a restart {@link Owners} keeps whose a registration is.
  *
  * <p>An identity is subject and issuer together: the same subject from
  * another issuer is somebody else.
@@ -51,17 +52,34 @@ final class Ownership {
 	 * refusal saying why not; {@code null} means it may.
 	 */
 	static Diagnostic refusal(ServiceRegistration registration, String action) {
+		return registration == null ? null
+				: refusal(registration.getPrincipal(), action + " " + BrokerState.identityOf(registration));
+	}
+
+	/** The same for what is not a live registration: a parked one. */
+	static Diagnostic refusal(Principal owner, String action) {
 		Principal caller = CallPrincipal.current();
-		if (caller == null || registration == null) {
-			return null;
-		}
-		Principal owner = registration.getPrincipal();
-		if (owner == null || sameIdentity(owner, caller)) {
+		if (caller == null || owner == null || sameIdentity(owner, caller)) {
 			return null;
 		}
 		return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_OWNERSHIP_VIOLATION,
-				action + " " + BrokerState.identityOf(registration) + " refused: it was published by "
-						+ describe(owner) + ", not by " + describe(caller));
+				action + " refused: it was published by " + describe(owner) + ", not by " + describe(caller));
+	}
+
+	/**
+	 * Whether the current call may publish under this provider name:
+	 * whoever holds a registration under it, in any version, is that
+	 * provider for consumers, tags and rules. A name nobody holds anything
+	 * under any more is free again.
+	 */
+	static Diagnostic providerRefusal(String providerName, List<Principal> holders) {
+		for (Principal holder : holders) {
+			Diagnostic refused = refusal(holder, "publishing as provider " + providerName);
+			if (refused != null) {
+				return refused;
+			}
+		}
+		return null;
 	}
 
 	/**

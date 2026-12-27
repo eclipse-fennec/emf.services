@@ -210,6 +210,13 @@ Which providers send heartbeats, and at what interval, is kept in
 `broker-state-liveness.properties` (#399). After a restart each of them
 has two intervals to be heard from; one that does not come back is
 retired as `PROVIDER_LOST` instead of staying listed.
+Who registered what (subject and issuer) is kept in
+`broker-state-owners.properties`, so that after a restart nobody else
+can change or take over a registration. A broker without authentication
+does not write it. If you change the issuer of the tokens, stop the
+broker and delete this file: its registrations belong to principals of
+the old issuer. Registrations of a broker that did not have the file yet
+are claimed by the next publish or modification.
 
 An update keeps the volume. When one of the broker's own contracts has
 changed, the new one is announced and the one of the version before is
@@ -237,7 +244,7 @@ example — and the broker then logs a SEVERE message, renames the file to
 `broker-state.xmi.unreadable-<timestamp>` and **starts with an empty
 registry**. Upgrading across such a model change therefore means the
 providers re-publish. Files of the cold cache, payload models and
-`broker-state-liveness.properties` are kept in the same way when they
+the two `broker-state-….properties` are kept in the same way when they
 cannot be read. The broker never deletes such a file; delete it when you
 no longer need it. If the snapshot cannot be renamed, the broker does
 not start, because its first change would overwrite it.

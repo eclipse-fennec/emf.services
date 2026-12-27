@@ -104,9 +104,14 @@ final class BrokerState {
 	 */
 	private final String domain;
 
+	/** Whose the registrations are, over a restart too. */
+	private final Owners owners;
+
 	BrokerState(Path snapshotPath, String domain) {
 		this.snapshotPath = snapshotPath != null ? snapshotPath : Paths.get(DEFAULT_SNAPSHOT_PATH);
 		this.domain = domain == null || domain.isBlank() ? null : domain.trim();
+
+		this.owners = new Owners(this.snapshotPath);
 
 		// EMF setup: register the DDSR package. This has to work both in
 		// OSGi (where emf.osgi may have registered already) and in plain
@@ -246,6 +251,10 @@ final class BrokerState {
 		}
 	}
 
+	Owners owners() {
+		return owners;
+	}
+
 	/** Starts a change; to be made with the write lock held. */
 	Change change() {
 		return new Change(this);
@@ -264,7 +273,9 @@ final class BrokerState {
 			try {
 				ByteArrayOutputStream document = new ByteArrayOutputStream();
 				resource.save(document, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
+				owners.beforeSnapshot();
 				KeptFile.write(snapshotPath, document.toByteArray());
+				owners.afterSnapshot();
 				return DdsrDiagnostics.ok();
 			} catch (IOException | RuntimeException failure) {
 				// EMF throws a RuntimeException for what XML cannot carry.

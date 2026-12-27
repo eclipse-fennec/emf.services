@@ -53,7 +53,7 @@
 import type { TlsOptions } from '@ddsr/client';
 import { DDSRPackage } from '@ddsr/model';
 import { connectAmqp, isAmqpUrl } from './amqp-client.js';
-import { SESSION, SESSION_LEASE } from './messaging-session.js';
+import { SESSION, SESSION_GRANTED, SESSION_LEASE } from './messaging-session.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
 import { shown } from './limits.js';
 import type { ServiceOperation } from '@ddsr/model';
@@ -113,7 +113,7 @@ export interface MqttRpcRequest {
   args: Record<string, unknown>;
   source: string;
   /** Set when the call opens a session: a stream it is answered with. */
-  session?: { id: string; lease?: number };
+  session?: { id: string; lease?: number; knowsTotals?: boolean };
   /** The caller's bearer token, where it sent one (#345). */
   token?: string;
 }
@@ -335,7 +335,8 @@ export function decodeRequest(payload: Uint8Array): MqttRpcRequest {
   const lease = Number(extensions[SESSION_LEASE]);
   return {
     ...(opensSession
-      ? { session: { id: extensions[CE_EXTENSION_CORRELATION_ID]!, lease: Number.isFinite(lease) ? lease : undefined } }
+      ? { session: { id: extensions[CE_EXTENSION_CORRELATION_ID]!, lease: Number.isFinite(lease) ? lease : undefined,
+          knowsTotals: extensions[SESSION_GRANTED] !== undefined } }
       : {}),
     id: message.attributes.id,
     replyTo,

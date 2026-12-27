@@ -312,7 +312,7 @@ export class MqttOperationServer {
 
   private serveSession(
     client: MqttRpcClientLike, request: { args: Record<string, unknown>; replyTo: string },
-    session: { id: string; lease?: number }, source: string, opFlavor: ServiceOperationFlavor | undefined,
+    session: { id: string; lease?: number; knowsTotals?: boolean }, source: string, opFlavor: ServiceOperationFlavor | undefined,
     operationName: string, refused?: CallRefusal,
   ): void {
     const qos = opFlavor ? qosFor(this.flavor, opFlavor as MessagingOperationFlavor) : 1;
@@ -321,6 +321,7 @@ export class MqttOperationServer {
       sessionId: session.id,
       replyTo: request.replyTo,
       askedLease: session.lease,
+      knowsTotals: session.knowsTotals,
       owner: this.options.originLabel ?? operationName,
       channelPrefix: opFlavor ? sessionPrefixFor(this.flavor, opFlavor as MessagingOperationFlavor) : undefined,
       source,

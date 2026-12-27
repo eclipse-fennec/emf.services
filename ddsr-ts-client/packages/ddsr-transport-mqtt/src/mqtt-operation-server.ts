@@ -13,7 +13,9 @@
 
 import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
-import { KeysUnavailableError, bearerScheme, checkCall, declaredCode, declaredRaisedBy, stop, toArray } from '@ddsr/client';
+import {
+  KeysUnavailableError, bearerScheme, callerCheckOf, checkCall, declaredCode, declaredRaisedBy, stop, toArray,
+} from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
   MqttRpcClientLike,
@@ -57,8 +59,9 @@ export interface MqttOperationServerOptions {
    * Who verifies the bearer token a call carries (#345), for a flavor that
    * names a bearer scheme: each operation is then held to its requirement,
    * as the REST dispatcher does. Without one, every call that demands a
-   * caller is refused rather than let through. A flavor without a bearer
-   * scheme leaves the check to the messaging broker, on the connection.
+   * caller is refused rather than let through. A flavor with a connection
+   * scheme instead leaves the check to the messaging broker; a contract
+   * that demands a caller under neither is not served.
    */
   verifier?: JwtVerifier;
 }
@@ -94,6 +97,11 @@ export class MqttOperationServer {
   }
 
   async start(): Promise<void> {
+    // Never open by omission: a contract that demands a caller is served
+    // only where this node checks the token, or a connection scheme names
+    // the messaging broker as who checks. A certificate is shown to the
+    // broker, not to this node.
+    callerCheckOf(this.flavor.name ?? 'the contract', this.flavor, false);
     const brokers = toArray<string>(this.flavor.brokers);
     const url = this.options.brokerUrl ?? brokers[0];
     if (!url) throw new Error('MessagingFlavor announces no brokers and the server has no brokerUrl override');

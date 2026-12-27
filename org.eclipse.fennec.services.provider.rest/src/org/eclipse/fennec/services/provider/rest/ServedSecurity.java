@@ -18,13 +18,13 @@ import java.util.List;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.BearerTokenScheme;
-import org.eclipse.fennec.services.ConnectionScheme;
 import org.eclipse.fennec.services.MutualTlsScheme;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.SecuritySchemeKind;
 import org.eclipse.fennec.services.ServiceOperationFlavor;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.common.ServingModes;
 
 /**
  * How a served contract is guarded, decided once when it is served
@@ -40,15 +40,15 @@ import org.eclipse.fennec.services.common.SecurityRequirements;
  */
 final class ServedSecurity {
 
-	static final String AUTH = "fennec.auth";
+	static final String AUTH = ServingModes.PROPERTY;
 
-	static final String BEARER = "bearer";
+	static final String BEARER = ServingModes.BEARER;
 
-	static final String BEARER_OPTIONAL = "bearer-optional";
+	static final String BEARER_OPTIONAL = ServingModes.BEARER_OPTIONAL;
 
-	static final String MTLS = "mtls";
+	static final String MTLS = ServingModes.MTLS;
 
-	static final String NONE = "none";
+	static final String NONE = ServingModes.NONE;
 
 	static final String EXTENSION_SELECT = "osgi.jakartars.extension.select";
 
@@ -87,21 +87,23 @@ final class ServedSecurity {
 	 * The mode a contract served from a document runs in, as its
 	 * configuration states it. A contract that demands authentication is
 	 * not served under no stated mode at all: open has to be said
-	 * ({@value #NONE}), never assumed.
+	 * ({@value #NONE}), never assumed. A value that is no mode is refused,
+	 * whatever the contract demands.
 	 *
 	 * @return whether the dispatcher enforces the contract's requirements
 	 */
 	static boolean enforcedByConfiguration(String contract, RestFlavor flavor, Object mode) {
-		boolean demands = demandsAuthentication(flavor);
-		if (BEARER.equals(mode) || BEARER_OPTIONAL.equals(mode) || MTLS.equals(mode)) {
+		String stated = ServingModes.stated(contract, mode);
+		if (stated != null && !NONE.equals(stated)) {
 			return true;
 		}
-		if (demands && mode == null) {
+		boolean demands = demandsAuthentication(flavor);
+		if (demands && stated == null) {
 			throw new IllegalStateException(contract + " demands authentication, and its configuration states no "
 					+ AUTH + " — say " + BEARER + " or " + MTLS + ", or " + NONE + " for an open node");
 		}
 		if (demands) {
-			LOG.warning("[DDSR] " + contract + " demands authentication but is served in mode " + mode
+			LOG.warning("[DDSR] " + contract + " demands authentication but is served in mode " + stated
 					+ " — its requirements are passed over on this node");
 		}
 		return false;
@@ -173,32 +175,26 @@ final class ServedSecurity {
 	 * @return whether the dispatcher enforces the contract's requirements
 	 */
 	static boolean enforcedByFlavor(String contract, RestFlavor flavor, Dictionary<String, Object> properties) {
-		if (SecurityRequirements.bearerScheme(flavor) != null) {
-			String mode = everyOperationDemandsAuthentication(flavor) ? BEARER : BEARER_OPTIONAL;
-			properties.put(AUTH, mode);
-			properties.put(EXTENSION_SELECT, selectorFor(mode));
-			return true;
-		}
-		if (SecurityRequirements.mutualTlsScheme(flavor) != null) {
-			properties.put(AUTH, MTLS);
-			properties.put(EXTENSION_SELECT, selectorFor(MTLS));
-			return true;
-		}
-		if (!demandsAuthentication(flavor)) {
-			return false;
-		}
-		boolean gateway = flavor.getSecuritySchemes().stream().anyMatch(ConnectionScheme.class::isInstance);
-		if (!gateway && SecurityRequirements.apiKeyScheme(flavor) != null) {
-			// An API key describes an endpoint outside Fennec Services (#299);
-			// a node of ours does not check one, so it does not run open either.
-			throw new IllegalStateException(contract + " demands authentication, and its flavor offers only an API key,"
-					+ " which a Fennec Services node does not check — not served");
-		}
-		if (!gateway) {
-			throw new IllegalStateException(contract + " demands authentication, and its flavor offers no scheme"
-					+ " to prove it with — not served");
-		}
-		LOG.info("[DDSR] " + contract + " is served behind a connection scheme — whatever is in front checks");
-		return false;
+		return switch (ServingModes.checkOf(contract, flavor, true)) {
+			case TOKEN -> {
+				String mode = everyOperationDemandsAuthentication(flavor) ? BEARER : BEARER_OPTIONAL;
+				properties.put(AUTH, mode);
+				properties.put(EXTENSION_SELECT, selectorFor(mode));
+				yield true;
+			}
+			case CERTIFICATE -> {
+				properties.put(AUTH, MTLS);
+				properties.put(EXTENSION_SELECT, selectorFor(MTLS));
+				yield true;
+			}
+			case CONNECTION -> {
+				if (demandsAuthentication(flavor)) {
+					LOG.info("[DDSR] " + contract
+							+ " is served behind a connection scheme — whatever is in front checks");
+				}
+				yield false;
+			}
+			case NOBODY -> false;
+		};
 	}
 }

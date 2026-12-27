@@ -21,10 +21,10 @@ import type {
 } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
-  KeysUnavailableError, asDeclared, bearerScheme, checkCall, decodeInvocation, demandsAuthentication, encodeResult,
-  isEObject, literalOf, mutualTlsScheme, raisesDeclared, resultRoots, serializeToXmi, stop, toArray,
+  KeysUnavailableError, asDeclared, callerCheckOf, checkCall, decodeInvocation, demandsAuthentication, encodeResult,
+  isEObject, literalOf, raisesDeclared, resultRoots, serializeToXmi, statedMode, stop, toArray,
 } from '@ddsr/client';
-import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier } from '@ddsr/client';
+import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier, ServingMode } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
 import { bodyIsAnInvocation, boundParameter, manyValued, wireNameOf } from './placement.js';
 
@@ -112,10 +112,11 @@ export interface DispatchOptions {
    * log. `mtls` takes the caller from its client certificate instead,
    * and like a certificate itself it has no optional variant. By
    * default: `mtls` when the flavor offers only a client-certificate
-   * scheme, else `bearer` when every operation is guarded,
-   * `bearer-optional` otherwise.
+   * scheme, `none` behind a connection scheme, else `bearer` when every
+   * operation is guarded, `bearer-optional` otherwise. Any other value is
+   * refused: the dispatcher is not built.
    */
-  auth?: 'bearer' | 'bearer-optional' | 'mtls' | 'none';
+  auth?: ServingMode;
 }
 
 /**
@@ -231,40 +232,35 @@ export function restDispatcher(
   };
 }
 
-type Mode = 'bearer' | 'bearer-optional' | 'mtls' | 'none';
-
 /**
  * How this flavor is guarded, decided once — the twin of the Java
- * ServedSecurity: a bearer scheme needs a verifier, a guarded contract
- * without a scheme is served open only when that is said.
+ * ServedSecurity: what is configured, else what the flavor's schemes say
+ * (`callerCheckOf`), and never built without what it needs to check.
  */
-function modeOf(flavor: RestFlavor, options: DispatchOptions, log: (m: string) => void): Mode {
+function modeOf(flavor: RestFlavor, options: DispatchOptions, log: (m: string) => void): ServingMode {
+  const name = flavor.name ?? 'the contract';
   const operations = toArray<RestOperationFlavor>(flavor.operationFlavors).map(of => of.operation as ServiceOperation | undefined);
   const guarded = operations.filter(op => demandsAuthentication(op)).length;
-  if (options.auth === 'none') {
-    if (guarded > 0) {
-      log(`${flavor.name} demands authentication but is served in mode none — its requirements are passed over`);
+  let mode = statedMode(name, options.auth);
+  if (mode === 'none' && guarded > 0) {
+    log(`${name} demands authentication but is served in mode none — its requirements are passed over`);
+  }
+  if (!mode) {
+    const check = callerCheckOf(name, flavor, true);
+    if (check === 'connection' && guarded > 0) {
+      log(`${name} is served behind a connection scheme — whatever is in front checks`);
     }
-    return 'none';
+    mode = check === 'certificate' ? 'mtls'
+      : check !== 'token' ? 'none'
+      : guarded === operations.length && guarded > 0 ? 'bearer' : 'bearer-optional';
   }
-  if (options.auth === 'mtls' || (!options.auth && mutualTlsScheme(flavor) && !bearerScheme(flavor))) {
-    if (!options.certificates) {
-      throw new Error(`${flavor.name} is served by client certificate, and the dispatcher has no certificate`
-        + ' verifier — not served');
-    }
-    return 'mtls';
+  if (mode === 'mtls' && !options.certificates) {
+    throw new Error(`${name} is served by client certificate, and the dispatcher has no certificate verifier — not served`);
   }
-  if (bearerScheme(flavor) || options.auth) {
-    if (!options.verifier) {
-      throw new Error(`${flavor.name} names a bearer scheme, and the dispatcher has no verifier — not served`);
-    }
-    return options.auth ?? (guarded === operations.length && guarded > 0 ? 'bearer' : 'bearer-optional');
+  if (mode.startsWith('bearer') && !options.verifier) {
+    throw new Error(`${name} is served to bearers of a token, and the dispatcher has no verifier — not served`);
   }
-  if (guarded > 0) {
-    throw new Error(`${flavor.name} demands authentication, and its flavor offers no scheme to prove it with`
-      + ' — not served (say auth: \'none\' for an open node)');
-  }
-  return 'none';
+  return mode;
 }
 
 /**
@@ -274,7 +270,7 @@ function modeOf(flavor: RestFlavor, options: DispatchOptions, log: (m: string) =
  * does not verify is 401 in both bearer modes.
  */
 async function refusal(operation: ServiceOperation, headers: Record<string, string | string[] | undefined>,
-  mode: Mode, verifier: JwtVerifier, log: (m: string) => void): Promise<DispatchResult | undefined> {
+  mode: ServingMode, verifier: JwtVerifier, log: (m: string) => void): Promise<DispatchResult | undefined> {
   const unauthorized: DispatchResult = {
     status: 401, contentType: 'text/plain', headers: { 'WWW-Authenticate': 'Bearer' },
   };

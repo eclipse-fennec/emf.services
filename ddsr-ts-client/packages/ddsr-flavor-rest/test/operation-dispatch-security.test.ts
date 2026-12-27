@@ -135,6 +135,23 @@ describe('restDispatcher security', () => {
     expect(() => restDispatcher(ledger(), implementation)).toThrow(/no verifier/);
   });
 
+  it('is not built for a mode that is none', () => {
+    for (const auth of ['Bearer', 'oauth', ['none']]) {
+      expect(() => restDispatcher(ledger(), implementation, { verifier, auth: auth as never }))
+        .toThrow(/one of bearer, bearer-optional, mtls, none/);
+    }
+  });
+
+  it('is not built when only an API key is offered, and open behind a connection scheme', async () => {
+    const keyed = ledger(false);
+    keyed.securitySchemes.push(f.createApiKeyScheme());
+    expect(() => restDispatcher(keyed, implementation)).toThrow(/only an API key/);
+
+    const behind = ledger(false);
+    behind.securitySchemes.push(f.createConnectionScheme());
+    expect((await call(restDispatcher(behind, implementation), '/record'))?.status).toBe(200);
+  });
+
   it('is not built for a guarded contract without a scheme, unless open is said', async () => {
     expect(() => restDispatcher(ledger(false), implementation)).toThrow(/no scheme/);
 

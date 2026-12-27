@@ -1100,6 +1100,23 @@ describe('who calls, over messaging', () => {
     return { outcome, asked, seen, audiences };
   }
 
+  it('does not serve a guarded contract where nobody checks the caller', async () => {
+    const start = async (...schemes: Array<ReturnType<typeof factory.createConnectionScheme>>) => {
+      const { flavor } = guardedPayments();
+      flavor.securitySchemes.clear();
+      flavor.securitySchemes.push(...schemes);
+      const server = new MqttOperationServer(flavor, { charge: () => 1 },
+        { clientFactory: testHarness().clientFactory, log: () => undefined });
+      await server.start();
+      await server.stop();
+    };
+
+    await expect(start()).rejects.toThrow(/no scheme/);
+    await expect(start(factory.createApiKeyScheme())).rejects.toThrow(/only an API key/);
+    await expect(start(factory.createMutualTlsScheme())).rejects.toThrow(/connection scheme says so/);
+    await expect(start(factory.createConnectionScheme())).resolves.toBeUndefined();
+  });
+
   it('carries the token for the flavor\'s audience in the envelope, and the caller with the role is served', async () => {
     const { outcome, asked, seen, audiences } = await call('shop:payment-writer');
 

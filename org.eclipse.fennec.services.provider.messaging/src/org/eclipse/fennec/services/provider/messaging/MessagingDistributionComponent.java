@@ -29,7 +29,7 @@ import java.util.logging.Logger;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
-import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.common.ServingModes;
 import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
 import org.eclipse.fennec.services.messaging.LinkSettings;
@@ -209,12 +209,8 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 		// that says who checks — never open by omission: the messaging
 		// broker on the connection (SECURITY.md §2, ConnectionScheme), or
 		// this node per call, from the token in the envelope (#345).
-		if (flavor.getSecuritySchemes().isEmpty() && flavor.getOperationFlavors().stream()
-				.anyMatch(op -> SecurityRequirements.demandsAuthentication(op.getOperation()))) {
-			throw new IllegalStateException((name == null ? flavor.getName() : name)
-					+ " demands authentication, and a " + route.protocol()
-					+ " flavor without a scheme cannot check it — not served");
-		}
+		// A certificate is shown to the messaging broker, not to this node.
+		ServingModes.checkOf(name == null ? flavor.getName() : name, flavor, false);
 		Connection connection = connect(route.broker(), route.exchange());
 		MessagingLink link = connection.link;
 		MessagingOperationDispatcher dispatcher = new MessagingOperationDispatcher(flavor, service,

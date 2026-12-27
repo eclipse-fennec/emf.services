@@ -187,7 +187,7 @@ class DdsrBrokerLifecycleMatrixTest {
 		Map<String, List<String>> leases() {
 			Map<String, List<String>> result = new java.util.TreeMap<>();
 			for (ServiceReference ref : broker.getAllServiceReferences(INTERFACE, null, null)) {
-				result.put(identityOf(ref), ref.getRegistration().getUsingSessions().stream()
+				result.put(identityOf(ref), broker.liveRegistration(ref).getUsingSessions().stream()
 						.map(ConsumerSession::getConsumerId).sorted().toList());
 			}
 			return result;

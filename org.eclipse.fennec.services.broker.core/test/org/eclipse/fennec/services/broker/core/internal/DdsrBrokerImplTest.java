@@ -505,7 +505,7 @@ class DdsrBrokerImplTest {
 		assertThat(refs).hasSize(1);
 		ServiceReference after = refs.get(0);
 		assertThat(after.getId()).as("same registration, same reference id").isEqualTo(before.getId());
-		assertThat(after.getRegistration().getUsingSessions()).as("leases survive a modification").hasSize(1);
+		assertThat(b.liveRegistration(after).getUsingSessions()).as("leases survive a modification").hasSize(1);
 		assertThat(stringProperty(after, "ddsr.impl.fingerprint")).as("im1 follows the endpoint").isNotEqualTo(im1Before);
 		assertThat(stringProperty(after, "ddsr.fingerprint")).as("sd1 unchanged").isEqualTo(stringProperty(before, "ddsr.fingerprint"));
 		assertThat(stringProperty(after, "region")).as("new property decorates the reference").isEqualTo("eu");
@@ -1078,7 +1078,8 @@ class DdsrBrokerImplTest {
 		assertThat(reg.isUnregistered()).isFalse();
 		assertThat(broker.getImplementationForReference(reg.getReference()))
 				.as("the reference must resolve back to the implementation it stands for")
-				.isSameAs(soleImpl(p));
+				.isNotSameAs(soleImpl(p))
+				.extracting(ServiceImplementation::getName).isEqualTo("impl");
 	}
 
 	@Test

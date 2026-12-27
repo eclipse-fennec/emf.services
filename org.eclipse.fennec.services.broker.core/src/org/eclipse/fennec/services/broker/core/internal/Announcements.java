@@ -13,11 +13,8 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Date;
 
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.ServiceEvent;
 import org.eclipse.fennec.services.ServiceEventType;
@@ -129,18 +126,11 @@ final class Announcements {
 			return null;
 		}
 		EcoreUtil.Copier copier = new EcoreUtil.Copier(false, false);
-		Collection<EObject> originals = new ArrayList<>();
-		originals.add(reference);
-		originals.add(provider);
-		originals.addAll(implementation.getServiceInterfaces());
-		copier.copyAll(originals);
+		ServiceProvider providerCopy = Detached.provider(provider, copier);
+		providerCopy.getImplementations().add((ServiceImplementation) copier.copy(implementation));
+		copier.copyAll(implementation.getServiceInterfaces());
+		ServiceReference referenceCopy = (ServiceReference) copier.copy(reference);
 		copier.copyReferences();
-
-		ServiceProvider providerCopy = (ServiceProvider) copier.get(provider);
-		ServiceImplementation implCopy = (ServiceImplementation) copier.get(implementation);
-		providerCopy.getImplementations().removeIf(other -> other != implCopy);
-
-		ServiceReference referenceCopy = (ServiceReference) copier.get(reference);
 		referenceCopy.setProvider(providerCopy);
 		return referenceCopy;
 	}

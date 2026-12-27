@@ -35,6 +35,9 @@ import org.eclipse.fennec.services.broker.core.LookupBackend;
  * when the consumer named a contract fingerprint, everything whose
  * contract is not exactly that one is dropped too.
  *
+ * <p>What goes out is a copy ({@link Detached}), made under the same
+ * read lock as the search.
+ *
  * <p>The cold step deliberately happens before the read lock is taken.
  * Bringing an entry back needs the write lock, and a read lock cannot
  * be upgraded — doing it inside would deadlock.
@@ -60,7 +63,8 @@ final class Lookups {
 		cold.touchAndRehydrate(interfaceName);
 		state.readLock().lock();
 		try {
-			return lookup.getServiceReference(interfaceName, null, null);
+			ServiceReference found = lookup.getServiceReference(interfaceName, null, null);
+			return found == null ? null : Detached.references(List.of(found)).get(0);
 		} finally {
 			state.readLock().unlock();
 		}
@@ -70,8 +74,8 @@ final class Lookups {
 		cold.touchAndRehydrate(interfaceName);
 		state.readLock().lock();
 		try {
-			return policies.withoutDraining(filterByRequestedFingerprint(
-					lookup.getServiceReferences(interfaceName, filter, capability), capability));
+			return Detached.references(policies.withoutDraining(filterByRequestedFingerprint(
+					lookup.getServiceReferences(interfaceName, filter, capability), capability)));
 		} finally {
 			state.readLock().unlock();
 		}
@@ -81,28 +85,29 @@ final class Lookups {
 		cold.touchAndRehydrate(interfaceName);
 		state.readLock().lock();
 		try {
-			return filterByRequestedFingerprint(
-					lookup.getAllServiceReferences(interfaceName, filter, capability), capability);
+			return Detached.references(filterByRequestedFingerprint(
+					lookup.getAllServiceReferences(interfaceName, filter, capability), capability));
 		} finally {
 			state.readLock().unlock();
 		}
 	}
+	/**
+	 * The implementation a reference was found with, as long as it is
+	 * registered: the answer of the lookup carries it, so it is not copied
+	 * a second time.
+	 */
 	ServiceImplementation getImplementationForReference(ServiceReference reference) {
-		if (reference == null) {
+		ServiceRegistration carried = reference == null ? null : reference.getRegistration();
+		if (carried == null) {
 			return null;
 		}
-		ServiceRegistration reg = reference.getRegistration();
-		if (reg == null) {
-			return null;
-		}
-		state.readLock().lock();
-		try {
-			// The transient link survives on a withdrawn pair (needed for
-			// event building and rollback) — the flag is what says "dead".
-			return reg.isUnregistered() ? null : reg.getImplementation();
-		} finally {
-			state.readLock().unlock();
-		}
+		return state.read(() -> {
+			ServiceRegistration live = state.registrationWithReferenceId(reference.getId());
+			if (live == null || live.isUnregistered()) {
+				return null;
+			}
+			return live == carried ? Detached.implementation(live.getImplementation()) : carried.getImplementation();
+		});
 	}
 	/**
 	 * Contract addressing (ACQUISITION.md §11.2): when the consumer's

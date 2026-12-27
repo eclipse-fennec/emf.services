@@ -13,6 +13,8 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
+import static org.eclipse.fennec.services.ServicesPackage.Literals.SERVICE_IMPLEMENTATION__REPLACES;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -670,7 +672,7 @@ final class Registrations implements Retirement, Republication {
 		// References to it would dangle, and a snapshot with one of those
 		// cannot be saved.
 		for (ServiceImplementation other : state.registry().getImplementations()) {
-			if (other.getReplaces() == implementation) {
+			if (BrokerState.unresolved(other, SERVICE_IMPLEMENTATION__REPLACES) == implementation) {
 				other.setReplaces(null);
 				change.undo(() -> other.setReplaces(implementation));
 			}

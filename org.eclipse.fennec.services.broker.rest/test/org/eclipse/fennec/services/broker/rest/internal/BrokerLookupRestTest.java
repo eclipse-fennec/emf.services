@@ -120,7 +120,7 @@ class BrokerLookupRestTest {
 	}
 
 	@Test
-	void theEnvelopeCarriesCopiesOfReferencesProvidersAndInterfacesNotTheLiveObjects() {
+	void theEnvelopeCarriesReferencesProvidersAndInterfaces() {
 		ServiceInterface payment = payment();
 		ServiceProvider provider = provider("payments", payment, FlavorKind.REST);
 		ServiceReference ref = reference("ref-1", provider);
@@ -131,9 +131,7 @@ class BrokerLookupRestTest {
 
 		assertThat(envelope.getName()).isEqualTo("lookup-result");
 		assertThat(envelope.getReferences()).hasSize(1);
-		ServiceReference copy = envelope.getReferences().get(0);
-		assertThat(copy.getId()).isEqualTo("ref-1");
-		assertThat(copy).as("the wire gets a copy, the registry keeps its objects").isNotSameAs(ref);
+		assertThat(envelope.getReferences().get(0).getId()).isEqualTo("ref-1");
 		assertThat(envelope.getProviders()).hasSize(1);
 		assertThat(envelope.getProviders().get(0).getImplementations()).hasSize(1);
 
@@ -145,37 +143,18 @@ class BrokerLookupRestTest {
 	}
 
 	@Test
-	void aProviderCopyCarriesOnlyTheImplementationsThatAreHits() throws IOException {
-		// Two versions under one provider: a drain hides the predecessor
-		// from lookups — it must not ride along inside the provider copy,
-		// and the consumer must be able to pair the one reference with the
-		// one implementation.
+	void aProviderFoundTwiceTravelsOnce() throws IOException {
 		ServiceInterface payment = payment();
 		ServiceProvider provider = provider("payments", payment, FlavorKind.REST);
-		ServiceImplementation v2 = ServicesFactory.eINSTANCE.createServiceImplementation();
-		v2.setName(provider.getImplementations().get(0).getName());
-		v2.setVersion("2.0.0");
-		v2.setImplementationId("org.example.Impl");
-		v2.getServiceInterfaces().add(payment);
-		provider.getImplementations().add(v2);
-		ServiceReference refV2 = reference("ref-v2", provider);
-		refV2.getRegistration().setImplementation(v2);
-		lookup.results.add(refV2);
-		lookup.resolves(refV2, v2);
-		v2.setReplaces(provider.getImplementations().get(0));
+		lookup.results.add(reference("ref-1", provider));
+		lookup.results.add(reference("ref-2", provider));
 
 		LocalServiceRegistry envelope = service.getServiceReferences("Payment", null, null, null, null);
 
-		assertThat(envelope.getReferences()).hasSize(1);
+		assertThat(envelope.getReferences()).hasSize(2);
 		assertThat(envelope.getProviders()).hasSize(1);
-		assertThat(envelope.getProviders().get(0).getImplementations())
-				.extracting(ServiceImplementation::getVersion)
-				.containsExactly("2.0.0");
-		assertThat(envelope.getProviders().get(0).getImplementations().get(0).getReplaces())
-				.as("a link to the pruned predecessor would be a dangling href")
-				.isNull();
 		assertThat(RestTestSupport.xml(resourceSets, new XmiBundle(answerRoots(envelope))))
-				.as("serializes").contains("version=\"2.0.0\"");
+				.as("serializes").contains("ref-2");
 	}
 
 	@Test

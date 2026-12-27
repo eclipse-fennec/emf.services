@@ -130,9 +130,9 @@ class DdsrBrokerSessionsTest {
 				.findFirst().orElseThrow();
 	}
 
-	/** The live registration behind a reference (transient in-process link). */
-	private static ServiceRegistration registrationOf(ServiceReference ref) {
-		return ref.getRegistration();
+	/** The live registration a reference stands for. */
+	private ServiceRegistration registrationOf(ServiceReference ref) {
+		return broker.liveRegistration(ref);
 	}
 
 	// ------------------------------------------------------------------

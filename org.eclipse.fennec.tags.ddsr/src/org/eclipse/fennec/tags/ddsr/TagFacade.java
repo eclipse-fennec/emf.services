@@ -22,18 +22,22 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
+import org.eclipse.fennec.services.common.CallGuard;
+import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.provider.rest.RestDispatcher;
 import org.eclipse.fennec.services.provider.rest.StreamAnswers;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
@@ -76,13 +80,14 @@ import jakarta.ws.rs.core.UriInfo;
  * {@code /consumers} exactly as the broker does, with only what the tag
  * covers. A consumer needs no code of its own — another broker URL.
  *
- * <p>Served from the broker's own documents, copied per tag and run by the
+ * <p>Served from the broker's own documents, run per tag by the
  * same {@link RestDispatcher} the generic distribution uses, so placement,
- * documents and stream frames are the broker's. Two things change in the
- * copy: only the reading operations are offered, and the role the broker's
- * documents ask for, {@code service-consumer}, becomes {@code tags-consumer}
- * — whoever holds only that sees the registry through tags and nothing
- * else. The facade itself reaches the broker in-process.
+ * documents and stream frames are the broker's. Two things differ: only
+ * the reading operations are offered, and the role asked for is not the
+ * broker's {@code service-consumer} but {@code tags-consumer} — whoever
+ * holds only that sees the registry through tags and nothing else. It is
+ * asked for before anything else is looked at. The facade itself reaches
+ * the broker in-process.
  *
  * <p>Who may see which tag is decided in front of this — by the gateway
  * and OPA, from the path ({@code /scoped/<tag>/…}). The facade decides
@@ -105,8 +110,8 @@ public class TagFacade {
 	/** The role whoever reads through the facade holds. */
 	public static final String ROLE = "tags-consumer";
 
-	/** The role the broker's consumer documents ask for, replaced in the copies. */
-	static final String BROKER_CONSUMER = "service-consumer";
+	/** The mode in which nobody is asked who they are. */
+	private static final String OPEN = "none";
 
 	@ObjectClassDefinition(name = "Fennec tag facade", description = "The broker's consumer API under a tag.")
 	public @interface Config {
@@ -125,7 +130,17 @@ public class TagFacade {
 			"events", new Served("broker-events-api.xmi", "BrokerEvents", Set.of("events")),
 			"catalog", new Served("broker-catalog-api.xmi", "BrokerCatalog", Set.of("listCatalog", "getCatalogEntry")));
 
+	/** One of the broker's documents, as the facade serves it; shared by all tags, and only read. */
+	private record Offer(RestFlavor flavor, String contract) {
+	}
+
 	private final TagService tags;
+
+	private final TagScopes scopes;
+
+	private final AutoCloseable changes;
+
+	private final Map<String, Offer> offers = new ConcurrentHashMap<>();
 
 	private final ScopedSessions sessions;
 
@@ -142,12 +157,6 @@ public class TagFacade {
 
 	private final String mode;
 
-	/** One dispatcher per tag and contract; the events one holds that tag's broadcast. */
-	private final Map<String, RestDispatcher> dispatchers = new ConcurrentHashMap<>();
-
-	/** Per tag: the references shown there, by its lookup or its events. */
-	private final Map<String, Set<String>> shown = new ConcurrentHashMap<>();
-
 	@Activate
 	public TagFacade(Config config, BundleContext context, @Reference TagService tags,
 			@Reference BrokerSessions sessions,
@@ -157,20 +166,29 @@ public class TagFacade {
 		this.resourceSets = resourceSets;
 		this.context = context;
 		this.mode = config.auth_mode();
+		this.scopes = new TagScopes(tags, this::build);
+		this.changes = tags.onChange(scopes::changed);
 		LOG.info("[Tags] the broker's consumer API under a tag: /" + SCOPED + "/<tag>/…, mode " + mode);
 	}
 
 	/** The facade goes: the event streams it still writes end with it. */
 	@Deactivate
 	void deactivate() {
-		dispatchers.values().forEach(RestDispatcher::close);
+		try {
+			changes.close();
+		} catch (Exception closeFailure) {
+			LOG.log(Level.FINE, "[Tags] closing a subscription failed", closeFailure);
+		}
+		scopes.close();
+		held.values().forEach(this::giveBack);
 	}
 
 	@GET
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
 	public void get(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
 			@Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
-		StreamAnswers.send(dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
+		Response refused = refusal();
+		StreamAnswers.send(refused != null ? refused : scopes.dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
 	}
 
 	@PUT
@@ -179,53 +197,79 @@ public class TagFacade {
 	@Produces(MediaType.APPLICATION_XML)
 	public Response putSession(@PathParam("tag") String tag, @PathParam("consumerId") String consumerId,
 			InputStream entity) throws IOException {
-		return sessions.put(consumerId, entity);
+		Response refused = refusal();
+		return refused != null ? refused : sessions.put(consumerId, entity);
 	}
 
 	@GET
 	@Path("{tag: .+?}/consumers/{consumerId}")
 	@Produces(MediaType.APPLICATION_XML)
 	public Response getSession(@PathParam("tag") String tag, @PathParam("consumerId") String consumerId) {
-		return sessions.get(consumerId);
+		Response refused = refusal();
+		return refused != null ? refused : sessions.get(consumerId);
 	}
 
 	@DELETE
 	@Path("{tag: .+?}/consumers/{consumerId}")
 	@Produces(MediaType.APPLICATION_XML)
 	public Response deleteSession(@PathParam("tag") String tag, @PathParam("consumerId") String consumerId) {
-		return sessions.delete(consumerId);
+		Response refused = refusal();
+		return refused != null ? refused : sessions.delete(consumerId);
 	}
 
 	// ------------------------------------------------------------------
 
-	private RestDispatcher dispatcher(String tag, String api) {
-		return dispatchers.computeIfAbsent(tag + " " + api, key -> build(tag, api));
+	/** The role, before the tag: who may not use the facade learns nothing about the tree. {@code null} to go on. */
+	private Response refusal() {
+		if (OPEN.equals(mode)) {
+			return null;
+		}
+		Principal caller = CallPrincipal.current();
+		return CallGuard.check("this", List.of(ROLE), caller == null ? null : caller.getScopes())
+				.map(refused -> refused.unauthenticated()
+						? Response.status(refused.status()).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build()
+						: Response.status(refused.status()).entity(refused.reason()).type(MediaType.TEXT_PLAIN)
+								.build())
+				.orElse(null);
 	}
 
-	private RestDispatcher build(String tag, String api) {
-		Served served = SERVED.get(api);
+	private RestDispatcher build(String api, String tag, Set<String> shown) {
+		Offer offer = offers.get(api);
+		if (offer == null) {
+			offer = offer(SERVED.get(api));
+			offers.put(api, offer);
+		}
+		Supplier<Object> broker = brokerImplementation(offer.contract());
+		Object implementation = switch (api) {
+			case "references" -> new ScopedLookup(broker, tags, tag, shown);
+			case TagScopes.EVENTS -> new ScopedEvents(broker, tags, tag, shown);
+			default -> new ScopedCatalog(broker, tags, tag);
+		};
+		return RestDispatcher.serving(offer.flavor(), implementation, offer.contract() + " under " + tag, resourceSets,
+				mode);
+	}
+
+	private Offer offer(Served served) {
 		List<EObject> roots = document(served.document());
 		ServiceProvider provider = (ServiceProvider) roots.get(0);
 		ServiceInterface contract = (ServiceInterface) roots.get(1);
 		RestFlavor flavor = (RestFlavor) provider.getImplementations().get(0).getFlavors().get(0);
 		flavor.getOperationFlavors().removeIf(operationFlavor -> !(operationFlavor instanceof RestOperationFlavor rest)
 				|| rest.getOperation() == null || !served.operations().contains(rest.getOperation().getName()));
+		// The role is asked for in one place, refusal(), and it is another
+		// one than the broker's: what the document demands is not held
+		// against the caller a second time.
+		List<EObject> demands = new ArrayList<>();
 		for (TreeIterator<EObject> all = contract.eAllContents(); all.hasNext();) {
 			if (all.next() instanceof SecurityRequirement requirement) {
-				requirement.getScopes().replaceAll(scope -> BROKER_CONSUMER.equals(scope) ? ROLE : scope);
+				demands.add(requirement);
 			}
 		}
-		Set<String> shownHere = shown.computeIfAbsent(tag, t -> ConcurrentHashMap.newKeySet());
-		Supplier<Object> broker = brokerImplementation(served.contract());
-		Object implementation = switch (api) {
-			case "references" -> new ScopedLookup(broker, tags, tag, shownHere);
-			case "events" -> new ScopedEvents(broker, tags, tag, shownHere);
-			default -> new ScopedCatalog(broker, tags, tag);
-		};
-		return RestDispatcher.serving(flavor, implementation, contract.getName() + " under " + tag, resourceSets, mode);
+		EcoreUtil.removeAll(demands);
+		return new Offer(flavor, contract.getName());
 	}
 
-	/** The broker's own document, read anew: every tag gets a copy of its own. */
+	/** The broker's own document, as a copy of the facade's. */
 	private List<EObject> document(String name) {
 		for (Bundle bundle : context.getBundles()) {
 			if ("org.eclipse.fennec.services.broker.rest".equals(bundle.getSymbolicName())) {
@@ -261,7 +305,12 @@ public class TagFacade {
 					return null;
 				}
 				Object service = context.getService(found[0]);
-				held.put(contract, new Held(found[0], service));
+				if (service != null) {
+					Held before = held.put(contract, new Held(found[0], service));
+					if (before != null) {
+						giveBack(before);
+					}
+				}
 				return service;
 			} catch (InvalidSyntaxException impossible) {
 				throw new IllegalStateException(impossible);
@@ -269,4 +318,11 @@ public class TagFacade {
 		};
 	}
 
+	private void giveBack(Held one) {
+		try {
+			context.ungetService(one.reference());
+		} catch (IllegalStateException stopped) {
+			LOG.log(Level.FINE, "[Tags] the bundle is stopped, its services are given back already", stopped);
+		}
+	}
 }

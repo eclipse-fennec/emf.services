@@ -15,6 +15,7 @@ package org.eclipse.fennec.tags.ddsr;
 
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -22,8 +23,8 @@ import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.exception.CatalogEntryNotFound;
+import org.eclipse.fennec.services.fingerprint.ServiceDescriptionFingerprint;
 import org.eclipse.fennec.tags.service.TagService;
 
 /**
@@ -63,32 +64,55 @@ public final class ScopedCatalog {
 		// case the access checklist found, #282).
 		Set<ServiceImplementation> all = new LinkedHashSet<>(copy.getImplementations());
 		copy.getProviders().forEach(provider -> all.addAll(provider.getImplementations()));
+		Set<ServiceImplementation> hidden = new HashSet<>();
+		Set<ServiceInterface> served = new HashSet<>();
 		for (ServiceImplementation implementation : all) {
-			String provider = implementation.eContainer() instanceof ServiceProvider owner ? owner.getName() : null;
-			ScopedLookup.keep(implementation,
-					contract -> provider != null && visible.implementation(provider, contract));
-		}
-		copy.getImplementations().removeIf(implementation -> implementation.getServiceInterfaces().isEmpty());
-		copy.getProviders().forEach(provider -> provider.getImplementations()
-				.removeIf(implementation -> implementation.getServiceInterfaces().isEmpty()));
-		copy.getProviders().removeIf(provider -> provider.getImplementations().isEmpty());
-		Set<String> served = new HashSet<>();
-		for (ServiceImplementation implementation : copy.getImplementations()) {
-			for (ServiceInterface contract : implementation.getServiceInterfaces()) {
-				served.add(contract.getName());
+			Set<ServiceInterface> contracts = visible.contractsOf(implementation);
+			ScopedLookup.keep(implementation, contracts);
+			served.addAll(contracts);
+			if (contracts.isEmpty()) {
+				hidden.add(implementation);
 			}
 		}
-		copy.getCatalog().removeIf(contract -> !visible.contract(contract.getName())
-				&& !served.contains(contract.getName()));
+		copy.getImplementations().removeAll(hidden);
+		copy.getProviders().forEach(provider -> provider.getImplementations().removeAll(hidden));
+		copy.getProviders().removeIf(provider -> provider.getImplementations().isEmpty());
+		// A successor names what it replaces; a version that is not shown is
+		// not in this document, and a reference to it could not be written.
+		for (ServiceImplementation implementation : all) {
+			if (hidden.contains(implementation.getReplaces())) {
+				implementation.setReplaces(null);
+			}
+		}
+		copy.getCatalog().removeIf(contract -> !visible.contract(contract) && !served.contains(contract));
 		return copy;
 	}
 
+	/**
+	 * One contract. Of several versions the one asked for has to be shown
+	 * here, not just one of the same name; asked for by name only, a
+	 * version that is shown answers.
+	 */
 	public ServiceInterface getCatalogEntry(String name, String fingerprint) throws Throwable {
+		Set<String> shown = new LinkedHashSet<>();
 		for (ServiceInterface contract : listCatalog().getCatalog()) {
-			if (contract.getName().equals(name)) {
-				return (ServiceInterface) ScopedLookup.call(broker.get(), "getCatalogEntry", name, fingerprint);
+			if (contract.getName() != null && contract.getName().equals(name)) {
+				shown.add(ServiceDescriptionFingerprint.fingerprint(contract));
+			}
+		}
+		if (!shown.isEmpty()) {
+			ServiceInterface entry = entry(name, fingerprint);
+			if (entry != null && shown.contains(ServiceDescriptionFingerprint.fingerprint(entry))) {
+				return entry;
+			}
+			if (fingerprint == null || fingerprint.isBlank()) {
+				return entry(name, List.copyOf(shown).get(shown.size() - 1));
 			}
 		}
 		throw new CatalogEntryNotFound("no catalog entry named '" + name + "' under '" + tag + "'");
+	}
+
+	private ServiceInterface entry(String name, String fingerprint) throws Throwable {
+		return (ServiceInterface) ScopedLookup.call(broker.get(), "getCatalogEntry", name, fingerprint);
 	}
 }

@@ -13,6 +13,8 @@
 
 package org.eclipse.fennec.tags.ddsr;
 
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -75,8 +77,9 @@ public final class ScopedEvents implements BroadcastReceivers {
 
 			@Override
 			public void onNext(ServiceEvent event) {
-				if (heard(event)) {
-					subscriber.onNext(trimmed(event));
+				ServiceEvent mine = narrowed(event);
+				if (mine != null) {
+					subscriber.onNext(mine);
 				} else {
 					// Not this receiver's: the demand it stood for is still open.
 					upstream.request(1);
@@ -95,45 +98,48 @@ public final class ScopedEvents implements BroadcastReceivers {
 		});
 	}
 
-	private boolean heard(ServiceEvent event) {
+	/** The event as this tag may show it, or {@code null} when it is not this tag's. */
+	private ServiceEvent narrowed(ServiceEvent event) {
 		String id = event.getReference() == null ? null : event.getReference().getId();
 		if (id == null) {
-			return false;
+			return null;
+		}
+		ServiceProvider provider = event.getReference().getProvider();
+		Map<ServiceImplementation, Set<ServiceInterface>> contracts = new LinkedHashMap<>();
+		if (provider != null) {
+			Visibility visible = Visibility.under(tags, tag);
+			for (ServiceImplementation implementation : provider.getImplementations()) {
+				contracts.put(implementation, visible.contractsOf(implementation));
+			}
 		}
 		ServiceEventType type = event.getType();
 		if (type == ServiceEventType.REGISTERED || type == ServiceEventType.MODIFIED) {
-			if (visible(event)) {
-				announced.add(id);
-				return true;
+			if (contracts.values().stream().allMatch(Set::isEmpty)) {
+				return null;
 			}
-			return false;
+			announced.add(id);
+		} else if (type == ServiceEventType.UNREGISTERING || type == ServiceEventType.RETIRED) {
+			if (!announced.remove(id)) {
+				return null;
+			}
+		} else if (!announced.contains(id)) {
+			return null;
 		}
-		if (type == ServiceEventType.UNREGISTERING || type == ServiceEventType.RETIRED) {
-			return announced.remove(id);
-		}
-		return announced.contains(id);
+		return trimmed(event, provider, contracts);
 	}
 
 	/**
-	 * The event as this tag may show it: an implementation names only the
-	 * contracts it is visible for here (#282). The broker hands every
-	 * receiver the same event document, so what is trimmed is a copy of
-	 * its own — and only where there is something to trim.
+	 * An implementation names only the contracts it is visible for here
+	 * (#282). The broker hands every receiver the same event document, so
+	 * what is trimmed is a copy of its own — and only where there is
+	 * something to trim.
 	 */
-	private ServiceEvent trimmed(ServiceEvent event) {
-		if (event.getReference() == null || !(event.getReference().getProvider() instanceof ServiceProvider provider)) {
-			return event;
-		}
-		Visibility visible = Visibility.under(tags, tag);
+	private static ServiceEvent trimmed(ServiceEvent event, ServiceProvider provider,
+			Map<ServiceImplementation, Set<ServiceInterface>> visible) {
 		Set<ServiceInterface> contracts = new LinkedHashSet<>();
-		boolean hidden = false;
-		for (ServiceImplementation implementation : provider.getImplementations()) {
-			for (ServiceInterface contract : implementation.getServiceInterfaces()) {
-				contracts.add(contract);
-				hidden |= !visible.implementation(provider.getName(), contract.getName());
-			}
-		}
-		if (!hidden) {
+		visible.keySet().forEach(implementation -> contracts.addAll(implementation.getServiceInterfaces()));
+		if (visible.entrySet().stream()
+				.allMatch(one -> one.getValue().containsAll(one.getKey().getServiceInterfaces()))) {
 			return event;
 		}
 		Copier copier = new Copier();
@@ -142,25 +148,15 @@ public final class ScopedEvents implements BroadcastReceivers {
 		copier.copy(provider);
 		copier.copyAll(contracts);
 		copier.copyReferences();
-		ServiceProvider providerCopy = (ServiceProvider) copier.get(provider);
-		ScopedLookup.trim(copy.getReference(), contract -> visible.implementation(providerCopy.getName(), contract));
-		for (ServiceImplementation implementation : providerCopy.getImplementations()) {
-			ScopedLookup.keep(implementation, contract -> visible.implementation(providerCopy.getName(), contract));
-		}
+		Set<String> names = new HashSet<>();
+		visible.forEach((implementation, shown) -> {
+			names.addAll(ScopedLookup.names(shown));
+			Set<ServiceInterface> shownCopies = new HashSet<>();
+			shown.forEach(contract -> shownCopies.add((ServiceInterface) copier.get(contract)));
+			ScopedLookup.keep((ServiceImplementation) copier.get(implementation), shownCopies);
+		});
+		ScopedLookup.trim(copy.getReference(), names);
 		return copy;
-	}
-
-	private boolean visible(ServiceEvent event) {
-		if (!(event.getReference().getProvider() instanceof ServiceProvider provider)) {
-			return false;
-		}
-		Visibility visible = Visibility.under(tags, tag);
-		for (ServiceImplementation implementation : provider.getImplementations()) {
-			if (visible.implementation(implementation)) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	@Override

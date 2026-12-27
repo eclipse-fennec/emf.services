@@ -125,6 +125,15 @@ class RestDispatcherSecurityTest {
 	}
 
 	@Test
+	void aValueThatIsNoModeIsNotServedAtAll() {
+		for (Object typed : new Object[] { "Bearer", "oauth", new String[] { "bearer" } }) {
+			assertThatThrownBy(() -> ServedSecurity.enforcedByConfiguration("Payment", flavor(), typed))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("bearer, bearer-optional, mtls, none");
+		}
+	}
+
+	@Test
 	void openHasToBeSaid() {
 		assertThat(ServedSecurity.enforcedByConfiguration("Payment", flavor(), "none")).isFalse();
 	}

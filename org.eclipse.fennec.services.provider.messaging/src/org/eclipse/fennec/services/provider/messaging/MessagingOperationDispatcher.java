@@ -305,7 +305,7 @@ public final class MessagingOperationDispatcher {
 	 * <p>Only a flavor that names a bearer scheme is checked here. Without
 	 * one, identity is the messaging broker's business, on the connection
 	 * (SECURITY.md §2, {@code ConnectionScheme}), and serving refuses a
-	 * guarded contract under a flavor that names no scheme at all. With
+	 * guarded contract under a flavor that names neither. With
 	 * one, the token travels in the envelope; a token that does not verify
 	 * is a 401 whatever the operation asks, as over REST, and the decision
 	 * on the principal is {@link CallGuard}'s, the same every path makes.

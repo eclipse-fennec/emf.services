@@ -223,9 +223,9 @@ provider builds its own:
    effective requirement — `401` without a principal, `403` naming the
    missing scopes — and a served contract that demands authentication
    is not deployed without a verifier, rather than served open. Over
-   MQTT a call carries no credential of its own (§2, `ConnectionScheme`),
-   so a guarded contract is served only under a flavor that names a
-   scheme. A JAX-RS resource — generated or written by hand — states
+   MQTT and AMQP the same is decided per call from the token in the
+   envelope (§4, below), or left to the messaging broker where the flavor
+   says so with a `ConnectionScheme`. A JAX-RS resource — generated or written by hand — states
    who may call in the Jakarta annotations, and
    `RolesAllowedFeature` (`…security.jwt`) holds it to them on every
    application of a bearer mode, read as the model means them:
@@ -559,7 +559,25 @@ realm roles, so roles and requirement names meet without a mapping.
 rule; `effectiveRequirement` / `demandsAuthentication` / `bearerScheme`
 in `@ddsr/client` are its twin.
 
-**Serving.** `RestDispatcher` checks right after routing, before the
+**Serving.** Whether a contract that demands a caller may be served, and
+who checks, is one decision (`ServingModes` in the api bundle,
+`callerCheckOf` and `statedMode` in `@ddsr/client`), the same for REST,
+MQTT, AMQP and RSA, in both languages:
+
+| The flavor offers | REST | MQTT, AMQP |
+| --- | --- | --- |
+| a `BearerTokenScheme` | the node checks the token | the node checks the token |
+| a `MutualTlsScheme` | the node checks the certificate | not served: the node never sees the certificate |
+| a `ConnectionScheme` | whatever is in front checks | the messaging broker checks |
+| only an `ApiKeyScheme`, or nothing | not served | not served |
+
+The mode of a configuration (`fennec.auth`, `auth` in TypeScript) is
+`bearer`, `bearer-optional`, `mtls` or `none`. Any other value, a different
+spelling or several values included, is refused with a message that lists
+the four, and the contract is not served. Open is only what says `none` or
+names a `ConnectionScheme`.
+
+`RestDispatcher` checks right after routing, before the
 body is read, and only in an application of a bearer mode — mode none
 passes requirements over, as the deployment's explicit choice of an
 open node, and says so once. How a served contract gets its mode:

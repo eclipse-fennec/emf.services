@@ -15,8 +15,10 @@ package org.eclipse.fennec.services.client.messaging.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -97,6 +99,21 @@ class SharedLinksTest {
 		assertThat(next.link()).isNotSameAs(late.link());
 		late.close();
 		assertThat(closed).containsExactly("link 1");
+	}
+
+	@Test
+	@DisplayName("while one is opened, another thread takes its own, and one of them stays")
+	void openedOutsideTheLock() {
+		links.begin(before);
+		Use<String> call = links.take(before, BROKER, () -> {
+			// What a service listener hook does: other code calls, too.
+			assertThat(CompletableFuture.supplyAsync(() -> links.take(before, BROKER, open).link()))
+					.succeedsWithin(Duration.ofSeconds(5)).isEqualTo("link 1");
+			return "late";
+		});
+
+		assertThat(call.link()).isEqualTo("link 1");
+		assertThat(closed).containsExactly("late");
 	}
 
 	@Test

@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.provider.rest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -192,6 +193,22 @@ class RestDispatcherBodyTest {
 
 		assertThat(response.getStatus()).isEqualTo(200);
 		assertThat(probe.received).isEqualTo("just a string");
+	}
+
+	@Test
+	void a_body_nobody_asked_for_is_read_to_its_end() throws IOException {
+		RestFlavor flavor = contract(false);
+		RestOperationFlavor store = (RestOperationFlavor) flavor.getOperationFlavors().get(0);
+		((RestParameterBinding) store.getParameterBindings().get(0)).setBinding(ParameterBinding.QUERY);
+		RestDispatcher dispatcher = new RestDispatcher(flavor, () -> new OneService(probe), "Store",
+				new ResourceSetObjects());
+		InputStream entity = new ByteArrayInputStream(new byte[10]);
+
+		Response response = dispatcher.dispatch("POST", "/store", name -> List.of("asked"), name -> null, entity);
+
+		assertThat(response.getStatus()).isEqualTo(200);
+		assertThat(probe.received).isEqualTo("asked");
+		assertThat(entity.available()).as("left unread, and the connection is closed").isZero();
 	}
 
 	@Test

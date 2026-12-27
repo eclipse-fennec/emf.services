@@ -141,9 +141,13 @@ The HTTP client does nothing on its own. **It follows no redirect:** a
 address the flavor did not name. **It sends a `POST` once:** a connection
 that ends without an answer fails the call, because the provider may have
 carried it out ([Client framework](CLIENT_FRAMEWORK_GUIDE.md#looking-up-and-calling)).
-For that a `POST` always has a body, an empty one of type
-`application/octet-stream` where the operation has none, and it travels
-in chunks.
+
+On Jersey, start the JVM with **`-Dsun.net.http.retryPost=false`**, as the
+launches here do. The JDK's HTTP client otherwise sends a `POST` again by
+itself when a connection ends. Without the option every `POST` travels in
+chunks instead, an empty body where the operation has none, which the JDK
+does not repeat; that costs up to two milliseconds per call, and of a
+`401` only the status is left. SJRWS with its Apache client needs neither.
 
 **The transport needs this configuration to exist at all** — an empty
 one is enough for a node that takes every default. Without it there is

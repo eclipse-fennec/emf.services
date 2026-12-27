@@ -200,6 +200,27 @@ prefix.
 | S-9 | Narrow: messaging with a small window and a small buffer (30), streams beside single calls. This setup found the most in Gecko Messaging | losses, hanging calls, rate |
 | S-8 | Beyond the limit | quick refusal, and normal work afterwards |
 
+### Result
+
+Calls between two Java nodes over RSA and REST (S-3 in part, S-4 streams),
+Jersey on Java 21, variants alternating, compared with the state before the
+review; answers per second:
+
+| Call | Callers | Before | After |
+|---|---|---|---|
+| a small `POST`, two rounds | 1 | 632–697 | 554–634 |
+| | 16 | 2276–2449 | 2096–2172 |
+| a model object, two rounds | 1 | 539–692 | 532–581 |
+| | 16 | 1896–2056 | 1704–2073 |
+| a list of models as the answer, three rounds | 16 | 1221–1373 | 1461–1593 |
+| a stream of 1000 values, three rounds | 16 | 98–106 | 105–107 |
+
+The first run found what no functional test had shown. Sending a `POST` only
+once had halved the rate of small calls, and one call in some thousand failed,
+because the provider did not read the end of a body it had no use for. The
+first is solved by a JVM option ([Transports](TRANSPORTS.md)), without which
+small calls stay at that half; the second at the provider.
+
 ## 6. Coming and going
 
 Under load, order and moment at random with a printed seed, two different

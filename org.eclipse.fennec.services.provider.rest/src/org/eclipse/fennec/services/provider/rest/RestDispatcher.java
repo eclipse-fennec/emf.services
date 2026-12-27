@@ -971,6 +971,9 @@ public class RestDispatcher {
 		return Optional.empty();
 	}
 
+	/** How much of a body nobody asked for is read. */
+	private static final int IGNORED_BYTES = 8192;
+
 	/**
 	 * The payload, as the parameter bound to {@code BODY} declares it.
 	 *
@@ -986,7 +989,14 @@ public class RestDispatcher {
 			return entity == null ? null : invocationBody(operationFlavor, entity, large);
 		}
 		Parameter bound = RestArguments.bodyParameter(operationFlavor);
-		if (bound == null || entity == null) {
+		if (entity == null) {
+			return null;
+		}
+		if (bound == null) {
+			// To its end all the same: an answer that overtakes the end of
+			// its request makes the HTTP server close the connection, and
+			// the next call on it is lost.
+			entity.readNBytes(IGNORED_BYTES);
 			return null;
 		}
 		if (bound.getEType() instanceof EClass expected) {

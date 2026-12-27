@@ -28,17 +28,22 @@ src=${^src},src-gen,src-gen-rest,src-gen-publisher
 	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.api;version=snapshot,\
 	org.eclipse.fennec.services.client.java;version=snapshot,\
+	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
 	org.osgi.service.metatype.annotations;version=latest,\
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.service.cm;version=latest,\
+	org.osgi.service.condition;version=latest,\
 	org.osgi.service.component.annotations;version=latest,\
 	org.osgi.service.component;version=latest,\
 	org.osgi.service.jakartars;version=latest,\
 	jakarta.annotation-api;version=latest
 
-# Plain JUnit: the test reads what the generator wrote into src-gen. It is the
-# net under the generator's quietest failure — a template it cannot use
-# produces no file and no diagnostic, and the build stays green.
+# Plain JUnit. Most tests read what the generator wrote into src-gen. The one
+# with contracts of its own (GeneratedCodeTest) runs the generator itself: the
+# bnd plugin is a jar with everything in it and works on a class path as well.
 -testpath: \
+	org.eclipse.fennec.m2x.m2t.generator;version=latest,\
+	org.osgi.dto;version=latest,\
 	${junit},\
 	junit-platform-launcher;version=latest,\
 	org.eclipse.fennec.services.xmi.codec;version=snapshot,\

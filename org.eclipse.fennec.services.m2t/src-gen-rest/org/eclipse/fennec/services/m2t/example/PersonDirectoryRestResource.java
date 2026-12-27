@@ -9,17 +9,19 @@
  */
 package org.eclipse.fennec.services.m2t.example;
 
-import jakarta.ws.rs.Path;
 import jakarta.annotation.security.RolesAllowed;
-import jakarta.ws.rs.core.GenericEntity;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import java.util.List;
+import org.eclipse.fennec.services.common.UndeclaredFailures;
 import org.eclipse.fennec.services.examples.model.ddsrexample.Person;
-import jakarta.ws.rs.core.Response;
+import org.eclipse.fennec.services.invocation.ResultDocument;
+import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ServiceScope;
@@ -63,11 +65,11 @@ public class PersonDirectoryRestResource {
 			Person result = service.get(id);
 			return result == null
 					? Response.noContent().build()
-					: Response.ok(result).build();
+					: Response.ok(ResultDocument.needsSiblings(result) ? new XmiBundle(ResultDocument.roots(result)) : result).build();
 		} catch (PersonNotFoundException failure) {
 			return Response.status(404).entity(failure.getMessage()).build();
 		} catch (RuntimeException failure) {
-			return Response.serverError().entity(failure.getMessage()).build();
+			return Response.serverError().entity(UndeclaredFailures.told("get", failure)).build();
 		}
 	}
 
@@ -89,9 +91,9 @@ public class PersonDirectoryRestResource {
 			List<Person> result = service.list(offset, limit);
 			return result == null || result.isEmpty()
 					? Response.noContent().build()
-					: Response.ok(new GenericEntity<List<Person>>(result) { }).build();
+					: Response.ok(new XmiBundle(ResultDocument.rootsOfAll(result))).build();
 		} catch (RuntimeException failure) {
-			return Response.serverError().entity(failure.getMessage()).build();
+			return Response.serverError().entity(UndeclaredFailures.told("list", failure)).build();
 		}
 	}
 }

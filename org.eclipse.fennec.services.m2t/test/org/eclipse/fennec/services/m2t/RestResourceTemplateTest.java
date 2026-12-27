@@ -76,7 +76,9 @@ class RestResourceTemplateTest {
 		assertThat(source)
 				.as("every method, whether the contract declares errors or not")
 				.contains("} catch (RuntimeException failure) {\n"
-						+ "\t\t\treturn Response.serverError().entity(failure.getMessage()).build();");
+						+ "\t\t\treturn Response.serverError().entity(UndeclaredFailures.told(\"get\", failure)).build();")
+				.as("the reason stays with the provider")
+				.doesNotContain("serverError().entity(failure");
 		assertThat(source.split("catch \\(RuntimeException").length - 1)
 				.as("one catch-all per operation")
 				.isEqualTo(2);

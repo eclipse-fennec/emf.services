@@ -24,6 +24,11 @@ eType is a proxy, and a proxy has no name to generate from.
 
 [template public main(binding : JavaBinding)]
 [for (service : ServiceInterface | binding.serviceInterfaces)]
+[for (refused : String | contractRefusals(binding, service))]
+[file (refusalFile(refused), false)]
+[/file]
+[/for]
+[if (contractRefusals(binding, service)->isEmpty())]
 [file (sourcePath(binding, service.name), false)]
 [for (line : String | preamble(binding))]
 [line/]
@@ -34,7 +39,7 @@ import [imported/];
 [/for]
 
 /**
- * [service.description/]
+ * [contractDoc(service)/]
  *
  * <p>Generated from the {@code [service.name/]} contract, version
  * [service.version/]. Do not edit — change the contract instead.
@@ -50,7 +55,7 @@ public interface [service.name/] {
 	 * [line/]
 [/for]
 	 */
-	[broadcastAnnotation(operation)/][returnType(binding, operation)/] [operation.name/]([for (parameter : Parameter | operation.parameters->sortedBy(p | p.index)) separator(', ')][slotType(binding, parameter)/] [parameter.name/][/for])[if (operation.exceptions->notEmpty())] throws [for (raised : ServiceException | operation.exceptions->sortedBy(e | e.name)) separator(', ')][simpleName(exceptionType(binding, raised))/][/for][/if];
+	[broadcastAnnotation(operation)/][returnType(binding, operation)/] [operation.name/]([for (parameter : Parameter | operation.parameters->sortedBy(p | p.index)) separator(', ')][slotType(binding, parameter)/] [parameterName(parameter)/][/for])[if (operation.exceptions->notEmpty())] throws [for (raised : ServiceException | operation.exceptions->sortedBy(e | e.name)) separator(', ')][simpleName(exceptionType(binding, raised))/][/for][/if];
 [/for]
 }
 [/file]
@@ -60,7 +65,9 @@ public interface [service.name/] {
 [line/]
 [/for]
 
-import java.util.Map;
+[for (imported : String | constantImports(raised))]
+import [imported/];
+[/for]
 
 /**
  * [exceptionDoc(raised)/]
@@ -78,7 +85,7 @@ public class [simpleName(exceptionType(binding, raised))/] extends Exception {
 	 * every occurrence — a value that differed per occurrence could not be
 	 * part of the contract, and the sd1 fingerprint hashes these.
 	 */
-	private static final Map<String, Object> PROPERTIES = Map.of([for (constant : Property | raised.properties->sortedBy(f | f.name)) separator(', ')]"[constant.name/]", [propertyLiteral(constant)/][/for]);
+	private static final Map<String, Object> PROPERTIES = Map.ofEntries([for (constant : Property | raised.properties->sortedBy(f | f.name)) separator(', ')]Map.entry([javaString(constant.name)/], [propertyLiteral(constant)/])[/for]);
 
 	public [simpleName(exceptionType(binding, raised))/](String message) {
 		super(message);
@@ -94,6 +101,7 @@ public class [simpleName(exceptionType(binding, raised))/] extends Exception {
 }
 [/file]
 [/for]
+[/if]
 [/for]
 [file (sourcePath(binding, 'package-info'), false)]
 [for (line : String | headerLines(binding))]
@@ -109,6 +117,10 @@ public class [simpleName(exceptionType(binding, raised))/] extends Exception {
 package [binding.targetPackage/];
 [/file]
 [/template]
+
+[query public constantImports(raised : ServiceException) : Sequence(String) =
+	(if raised.properties->exists(p | p.oclIsKindOf(StringListProperty)) then Sequence{'java.util.List'} else Sequence{} endif)
+		->append('java.util.Map') /]
 
 [comment]A stream every receiver shares (#252): the interface says so, and with what a receiver may lose.[/comment]
 [comment]
@@ -132,7 +144,7 @@ only shape that cannot leave a stray blank line in the comment.
 [query public javadoc(binding : JavaBinding, operation : ServiceOperation) : Sequence(String) =
 	Sequence{operationDoc(operation)}
 		->union(operation.parameters->sortedBy(p | p.index)
-			->collect(p | '@param '.concat(p.name).concat(' ').concat(paramDoc(p))))
+			->collect(p | '@param '.concat(parameterName(p)).concat(' ').concat(paramDoc(p))))
 		->union(returnDoc(operation))
 		->union(operation.exceptions->sortedBy(e | e.name)
 			->collect(e | '@throws '.concat(simpleName(exceptionType(binding, e))).concat(' ').concat(exceptionDoc(e))))
@@ -142,17 +154,21 @@ only shape that cannot leave a stray blank line in the comment.
 Every description is read from its owner, never handed to a query as a string:
 an unset description is null, and a query called with null evaluates invalid.
 [/comment]
+[query public contractDoc(service : ServiceInterface) : String =
+	if service.description.oclIsUndefined() then 'The '.concat(service.name).concat(' contract.')
+	else commentText(service.description) endif /]
+
 [query public operationDoc(operation : ServiceOperation) : String =
-	if operation.description.oclIsUndefined() then '' else operation.description endif /]
+	if operation.description.oclIsUndefined() then '' else commentText(operation.description) endif /]
 
 [query public exceptionDoc(raised : ServiceException) : String =
-	if raised.description.oclIsUndefined() then '' else raised.description endif /]
+	if raised.description.oclIsUndefined() then '' else commentText(raised.description) endif /]
 
 [query public paramDoc(parameter : Parameter) : String =
-	(if parameter.description.oclIsUndefined() then '' else parameter.description endif)
+	(if parameter.description.oclIsUndefined() then '' else commentText(parameter.description) endif)
 		.concat(if parameter.optional
 			then (if parameter.defaultValue.oclIsUndefined() then ' Optional.'
-				else ' Optional, defaults to {@code '.concat(parameter.defaultValue).concat('}.') endif)
+				else ' Optional, defaults to {@code '.concat(commentText(parameter.defaultValue)).concat('}.') endif)
 			else '' endif) /]
 
 [comment]
@@ -163,4 +179,4 @@ name is information even without a description.
 [query public returnDoc(operation : ServiceOperation) : Sequence(String) =
 	if operation.returnValue.oclIsUndefined() then Sequence{}
 	else if operation.returnValue.description.oclIsUndefined() then Sequence{}
-	else Sequence{'@return '.concat(operation.returnValue.description)} endif endif /]
+	else Sequence{'@return '.concat(commentText(operation.returnValue.description))} endif endif /]

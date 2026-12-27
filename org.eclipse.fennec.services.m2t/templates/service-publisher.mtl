@@ -15,16 +15,17 @@ Contributors:
 The announcement of one implementation, as a component a provider owns.
 
 A contract can be served AND announced without any code at all — a factory
-configuration of the generic REST or MQTT distribution does both from the
-same document (#84). What that path cannot give is a lifecycle of your own:
-a provider whose endpoint has to be up before it is discoverable, whose
-configuration decides the version it supersedes, or which publishes when
-something other than DS activation says so.
+configuration of the generic REST or messaging distribution does both from the
+same document (#84). What that path cannot give is a lifecycle of your own: an
+endpoint written by hand or generated as a resource, and a version that
+supersedes an earlier one.
 
-This template generates that component, and what it generates is the part
-that is easy to get subtly wrong: the FR-P3 order. Announce only after the
-endpoint serves, and on the way down withdraw BEFORE stopping it, so a
-consumer is told while the endpoint still answers.
+This template generates that component, and what it adds to the document is the
+moment: announced once the endpoint is there, withdrawn when it is not. The
+rest it leaves to the component every distribution uses, ContractAnnouncement
+in the client SDK - naming the contract exactly in the catalog, trying again
+until the broker took it, withdrawing. The two meet in a ServedContract, an
+OSGi Condition that says whether the contract is to be announced now.
 
 The contract itself is not generated into code. It travels as the document
 this component reads at activation — the same document the distribution
@@ -39,77 +40,60 @@ has one source.
 [line/]
 [/for]
 
-import java.net.URI;
-import java.net.URL;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.fennec.services.Diagnostic;
-import org.eclipse.fennec.services.DiagnosticSeverity;
-import org.eclipse.fennec.services.RestFlavor;
-import org.eclipse.fennec.services.ServiceFlavor;
-import org.eclipse.fennec.services.ServiceImplementation;
-import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceProvider;
-import org.eclipse.fennec.services.UpdatePolicy;
-import org.eclipse.fennec.services.broker.core.BrokerCatalog;
-import org.eclipse.fennec.services.client.DdsrClient;
-import org.eclipse.fennec.services.client.Registration;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
-import org.osgi.service.component.ComponentServiceObjects;
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.metatype.annotations.AttributeDefinition;
-import org.osgi.service.metatype.annotations.Designate;
-import org.osgi.service.metatype.annotations.ObjectClassDefinition;
+[for (imported : String | publisherImports(implementation))]
+import [imported/];
+[/for]
 
 /**
  * Announces the {@code [implementation.name/]} implementation of the
  * {@code [contractName(implementation)/]} contract.
  *
  * <p>Generated from the provider document — do not edit. What it owns is
- * the order: the announcement happens on activation, and on deactivation
- * the withdrawal is awaited before anything else stops, so a consumer is
- * told while this endpoint still answers (FR-P3).
+ * the moment: the contract is announced once its endpoint is there, and
+ * withdrawn when the endpoint or this component goes. How that is done is
+ * the client SDK's: this component registers a {@link ServedContract} and
+ * configures the announcement of it.
  *
  * <p>The contract is not in this file. It is read from the document that
  * ships with this bundle, which is the same one a generic distribution
  * serves from — one statement of the contract, one fingerprint.
  */
-@Component(configurationPid = "[binding.targetPackage/].[publisherName(implementation)/]",
+@Component(configurationPid = [publisherName(implementation)/].PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE, immediate = true)
 @Designate(ocd = [publisherName(implementation)/].Config.class)
 public class [publisherName(implementation)/] {
 
+	/** The PID this component is configured by. */
+	public static final String PID = "[binding.targetPackage/].[publisherName(implementation)/]";
+
 	private static final Logger LOG = Logger.getLogger([publisherName(implementation)/].class.getName());
 
-	@ObjectClassDefinition(name = "[implementation.name/] announcement",
-			description = "Where this instance of [contractName(implementation)/] runs, and how it supersedes an earlier one.")
+	private static final String IMPLEMENTATION = [javaString(implementation.name)/];
+
+	@ObjectClassDefinition(name = [javaString(implementation.name.concat(' announcement'))/],
+			description = [javaString('Where this instance of '.concat(contractName(implementation)).concat(' runs, and how it supersedes an earlier one.'))/])
 	public @interface Config {
 
 		@AttributeDefinition(name = "Model bundle",
 				description = "Symbolic name of the bundle carrying the provider document. Required: the "
 						+ "document travels with the provider that serves it, and only the deployment "
 						+ "knows which bundle that is here.")
-		String model_bundle() default "";
+		String model_bundle();
 
 		@AttributeDefinition(name = "Model entry",
 				description = "Path of that document inside the bundle. The default follows the convention "
 						+ "of naming a document after the implementation it holds.")
-		String model_entry() default "model/[implementation.name/].xmi";
+		String model_entry() default [javaString('model/'.concat(implementation.name).concat('.xmi'))/];
 
+[for (line : String | endpointAttribute(implementation))]
+[line/]
+[/for]
 		@AttributeDefinition(name = "Public URL",
 				description = "Where consumers reach this deployment. Where an instance runs is deployment and not contract.")
-		String public_url() default "[publicUrl(implementation)/]";
+		String public_url() default [javaString(publicUrl(implementation))/];
 
 		@AttributeDefinition(name = "Broker URL",
-				description = "Only used to name the contract in the publish body: the announcement references <broker>/catalog/<name>.")
+				description = "Only used to name the contract in the publish body: the announcement references its entry in the catalog of this broker.")
 		String broker_url() default "http://localhost:8887/ddsr/rest";
 
 		@AttributeDefinition(name = "Update policy",
@@ -122,89 +106,107 @@ public class [publisherName(implementation)/] {
 	}
 
 	@Reference
-	private DdsrClient client;
-
-	/**
-	 * The REST proxy explicitly: a deployment that carries the broker
-	 * bundle for its interfaces also has an in-process catalog, and
-	 * announcing into an empty local broker looks like success and
-	 * reaches nobody.
-	 */
-	@Reference(target = "(ddsr.broker.transport=rest)")
-	private BrokerCatalog catalog;
+	private ConfigurationAdmin configurations;
 
 	@Reference(target = "(emf.name=services)")
 	private ComponentServiceObjects<ResourceSet> resourceSets;
 
+[for (line : String | endpointReference(implementation))]
+[line/]
+[/for]
 	private ResourceSet publishedFrom;
 
-	private Registration registration;
+	private Config config;
+
+	private ServedContract served;
+
+	private ServiceRegistration<?> condition;
+
+	/** Whether the condition says that the contract is to be announced. */
+	private boolean announced;
+
+	/** The configuration of the announcement, written here and deleted with this component. */
+	private Configuration announcement;
 
 	@Activate
-	void activate(BundleContext context, Config config) {
-		if (config.model_bundle().isBlank()) {
-			// Said plainly here rather than as a missing-bundle message
-			// three frames down: what is missing is a configuration, not
-			// a bundle.
-			LOG.warning("['['/]DDSR] [implementation.name/] is not configured with a model bundle — announcing nothing");
-			return;
-		}
+	void activate(BundleContext context, Config config) throws IOException {
+		this.publishedFrom = resourceSets.getService();
 		try {
-			this.publishedFrom = resourceSets.getService();
 			ServiceImplementation implementation = load(context, config, publishedFrom);
-			ServiceInterface contract = implementation.getServiceInterfaces().get(0);
-
-			Diagnostic added = catalog.addCatalogEntry(contract, "[implementation.name/]");
-			if (added.getSeverity() == DiagnosticSeverity.ERROR && added.getCode() != 202) {
-				throw new IllegalStateException("the broker refused the contract: " + added.getMessage());
-			}
-
-			// The contract moves into a resource named by its catalog URL,
-			// so the publish body references it instead of carrying a
-			// second copy. The broker recognises the URL and rewires to
-			// its own entry.
-			String entryUrl = config.broker_url().replaceFirst("/+$", "") + "/catalog/" + contract.getName();
-			publishedFrom.createResource(org.eclipse.emf.common.util.URI.createURI(entryUrl))
-					.getContents().add(contract);
-
-			whereItRuns(implementation, config.public_url());
 			supersede(implementation, config);
-
-			this.registration = client.provider().publish(
-					(ServiceProvider) implementation.eContainer(), implementation);
-			LOG.info("['['/]DDSR] announced [contractName(implementation)/] as [implementation.name/]"
-					+ " (contract → " + entryUrl + ")");
-		} catch (RuntimeException failure) {
-			// The endpoint keeps serving: an unreachable broker is a
-			// reason not to be discovered, not a reason to stop
-			// answering the consumers that already found us.
-			LOG.log(Level.WARNING, "['['/]DDSR] announcing [implementation.name/] failed", failure);
+			synchronized (this) {
+				this.config = config;
+				this.served = new ServedContract(PID, IMPLEMENTATION, config.broker_url(), implementation, publishedFrom,
+						() -> whereItRuns(implementation, config.public_url()));
+				this.condition = context.registerService(ServedContract.serviceTypes(), served,
+						served.properties(false));
+			}
+			this.announcement = ServedContract.announcementFor(configurations, PID);
+		} catch (IOException | RuntimeException failure) {
+			deactivate();
+			throw failure;
 		}
+		reconsider();
 	}
 
 	/**
-	 * Withdraw, and wait for it.
-	 *
-	 * <p>Deliberately synchronous: deactivation returns only once the
-	 * broker has acknowledged, so consumers are informed while this
-	 * provider still answers. Stopping first and telling afterwards is
-	 * the one order that produces connection refused at a consumer that
-	 * did everything right.
+	 * Says whether the contract is to be announced now. The answer is a
+	 * property of the condition, so a change of it is a service event, and
+	 * the announcement follows it on its own.
+	 */
+	private void reconsider() {
+		ServiceRegistration<?> changed;
+		boolean announce;
+		synchronized (this) {
+			if (condition == null) {
+				return;
+			}
+			announce = endpointIsThere();
+			if (announce == announced) {
+				return;
+			}
+			announced = announce;
+			changed = condition;
+		}
+		// Outside the monitor: the announcement this activates calls the
+		// broker, on this thread.
+		try {
+			changed.setProperties(served.properties(announce));
+		} catch (IllegalStateException unregistered) {
+			// on the way down
+		}
+	}
+
+[for (line : String | endpointTest(implementation))]
+[line/]
+[/for]
+	/**
+	 * The condition goes first and takes the announcement with it: when it
+	 * is unregistered, the broker has been told. An endpoint that stops
+	 * after this component still answers by then (FR-P3).
 	 */
 	@Deactivate
 	void deactivate() {
-		if (registration != null) {
+		ServiceRegistration<?> leaving;
+		synchronized (this) {
+			leaving = condition;
+			condition = null;
+			announced = false;
+		}
+		if (leaving != null) {
 			try {
-				Diagnostic withdrawn = registration.withdraw();
-				if (withdrawn != null && withdrawn.getSeverity() == DiagnosticSeverity.ERROR) {
-					// stdout, not JUL: on a shutdown path the LogManager
-					// may already have been reset.
-					System.out.println("['['/]DDSR] withdraw rejected: " + withdrawn.getMessage());
-				}
-			} catch (RuntimeException failure) {
-				System.out.println("['['/]DDSR] withdraw failed: " + failure);
+				leaving.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the framework is on its way out and took it already
 			}
-			registration = null;
+		}
+		if (announcement != null) {
+			try {
+				announcement.delete();
+			} catch (IOException | RuntimeException failure) {
+				LOG.log(Level.FINE, "the configuration of the announcement could not be deleted", failure);
+			}
+			announcement = null;
 		}
 		if (publishedFrom != null) {
 			resourceSets.ungetService(publishedFrom);
@@ -213,18 +215,14 @@ public class [publisherName(implementation)/] {
 	}
 
 	/** Where this instance answers, written into the announced flavor. */
-	private static void whereItRuns(ServiceImplementation implementation, String publicUrl) {
+	private static String whereItRuns(ServiceImplementation implementation, String publicUrl) {
 		if (publicUrl == null || publicUrl.isBlank()) {
-			return;
+			return "as its document says";
 		}
-		for (ServiceFlavor flavor : implementation.getFlavors()) {
-			if (flavor instanceof RestFlavor rest) {
-				URI url = URI.create(publicUrl);
-				String modelled = rest.getBasePath() != null ? rest.getBasePath() : "";
-				rest.setHost(url.getScheme() + "://" + url.getAuthority());
-				rest.setBasePath((url.getPath() != null ? url.getPath() : "") + modelled);
-			}
-		}
+[for (line : String | addressLines(implementation))]
+[line/]
+[/for]
+		return "at " + publicUrl;
 	}
 
 	/** What this one replaces, when a deployment says it replaces something. */
@@ -232,20 +230,21 @@ public class [publisherName(implementation)/] {
 		if (config.replaces_version() == null || config.replaces_version().isBlank()) {
 			return;
 		}
-		ServiceImplementation previous = org.eclipse.fennec.services.ServicesFactory.eINSTANCE
-				.createServiceImplementation();
+		ServiceImplementation previous = ServicesFactory.eINSTANCE.createServiceImplementation();
 		previous.setName(implementation.getName());
 		previous.setVersion(config.replaces_version());
 		implementation.setReplaces(previous);
-		implementation.setUpdatePolicy(UpdatePolicy.get(config.update_policy()) == null
-				? UpdatePolicy.UNSPECIFIED
-				: UpdatePolicy.get(config.update_policy()));
+		UpdatePolicy policy = UpdatePolicy.get(config.update_policy());
+		implementation.setUpdatePolicy(policy == null ? UpdatePolicy.UNSPECIFIED : policy);
 	}
 
 	private static ServiceImplementation load(BundleContext context, Config config, ResourceSet resourceSet) {
+		if (config.model_bundle() == null || config.model_bundle().isBlank()) {
+			throw new IllegalStateException(IMPLEMENTATION + " cannot be announced: its configuration names no model.bundle");
+		}
 		Bundle owner = null;
 		for (Bundle candidate : context.getBundles()) {
-			if (candidate.getSymbolicName().equals(config.model_bundle())) {
+			if (config.model_bundle().equals(candidate.getSymbolicName())) {
 				owner = candidate;
 				break;
 			}
@@ -257,15 +256,14 @@ public class [publisherName(implementation)/] {
 		if (entry == null) {
 			throw new IllegalStateException(config.model_bundle() + " carries no entry " + config.model_entry());
 		}
-		Resource document = resourceSet.getResource(
-				org.eclipse.emf.common.util.URI.createURI(entry.toString()), true);
+		Resource document = resourceSet.getResource(URI.createURI(entry.toString()), true);
 		ServiceProvider provider = (ServiceProvider) document.getContents().get(0);
 		for (ServiceImplementation candidate : provider.getImplementations()) {
-			if ("[implementation.name/]".equals(candidate.getName())) {
+			if (IMPLEMENTATION.equals(candidate.getName())) {
 				return candidate;
 			}
 		}
-		throw new IllegalStateException(config.model_entry() + " holds no implementation named [implementation.name/]");
+		throw new IllegalStateException(config.model_entry() + " holds no implementation named " + IMPLEMENTATION);
 	}
 }
 [/file]
@@ -280,9 +278,7 @@ The implementation names in these documents are kebab case (directory-java-rest)
 which is what a wire name looks like and not what a class name looks like.
 [/comment]
 [query public publisherName(implementation : ServiceImplementation) : String =
-	implementation.name.tokenize('-')
-		->iterate(part : String; camel : String = '' | camel.concat(part.toUpperFirst()))
-		.concat('Publisher') /]
+	camelCase(implementation.name).concat('Publisher') /]
 
 [comment]
 The contract this implementation serves. Defined here rather than reused
@@ -298,5 +294,120 @@ example runs. A deployment overrides it; a document that already names a
 reachable host is runnable as it is.
 [/comment]
 [query public publicUrl(implementation : ServiceImplementation) : String =
-	let rest : ServiceFlavor = implementation.flavors->select(f | f.oclIsKindOf(RestFlavor))->first() in
-	if rest.oclIsUndefined() then '' else rest.oclAsType(RestFlavor).host endif /]
+	if not isServedOverRest(implementation) then ''
+	else if restFlavor(implementation).host.oclIsUndefined() then ''
+	else restFlavor(implementation).host endif endif /]
+
+[query public isServedOverRest(implementation : ServiceImplementation) : Boolean =
+	implementation.flavors->exists(f | f.oclIsKindOf(RestFlavor)) /]
+
+[query public restFlavor(implementation : ServiceImplementation) : RestFlavor =
+	implementation.flavors->select(f | f.oclIsKindOf(RestFlavor))->first().oclAsType(RestFlavor) /]
+
+[comment]===================== the endpoint =====================[/comment]
+
+[comment]
+How this component knows that the endpoint is there. Over REST the whiteboard
+says so: it lists the resources it serves by name, and tells of every change.
+For any other flavor nobody does, so the deployment names an OSGi Condition
+the endpoint registers (endpoint.target); without one, the framework's own
+"true" condition is bound and the contract is announced at once.
+[/comment]
+[query public endpointAttribute(implementation : ServiceImplementation) : Sequence(String) =
+	if not isServedOverRest(implementation) then Sequence{
+		'		@AttributeDefinition(name = "Endpoint",',
+		'				description = "Target filter of the OSGi Condition that says the endpoint is there. The default is always true.")',
+		'		String endpoint_target() default "(osgi.condition.id=true)";',
+		''}
+	else Sequence{
+		'		@AttributeDefinition(name = "Endpoint",',
+		'				description = "Name of the resource or application that answers, as the Jakarta REST whiteboard lists it "',
+		'						+ "(osgi.jakartars.name). The contract is announced once it is listed. Empty = at once.")',
+		'		String endpoint_name() default '.concat(javaString(whiteboardName(implementation,
+			restFlavor(implementation), implementation.serviceInterfaces->first()))).concat(';'),
+		''} endif /]
+
+[query public endpointReference(implementation : ServiceImplementation) : Sequence(String) =
+	if not isServedOverRest(implementation) then Sequence{
+		'	/** Whether the endpoint is there: this component lives as long as that is so. */',
+		'	@Reference(name = "endpoint")',
+		'	private Condition endpoint;',
+		''}
+	else Sequence{
+		'	private final Set<JakartarsServiceRuntime> whiteboards = ConcurrentHashMap.newKeySet();',
+		'',
+		'	/** The whiteboards list what they serve, and an update says that the list has changed. */',
+		'	@Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC,',
+		'			updated = "updatedWhiteboard")',
+		'	void bindWhiteboard(JakartarsServiceRuntime whiteboard) {',
+		'		whiteboards.add(whiteboard);',
+		'		reconsider();',
+		'	}',
+		'',
+		'	void updatedWhiteboard(JakartarsServiceRuntime whiteboard) {',
+		'		reconsider();',
+		'	}',
+		'',
+		'	void unbindWhiteboard(JakartarsServiceRuntime whiteboard) {',
+		'		whiteboards.remove(whiteboard);',
+		'		reconsider();',
+		'	}',
+		''} endif /]
+
+[query public endpointTest(implementation : ServiceImplementation) : Sequence(String) =
+	if not isServedOverRest(implementation) then Sequence{
+		'	private boolean endpointIsThere() {',
+		'		return endpoint != null;',
+		'	}',
+		''}
+	else Sequence{
+		'	/** Whether a whiteboard lists the endpoint: before that its address answers 404. */',
+		'	private boolean endpointIsThere() {',
+		'		String name = config.endpoint_name();',
+		'		return name == null || name.isBlank()',
+		'				|| whiteboards.stream().map(JakartarsServiceRuntime::getRuntimeDTO).anyMatch(now -> lists(now, name));',
+		'	}',
+		'',
+		'	private static boolean lists(RuntimeDTO now, String name) {',
+		'		return Stream.concat(Stream.ofNullable(now.defaultApplication), Stream.of(now.applicationDTOs))',
+		'				.anyMatch(application -> name.equals(application.name)',
+		'						|| Stream.of(application.resourceDTOs).anyMatch(resource -> name.equals(resource.name)));',
+		'	}',
+		''} endif /]
+
+[query public addressLines(implementation : ServiceImplementation) : Sequence(String) =
+	if not isServedOverRest(implementation) then Sequence{}
+	else Sequence{
+		'		URI url = URI.createURI(publicUrl);',
+		'		for (ServiceFlavor flavor : implementation.getFlavors()) {',
+		'			if (flavor instanceof RestFlavor rest) {',
+		'				String modelled = rest.getBasePath() != null ? rest.getBasePath() : "";',
+		'				String mounted = url.path() != null ? url.path().replaceFirst("/+$", "") : "";',
+		'				rest.setHost(url.scheme() + "://" + url.authority());',
+		'				rest.setBasePath(mounted + modelled);',
+		'			}',
+		'		}'} endif /]
+
+[query public publisherImports(implementation : ServiceImplementation) : Sequence(String) =
+	Sequence{'java.io.IOException', 'java.net.URL', 'java.util.logging.Level', 'java.util.logging.Logger',
+		'org.eclipse.emf.common.util.URI', 'org.eclipse.emf.ecore.resource.Resource',
+		'org.eclipse.emf.ecore.resource.ResourceSet', 'org.eclipse.fennec.services.ServiceImplementation',
+		'org.eclipse.fennec.services.ServiceProvider', 'org.eclipse.fennec.services.ServicesFactory',
+		'org.eclipse.fennec.services.UpdatePolicy', 'org.eclipse.fennec.services.client.announce.ServedContract',
+		'org.osgi.framework.Bundle', 'org.osgi.framework.BundleContext', 'org.osgi.framework.ServiceRegistration',
+		'org.osgi.service.cm.Configuration', 'org.osgi.service.cm.ConfigurationAdmin',
+		'org.osgi.service.component.ComponentServiceObjects', 'org.osgi.service.component.annotations.Activate',
+		'org.osgi.service.component.annotations.Component',
+		'org.osgi.service.component.annotations.ConfigurationPolicy',
+		'org.osgi.service.component.annotations.Deactivate', 'org.osgi.service.component.annotations.Reference',
+		'org.osgi.service.metatype.annotations.AttributeDefinition',
+		'org.osgi.service.metatype.annotations.Designate',
+		'org.osgi.service.metatype.annotations.ObjectClassDefinition'}
+	->union(if not isServedOverRest(implementation) then Sequence{'org.osgi.service.condition.Condition'}
+		else Sequence{'java.util.Set', 'java.util.concurrent.ConcurrentHashMap', 'java.util.stream.Stream',
+			'org.eclipse.fennec.services.RestFlavor', 'org.eclipse.fennec.services.ServiceFlavor',
+			'org.osgi.service.component.annotations.ReferenceCardinality',
+			'org.osgi.service.component.annotations.ReferencePolicy',
+			'org.osgi.service.jakartars.runtime.JakartarsServiceRuntime',
+			'org.osgi.service.jakartars.runtime.dto.RuntimeDTO'} endif)
+	->asSet()->sortedBy(i | i)->asSequence() /]

@@ -172,7 +172,7 @@ class ServiceInterfaceTemplateTest {
 
 		assertThat(source)
 				.contains("private static final Map<String, Object> PROPERTIES = "
-						+ "Map.of(\"code\", 404, \"retryable\", false);")
+						+ "Map.ofEntries(Map.entry(\"code\", 404), Map.entry(\"retryable\", false));")
 				.contains("public Map<String, Object> getProperties() {")
 				.contains("import java.util.Map;");
 	}

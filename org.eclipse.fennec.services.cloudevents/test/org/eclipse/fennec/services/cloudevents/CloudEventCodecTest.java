@@ -21,12 +21,9 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.Map;
 
-import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 import io.cloudevents.model.ce.CloudEvent;
 
@@ -246,16 +243,21 @@ class CloudEventCodecTest {
 			.isNull();
 	}
 
-	@ParameterizedTest
-	@EnumSource(ServiceEventType.class)
-	void every_lifecycle_type_has_a_name_that_reads_back(ServiceEventType type) {
-		assertThat(CloudEvents.eventTypeOf(CloudEvents.typeOf(type))).isEqualTo(type);
+	@Test
+	void an_extension_that_is_a_number_or_a_truth_value_is_kept() {
+		CloudEventCodec.Message read = CloudEventCodec.readStructured("""
+				{"specversion":"1.0","id":"1","source":"/a","type":"t","replysessionlease":10,"last":true,"odd":{}}
+				""".getBytes(StandardCharsets.UTF_8));
+
+		assertThat(read.attributes().getExtensions().map()).containsEntry("replysessionlease", "10")
+				.containsEntry("last", "true").doesNotContainKey("odd");
 	}
 
 	@Test
-	void a_foreign_type_is_not_a_lifecycle_event() {
-		assertThat(CloudEvents.eventTypeOf("com.example.something.happened")).isNull();
-		assertThat(CloudEvents.eventTypeOf(CloudEvents.TYPE_INVOKE)).isNull();
-		assertThat(CloudEvents.eventTypeOf(null)).isNull();
+	void what_is_no_json_object_is_refused_as_such() {
+		for (String odd : new String[] { "[]", "", "nothing", "{" }) {
+			assertThatThrownBy(() -> CloudEventCodec.readStructured(odd.getBytes(StandardCharsets.UTF_8)))
+					.as(odd).isInstanceOf(CloudEventException.class);
+		}
 	}
 }

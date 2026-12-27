@@ -220,13 +220,17 @@ public final class PayloadModelFetch {
 		}
 	}
 
+	/** The largest model a broker can be configured to take ({@code DDSR_MODELS_MAX_BYTES}). */
+	private static final Long LARGEST_MODEL = 64L * 1024 * 1024;
+
 	private static Broker viaRest(RestTransport tx) {
 		return (nsURI, fingerprint) -> {
-			var target = tx.target().path("models").queryParam("nsURI", nsURI);
+			var target = UrlValues.query(tx.target().path("models"), "nsURI", nsURI);
 			if (fingerprint != null && !fingerprint.isBlank()) {
-				target = target.queryParam("fingerprint", fingerprint);
+				target = UrlValues.query(target, "fingerprint", fingerprint);
 			}
-			Response r = tx.send("BrokerModels/fetch", target.request(MediaType.APPLICATION_XML),
+			Response r = tx.send("BrokerModels/fetch", target.request(MediaType.APPLICATION_XML)
+					.property(AnswerLimits.MAX_BYTES, LARGEST_MODEL),
 					request -> request.get());
 			try {
 				if (r.getStatus() == Response.Status.OK.getStatusCode()) {

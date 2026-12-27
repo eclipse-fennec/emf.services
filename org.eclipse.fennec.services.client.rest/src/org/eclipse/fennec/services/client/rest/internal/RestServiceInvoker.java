@@ -233,7 +233,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			throw new DdsrException("a value of the stream of " + operationName + " carried no document");
 		}
 		XmiBundle bundle = XmiCodec.readBundle(new ByteArrayInputStream(read.data()), tx.resourceSets(),
-				read.attributes().getDatacontenttype());
+				read.attributes().getDatacontenttype(), tx.maxBodyBytes());
 		for (EObject root : bundle.roots()) {
 			if (root instanceof ServiceInvocationResult result) {
 				return result;
@@ -478,12 +478,10 @@ public final class RestServiceInvoker implements ServiceInvoker {
 			Object[] values = JavaValues.isSeveral(e.getValue())
 					? JavaValues.elementsOf(e.getValue()).stream().map(String::valueOf).toArray()
 					: new Object[] { String.valueOf(e.getValue()) };
-			if (values.length > 0) {
-				target = target.queryParam(e.getKey(), values);
-			}
+			target = UrlValues.query(target, e.getKey(), values);
 		}
 		if (apiKey != null && apiKey.in() == ApiKeyLocation.QUERY) {
-			target = target.queryParam(apiKey.name(), apiKey.value());
+			target = UrlValues.query(target, apiKey.name(), apiKey.value());
 		}
 
 		Invocation.Builder request = target.request(accept);
@@ -537,7 +535,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 	static Object readResponse(Response response, RestOperationFlavor operationFlavor) {
 		try {
 			if (response.getStatus() / 100 != 2) {
-				String body = response.hasEntity() ? response.readEntity(String.class) : "";
+				String body = reasonIn(response);
 				// A status the flavor binds to a declared error is that error:
 				// the reading side of what RestDispatcher answers. Anything
 				// else is a failure nobody announced.
@@ -578,8 +576,24 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				return response.readEntity(EObject.class);
 			}
 			return Invocations.asDeclared(response.readEntity(String.class), returned);
+		} catch (AnswerLimits.Unread unread) {
+			if (unread.tooLarge()) {
+				// Answered, only not in a size this node reads: another
+				// provider would answer the same.
+				throw new DdsrException(unread.getMessage(), unread);
+			}
+			throw RestFailures.brokenOff(unread, operationFlavor == null ? HttpMethod.POST : operationFlavor.getMethod());
 		} finally {
 			response.close();
+		}
+	}
+
+	/** What a failing answer says; an answer that cannot be read is still a failure of its status. */
+	private static String reasonIn(Response response) {
+		try {
+			return response.hasEntity() ? response.readEntity(String.class) : "";
+		} catch (AnswerLimits.Unread | ProcessingException unread) {
+			return "(" + unread.getMessage() + ")";
 		}
 	}
 }

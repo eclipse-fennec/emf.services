@@ -16,8 +16,11 @@ package org.eclipse.fennec.services.client.rest.internal;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -125,6 +128,17 @@ public final class RestTransport {
 						+ "0 = transport default.",
 				required = false)
 		long read_timeout_millis() default 10000;
+
+		@AttributeDefinition(name = "Answer timeout (ms)", required = false,
+				description = "How long reading one answer may take in all, once its status is there. The read "
+						+ "timeout starts again with every byte, so without this an answer sent byte by byte holds "
+						+ "its caller for ever. Not for event streams. 0 = no limit.")
+		long answer_timeout_millis() default 120000;
+
+		@AttributeDefinition(name = "Largest answer (bytes)", required = false,
+				description = "The largest answer of the broker or a provider this node reads; a larger one is a "
+						+ "failure. 0 = 1 MiB for a document, 16 MiB for text. Also bounds one value of a stream.")
+		long max_body_bytes() default 0;
 
 		@AttributeDefinition(
 				name = "Origin label",
@@ -268,9 +282,15 @@ public final class RestTransport {
 
 	private static final String JERSEY_ENTITY_PROCESSING = "jersey.config.client.request.entity.processing";
 
-	private URI baseUrl;
-	private Client client;
-	private Config config;
+	private volatile URI baseUrl;
+	private volatile Client client;
+	private volatile Config config;
+
+	/** Clients that were replaced and may still be reading an answer. */
+	private final Set<Client> replaced = ConcurrentHashMap.newKeySet();
+
+	/** Told that the broker or the way to it is another one now. */
+	private final List<Runnable> onChange = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Who this runtime is, for every call it makes (#125). Fixed at
@@ -278,7 +298,7 @@ public final class RestTransport {
 	 * lives, and a label that changes mid-session would make the audit
 	 * trail of one session read like two.
 	 */
-	private ClientOrigin origin;
+	private volatile ClientOrigin origin;
 
 	@Activate
 	void activate(BundleContext context, Config config) {
@@ -300,30 +320,56 @@ public final class RestTransport {
 	 * than once while a framework starts, so it happened for no reason
 	 * at all (#107). An identical configuration now changes nothing.
 	 *
-	 * <p>Changed timeouts do need a new client; the old one is closed
-	 * once the new one is in place, which is no worse than the restart
-	 * this method replaces.
+	 * <p>Changed timeouts, limits or certificates do need a new client.
+	 * The old one is closed when the calls it carries have had their time,
+	 * and event streams connect again over the new one. A configuration no
+	 * client can be built from — a key store that is not readable — leaves
+	 * everything as it was, and the exception says so in the log.
 	 */
 	@Modified
 	void modified(Config config) {
-		this.baseUrl = URI.create(config.broker_url());
-		boolean timeoutsChanged = config.connect_timeout_millis() != this.config.connect_timeout_millis()
-				|| config.read_timeout_millis() != this.config.read_timeout_millis()
-				|| !tlsOf(config).equals(tlsOf(this.config));
+		URI url = URI.create(config.broker_url());
+		boolean clientChanged = !clientSettings(config).equals(clientSettings(this.config));
+		boolean brokerChanged = !url.equals(baseUrl);
+		Client next = clientChanged ? build(config) : client;
+		this.baseUrl = url;
 		// The runtime half stays; only the deployment's name for itself
 		// is configuration. The filter reads the field, so a new label
 		// takes effect without rebuilding the client.
 		this.origin = ClientOrigin.of(config.origin_label(), origin.runtimeId());
 		this.config = config;
-		if (!timeoutsChanged) {
-			return;
+		if (clientChanged) {
+			LOG.info("[DDSR-Client] REST transport timeouts, limits or TLS changed — a new client is used from now on");
+			Client previous = this.client;
+			this.client = next;
+			closeLater(previous, config);
 		}
-		LOG.info("[DDSR-Client] REST transport timeouts or TLS changed — building a new client");
-		Client previous = this.client;
-		this.client = build(config);
-		if (previous != null) {
-			previous.close();
+		if (clientChanged || brokerChanged) {
+			onChange.forEach(Runnable::run);
 		}
+	}
+
+	/** Closes a client nobody gets any more, once no call begun with it can still be waited for. */
+	private void closeLater(Client previous, Config config) {
+		replaced.add(previous);
+		long millis = Math.max(0, config.connect_timeout_millis()) + Math.max(0, config.read_timeout_millis())
+				+ (config.answer_timeout_millis() > 0 ? config.answer_timeout_millis() : 120_000);
+		CompletableFuture.delayedExecutor(millis, TimeUnit.MILLISECONDS).execute(() -> {
+			if (replaced.remove(previous)) {
+				previous.close();
+			}
+		});
+	}
+
+	/**
+	 * Says when the broker, or the client that reaches it, was replaced: a
+	 * stream that is open is still read from the old one.
+	 *
+	 * @return takes the listener out again
+	 */
+	AutoCloseable onChange(Runnable listener) {
+		onChange.add(listener);
+		return () -> onChange.remove(listener);
 	}
 
 	private Client build(Config config) {
@@ -363,9 +409,9 @@ public final class RestTransport {
 							+ config.tls_truststore()));
 		}
 		return clientBuilder
-				.register(new XmiMessageBodyReader(rsObjects))
+				.register(new XmiMessageBodyReader(rsObjects, config.max_body_bytes()))
 				.register(new XmiMessageBodyWriter(rsObjects))
-				.register(new XmiBundleMessageBodyReader(rsObjects))
+				.register(new XmiBundleMessageBodyReader(rsObjects, config.max_body_bytes()))
 				.register(new XmiBundleMessageBodyWriter(rsObjects))
 				// #125 asks for the origin on EVERY call, and this is the
 				// only place that is true by construction: a filter on the
@@ -378,6 +424,7 @@ public final class RestTransport {
 						request.getHeaders().putSingle(ClientOrigin.HEADER, origin.token()))
 				.register((ClientRequestFilter) this::authorize)
 				.register((ClientRequestFilter) RestTransport::sendOnce)
+				.register(new AnswerLimits(config.max_body_bytes(), config.answer_timeout_millis()))
 				// A flavor names the address of its service. Whoever answers
 				// there with another one gets no call, and no credentials, sent
 				// after it: a 3xx is a failure like any other.
@@ -403,9 +450,10 @@ public final class RestTransport {
 		request.setProperty(JERSEY_ENTITY_PROCESSING, "CHUNKED");
 	}
 
-	/** What decides the TLS context, for telling a changed configuration from a repeated one. */
-	private static List<String> tlsOf(Config config) {
-		return List.of(config.tls_keystore(), config._tls_keystore_password(), config.tls_keystore_type(),
+	/** What a client is built from, for telling a changed configuration from a repeated one. */
+	private static List<Object> clientSettings(Config config) {
+		return List.of(config.connect_timeout_millis(), config.read_timeout_millis(), config.answer_timeout_millis(),
+				config.max_body_bytes(), config.tls_keystore(), config._tls_keystore_password(), config.tls_keystore_type(),
 				config.tls_truststore(), config._tls_truststore_password(), config.tls_truststore_type());
 	}
 
@@ -504,6 +552,11 @@ public final class RestTransport {
 			client.close();
 			client = null;
 		}
+		for (Client previous : replaced) {
+			if (replaced.remove(previous)) {
+				previous.close();
+			}
+		}
 	}
 
 	/**
@@ -592,6 +645,11 @@ public final class RestTransport {
 	 */
 	WebTarget targetFor(String absoluteUrl) {
 		return client.target(absoluteUrl);
+	}
+
+	/** {@code max.body.bytes} as configured, for what is not read as an answer's entity; 0 is the default. */
+	long maxBodyBytes() {
+		return config.max_body_bytes();
 	}
 
 	/** Where a document read outside a response's entity providers is read into. */

@@ -203,8 +203,8 @@ public class RsaConsumer extends NodeConfiguration {
 		String _tls_truststore_password() default "";
 
 		@AttributeDefinition(name = "Largest body", required = false,
-				description = "How many bytes an answer that comes over a messaging broker may have. Zero leaves "
-						+ "the default of one megabyte; answers over REST are read up to that default.")
+				description = "How many bytes an answer may have. Zero leaves the default of one megabyte (text over "
+						+ "REST: 16). A smaller limit than that holds for answers over a messaging broker only.")
 		long max_body_bytes() default 0;
 
 	}

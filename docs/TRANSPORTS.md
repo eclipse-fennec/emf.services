@@ -118,7 +118,9 @@ invoker and a proxy factory, all carrying
 | --- | --- |
 | `broker.url` | `http://localhost:8887/ddsr/rest` |
 | `connect.timeout.millis` | `3000` |
-| `read.timeout.millis` | `10000` |
+| `read.timeout.millis` | `10000` — the longest silence, from the request to the answer and within it |
+| `answer.timeout.millis` | `120000` — how long reading one answer may take in all; `0` is no limit. Not for event streams |
+| `max.body.bytes` | `0` — the largest answer read ([below](#how-large-a-body-may-be)) |
 | `broker.tokens.target` | `(fennec.tokens=none)` — which token supplier calls to the broker take their token from |
 | `provider.tokens.target` | `(fennec.tokens=none)` — the same for calls to providers |
 
@@ -668,7 +670,8 @@ where it configures the serving part, with `max.body.bytes`:
 | `…rsa.distribution.rest` | the request body of every export of this node |
 | `…provider.messaging.connection` | the document of a call, and the messages of the connection |
 | `…client.messaging.invoker` | the document of an answer, and the messages of the connections |
-| the RSA role (`…rsa.provider`, `…rsa.consumer`) | written into the three above ([RSA](RSA.md#two-transports-and-splitting-them)) |
+| `…client.rest` | an answer of the broker or of a provider, and one value of a stream |
+| the RSA role (`…rsa.provider`, `…rsa.consumer`) | written into the four above; into the last one only where it is more than 1 MiB ([RSA](RSA.md#two-transports-and-splitting-them)) |
 
 Over REST a body above the limit is refused with **413** before the
 implementation is called; anything else the codec cannot read is 400.
@@ -687,10 +690,15 @@ the connection right after (`lost its connection … right after
 publishing a document of N bytes on <channel>`), and a provider that
 could not hand over an answer names its size.
 
-What this does not cover: an **answer read by the REST client** is
-bounded at 1 MiB and not configurable yet, and the limit is a
-deployment's statement, not the contract's — a consumer cannot read it
-off a flavor before calling.
+The REST client reads a document up to 1 MiB and a text (`text/*`,
+JSON) up to 16 MiB where nothing is configured, and either up to
+`max.body.bytes` where it is. A larger answer fails the call and the
+message names the setting; it is no transport failure, because the
+provider did answer. A payload model fetched from the broker may have
+the 64 MiB a broker can be configured to take.
+
+The limit is a deployment's statement, not the contract's — a consumer
+cannot read it off a flavor before calling.
 
 ## `flavor.rest` — the placement rules
 

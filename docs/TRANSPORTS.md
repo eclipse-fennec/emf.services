@@ -140,7 +140,7 @@ The HTTP client does nothing on its own. **It follows no redirect:** a
 `3xx` is a failure, and neither the call nor its credentials go to an
 address the flavor did not name. **It sends a `POST` once:** a connection
 that ends without an answer fails the call, because the provider may have
-carried it out ([Client framework guide](CLIENT_FRAMEWORK_GUIDE.md) §5.3).
+carried it out ([Client framework](CLIENT_FRAMEWORK_GUIDE.md#looking-up-and-calling)).
 For that a `POST` always has a body, an empty one of type
 `application/octet-stream` where the operation has none, and it travels
 in chunks.

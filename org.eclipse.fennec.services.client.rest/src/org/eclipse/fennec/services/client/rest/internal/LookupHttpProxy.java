@@ -137,19 +137,19 @@ public final class LookupHttpProxy implements BrokerLookup {
 	// ------------------------------------------------------------
 
 	private List<ServiceReference> lookup(String interfaceName, String filter, ConsumerCapability capability) {
-		WebTarget t = tx.target().path("references").queryParam("interface", interfaceName);
+		WebTarget t = UrlValues.query(tx.target().path("references"), "interface", interfaceName);
 		if (filter != null && !filter.isBlank()) {
-			t = t.queryParam("filter", filter);
+			t = UrlValues.query(t, "filter", filter);
 		}
 		if (capability != null && !capability.getSupportedFlavors().isEmpty()) {
-			t = t.queryParam("flavors", flavorCsv(capability.getSupportedFlavors()));
+			t = UrlValues.query(t, "flavors", flavorCsv(capability.getSupportedFlavors()));
 		}
 		if (capability != null && capability.getConsumerId() != null && !capability.getConsumerId().isBlank()) {
-			t = t.queryParam("consumerId", capability.getConsumerId());
+			t = UrlValues.query(t, "consumerId", capability.getConsumerId());
 		}
 		String requestedFingerprint = requestedFingerprint(capability);
 		if (requestedFingerprint != null) {
-			t = t.queryParam("fingerprint", requestedFingerprint);
+			t = UrlValues.query(t, "fingerprint", requestedFingerprint);
 		}
 		XmiBundle bundle = tx.send("BrokerLookup/getServiceReferences",
 				t.request(MediaType.APPLICATION_XML), request -> request.get(XmiBundle.class));

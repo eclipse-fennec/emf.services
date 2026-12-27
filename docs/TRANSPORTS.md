@@ -127,6 +127,15 @@ references are mandatory, so a transport configured for
 `(fennec.tokens=oauth)` exists only once that supplier does
 ([Client framework guide](CLIENT_FRAMEWORK_GUIDE.md) §5.4a).
 
+The HTTP client does nothing on its own. **It follows no redirect:** a
+`3xx` is a failure, and neither the call nor its credentials go to an
+address the flavor did not name. **It sends a `POST` once:** a connection
+that ends without an answer fails the call, because the provider may have
+carried it out ([Client framework guide](CLIENT_FRAMEWORK_GUIDE.md) §5.3).
+For that a `POST` always has a body, an empty one of type
+`application/octet-stream` where the operation has none, and it travels
+in chunks.
+
 **The transport needs this configuration to exist at all** — an empty
 one is enough for a node that takes every default. Without it there is
 no transport and so no broker proxies and no client. That is on

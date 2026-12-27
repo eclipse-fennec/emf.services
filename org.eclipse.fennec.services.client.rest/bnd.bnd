@@ -33,6 +33,12 @@ Import-Package: \
 # RuntimeDelegate that Response.status(...).build() needs at runtime.
 -testpath: \
 	jakarta.json-api;version=latest,\
+	org.glassfish.jersey.core.jersey-client;version=latest,\
+	org.glassfish.jersey.inject.jersey-hk2;version=latest,\
+	org.glassfish.hk2.locator;version=latest,\
+	org.glassfish.hk2.api;version=latest,\
+	org.glassfish.hk2.utils;version=latest,\
+	org.glassfish.hk2.external.aopalliance-repackaged;version=latest,\
 	org.eclipse.parsson.jakarta.json;version=latest,\
 	${junit},\
 	junit-platform-launcher;version=latest,\

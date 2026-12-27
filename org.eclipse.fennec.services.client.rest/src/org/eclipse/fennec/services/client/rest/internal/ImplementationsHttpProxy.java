@@ -110,7 +110,7 @@ public final class ImplementationsHttpProxy implements BrokerImplementations {
 		// wire; the empty text entity only satisfies Jersey's client-side
 		// "PUT needs an entity" check.
 		Response r = tx.send("BrokerImplementations/heartbeat",
-				tx.target().path("references").path(referenceId).path("heartbeat")
+				UrlValues.segment(tx.target().path("references"), referenceId).path("heartbeat")
 						.queryParam("intervalSeconds", intervalSeconds)
 						.request(MediaType.APPLICATION_XML),
 				request -> request.put(Entity.text("")));

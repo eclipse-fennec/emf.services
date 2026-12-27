@@ -58,6 +58,7 @@ import org.osgi.service.metatype.annotations.AttributeType;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.ClientRequestContext;
@@ -65,6 +66,7 @@ import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 /**
@@ -257,7 +259,14 @@ public final class RestTransport {
 
 	private static final Logger LOG = Logger.getLogger(RestTransport.class.getName());
 
+	/**
+	 * Jersey's names for what the standard client API has no word for. Set as
+	 * plain properties, which every other client ignores — SJRWS follows no
+	 * redirect and repeats no POST to begin with.
+	 */
+	private static final String JERSEY_FOLLOW_REDIRECTS = "jersey.config.client.followRedirects";
 
+	private static final String JERSEY_ENTITY_PROCESSING = "jersey.config.client.request.entity.processing";
 
 	private URI baseUrl;
 	private Client client;
@@ -368,7 +377,30 @@ public final class RestTransport {
 				.register((ClientRequestFilter) request ->
 						request.getHeaders().putSingle(ClientOrigin.HEADER, origin.token()))
 				.register((ClientRequestFilter) this::authorize)
+				.register((ClientRequestFilter) RestTransport::sendOnce)
+				// A flavor names the address of its service. Whoever answers
+				// there with another one gets no call, and no credentials, sent
+				// after it: a 3xx is a failure like any other.
+				.property(JERSEY_FOLLOW_REDIRECTS, Boolean.FALSE)
 				.build();
+	}
+
+	/**
+	 * A POST goes out once. The {@code HttpURLConnection} under Jersey sends
+	 * it a second time by itself when the connection ends without an answer,
+	 * and the provider then carries it out twice; it does not where the body
+	 * is streamed instead of held. That needs a body, so a POST without one
+	 * gets an empty one. The price: of a 401 to a POST only the status is
+	 * left, the JDK drops its text.
+	 */
+	private static void sendOnce(ClientRequestContext request) {
+		if (!HttpMethod.POST.equals(request.getMethod())) {
+			return;
+		}
+		if (!request.hasEntity()) {
+			request.setEntity(new byte[0], null, MediaType.APPLICATION_OCTET_STREAM_TYPE);
+		}
+		request.setProperty(JERSEY_ENTITY_PROCESSING, "CHUNKED");
 	}
 
 	/** What decides the TLS context, for telling a changed configuration from a repeated one. */

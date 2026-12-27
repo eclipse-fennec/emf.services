@@ -333,6 +333,19 @@ names no place for answers, a TypeScript consumer listens on a routing
 key of its own, `ddsr.reply.<consumer>.#`, bound to a queue only it
 reads, and names the exact key in each call.
 
+What the TypeScript side waits for is limited, too:
+
+| Setting | Default | Limits |
+| --- | --- | --- |
+| `MqttFlavorPlugin` `connectTimeoutMs` | `30000` | the first connection to a messaging broker; one that failed is tried again by the next call |
+| `MqttFlavorPlugin` `timeoutMs` | `10000` | a call from its first message to its answer, a stream until it is accepted, a broadcast until it is subscribed |
+| `MqttOperationServer` `stopTimeoutMs` | `5000` | how long `stop()` waits for the calls being answered |
+| `MqttEventSource` `resubscribeMs` | `10000` | how long until a refused subscription to the events is tried again |
+
+`close()` of the plugin ends the calls, streams and broadcasts that still
+wait, with an error. `stop()` of the server answers the calls it took and
+tells the callers of its streams that they broke off.
+
 Which transport a proxy uses is not configured at all: the SDK picks by
 the flavors the service announces, in the order it announces them, from
 the invokers this runtime has. A service reachable only over a

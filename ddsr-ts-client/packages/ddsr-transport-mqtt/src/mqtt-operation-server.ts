@@ -13,10 +13,11 @@
 
 import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
-import { KeysUnavailableError, bearerScheme, checkCall, declaredCode, declaredRaisedBy, toArray } from '@ddsr/client';
+import { KeysUnavailableError, bearerScheme, checkCall, declaredCode, declaredRaisedBy, stop, toArray } from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
   MqttRpcClientLike,
+  addressOf,
   connectMessaging,
   decodeRequest,
   encodeBroadcast,
@@ -28,6 +29,7 @@ import {
 } from './mqtt-rpc.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
 import { SESSION_REASON, respondSession } from './messaging-session.js';
+import { endConnection, settledWithin } from './limits.js';
 
 /** One handler per operation name; receives the named args, returns the result. */
 export type OperationHandlers = Record<string, (args: Record<string, unknown>) => unknown | Promise<unknown>>;
@@ -43,6 +45,11 @@ export interface MqttOperationServerOptions {
   password?: string;
   /** The node's certificate and the authorities it believes, for mqtts:// brokers. */
   tls?: TlsOptions;
+  /**
+   * How long `stop()` waits for the calls being answered, in
+   * milliseconds; default 5000.
+   */
+  stopTimeoutMs?: number;
   /** Which system this is, for the CloudEvents `source` of every answer (#101). */
   originLabel?: string;
   log?: (message: string) => void;
@@ -75,6 +82,9 @@ export class MqttOperationServer {
   private readonly topicToOperation = new Map<string, string>();
   /** The channels of the sessions open now, and who listens on each. */
   private readonly sessions = new Map<string, (payload: Uint8Array) => void>();
+  /** The calls being answered now. */
+  private readonly answering = new Set<Promise<void>>();
+  private stopping = new AbortController();
 
   constructor(flavor: MessagingFlavor, handlers: OperationHandlers, options: MqttOperationServerOptions = {}) {
     this.flavor = flavor;
@@ -93,7 +103,13 @@ export class MqttOperationServer {
     this.client = await factory(url, this.options.clientId ?? `ddsr-provider-${randomUUID().slice(0, 8)}`,
       this.options.tls,
       { exchange: this.flavor.exchange || undefined, username: this.options.username, password: this.options.password });
-    this.client.on('message', (topic, payload) => void this.dispatch(topic, payload));
+    this.stopping = new AbortController();
+    this.client.on('message', (topic, payload) => {
+      const answered = this.dispatch(topic, payload)
+        .catch(error => this.log(`a call on ${topic} was not answered: ${String(error)}`))
+        .finally(() => this.answering.delete(answered));
+      this.answering.add(answered);
+    });
 
     for (const opFlavor of toArray<ServiceOperationFlavor>(this.flavor.operationFlavors)) {
       const mqttOp = opFlavor as MessagingOperationFlavor;
@@ -110,7 +126,10 @@ export class MqttOperationServer {
         continue;
       }
       this.topicToOperation.set(topic, operationName);
-      await this.client.subscribeAsync(topic, { qos: qosFor(this.flavor, mqttOp) });
+      await this.client.subscribeAsync(topic, { qos: qosFor(this.flavor, mqttOp) }).catch(async error => {
+        await this.stop();
+        throw error;
+      });
       this.log(`serving ${operationName} on ${topic}`);
     }
   }
@@ -163,13 +182,16 @@ export class MqttOperationServer {
     const client = this.client;
     this.client = undefined;
     for (const values of this.running.splice(0)) {
-      void values.return?.(undefined);
+      stop(values, this.log);
     }
     if (!client) return;
     for (const topic of this.topicToOperation.keys()) {
-      await client.unsubscribeAsync(topic).catch(() => undefined);
+      client.unsubscribeAsync(topic).catch(() => undefined);
     }
-    await client.endAsync().catch(() => undefined);
+    this.stopping.abort();
+    // What was taken is answered, as long as that does not take too long.
+    await settledWithin(Promise.all(this.answering), this.options.stopTimeoutMs ?? 5_000);
+    await endConnection(client);
   }
 
   /**
@@ -228,7 +250,16 @@ export class MqttOperationServer {
     try {
       request = decodeRequest(payload);
     } catch (error) {
-      this.log(`undecodable request on ${topic} dropped: ${String(error)}`);
+      // The caller is told where the envelope still names it; why is in
+      // the log, since who asked is not known yet.
+      const asked = addressOf(payload);
+      this.log(`undecodable request on ${topic} ${asked ? 'refused' : 'dropped'}: ${String(error)}`);
+      if (asked) {
+        await client.publishAsync(asked.replyTo,
+          encodeResponse(asked.id, `/provider/${this.options.originLabel ?? operationName}`, undefined,
+            `the call of ${operationName} could not be read`, {}, 0, asked.session ? { [SESSION_REASON]: 'failed' } : {}),
+          { retain: false });
+      }
       return;
     }
     const source = `/provider/${this.options.originLabel ?? operationName}`;
@@ -325,6 +356,7 @@ export class MqttOperationServer {
       },
       listen: (channel, deliver) => { this.sessions.set(channel, deliver); },
       unlisten: channel => { this.sessions.delete(channel); },
+      stopped: this.stopping.signal,
       log: this.log,
     }).catch(error => this.log(`could not open the session ${session.id}: ${String(error)}`));
   }

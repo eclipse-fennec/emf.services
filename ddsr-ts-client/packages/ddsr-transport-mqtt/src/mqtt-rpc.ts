@@ -55,6 +55,7 @@ import { DDSRPackage } from '@ddsr/model';
 import { connectAmqp, isAmqpUrl } from './amqp-client.js';
 import { SESSION, SESSION_LEASE } from './messaging-session.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
+import { shown } from './limits.js';
 import type { ServiceOperation } from '@ddsr/model';
 import {
   CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, CE_EXTENSION_REPLY_TO,
@@ -139,7 +140,7 @@ interface OperationFlavorLike {
   replyChannel?: string;
   qos?: string;
   name?: string;
-  operation?: { name?: string };
+  operation?: { name?: string; returnValue?: { type?: string } };
   consumes?: unknown;
   produces?: unknown;
 }
@@ -191,10 +192,6 @@ export function requestTopicFor(flavor: FlavorLike, opFlavor: OperationFlavorLik
 export const OWN_REPLY_BASE = 'ddsr/reply';
 
 /**
- * Where answers to one operation go, or undefined when the flavor names
- * no place for them — which is a statement, not a gap.
- */
-/**
  * Where the provider listens for the messages of a session opened on an
  * operation: below its request channel, so the ACL rule for a
  * contract's calls covers its sessions with one more level. The twin of
@@ -215,6 +212,10 @@ export function sessionReplyChannelFor(flavor: FlavorLike, subtree: string, sess
   return `${subtree}${separator}session${separator}${topicSegment(sessionId)}`;
 }
 
+/**
+ * Where answers to one operation go, or undefined when the flavor names
+ * no place for them — which is a statement, not a gap.
+ */
 export function namedReplyBaseFor(
   flavor: FlavorLike, opFlavor: OperationFlavorLike,
 ): string | undefined {
@@ -345,6 +346,22 @@ export function decodeRequest(payload: Uint8Array): MqttRpcRequest {
   };
 }
 
+/**
+ * Where to answer a call that cannot be read: its envelope can still say
+ * who asked. Undefined when not even that is readable, or it is no call.
+ */
+export function addressOf(payload: Uint8Array): { replyTo: string; id: string; session: boolean } | undefined {
+  try {
+    const { type, id, extensions } = readStructured(payload).attributes;
+    const replyTo = extensions[CE_EXTENSION_REPLY_TO];
+    if (type !== CE_TYPE_INVOKE || !replyTo) return undefined;
+    const session = extensions[SESSION] === 'open' ? extensions[CE_EXTENSION_CORRELATION_ID] : undefined;
+    return { replyTo, id: session ?? id, session: !!session };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The answer to a call: a second event, correlated by the request's id. */
 export function encodeResponse(
   requestId: string, source: string, value: unknown, failure?: string,
@@ -355,7 +372,8 @@ export function encodeResponse(
   envelope.dataschema = DDSRPackage.eNS_URI;
   envelope.extensions[CE_EXTENSION_CORRELATION_ID] = requestId;
   Object.assign(envelope.extensions, extensions);
-  const document = failure !== undefined ? encodeFailure(failure, failureCode) : encodeResult(value);
+  const document = failure !== undefined ? encodeFailure(failure, failureCode)
+    : encodeResult(value, opFlavor.operation?.returnValue?.type);
   return writeStructured(envelope, document);
 }
 
@@ -369,7 +387,8 @@ export function encodeBroadcast(
 ): Uint8Array {
   const envelope = newEnvelope(CE_TYPE_BROADCAST, source, declaredContentType(opFlavor, 'produces'));
   envelope.dataschema = DDSRPackage.eNS_URI;
-  const document = failure !== undefined ? encodeFailure(failure, failureCode) : encodeResult(value);
+  const document = failure !== undefined ? encodeFailure(failure, failureCode)
+    : encodeResult(value, opFlavor.operation?.returnValue?.type);
   return writeStructured(envelope, document);
 }
 
@@ -412,11 +431,6 @@ export interface MqttRpcClientLike {
 }
 
 /**
- * Default factory — a live mqtt.js connection. Connects with mqtt.js. With `tls` on an mqtts:// (or ssl://) URL the
- * node shows its certificate and believes the given authorities
- * (SECURITY.md §7d) — the same `TlsOptions` a node hands `tlsFetch`.
- */
-/**
  * The connection a broker URL asks for: AMQP for amqp:// and amqps://,
  * MQTT for everything else. One factory, because which protocol a
  * flavor travels over is said by its broker and by nothing else.
@@ -429,9 +443,19 @@ export async function connectMessaging(
     : await connectMqtt(brokerUrl, clientId, tls);
 }
 
+/**
+ * A live mqtt.js connection. With `tls` on an mqtts:// (or ssl://) URL the
+ * node shows its certificate and believes the given authorities
+ * (SECURITY.md §7d) — the same `TlsOptions` a node hands `tlsFetch`.
+ */
 export async function connectMqtt(brokerUrl: string, clientId: string, tls?: TlsOptions): Promise<MqttRpcClientLike> {
   const { connectAsync } = await import('mqtt');
-  return await connectAsync(brokerUrl, { clientId, ...tlsConnectOptions(tls) }) as unknown as MqttRpcClientLike;
+  // Without retries of the first connection: whoever asked is told. Once
+  // connected, the client comes back on its own.
+  const client = await connectAsync(brokerUrl, { clientId, ...tlsConnectOptions(tls) }, false);
+  // An 'error' nobody listens to would end the process.
+  client.on('error', error => console.error(`[ddsr-mqtt-rpc] connection to ${shown(brokerUrl)}: ${String(error)}`));
+  return client as unknown as MqttRpcClientLike;
 }
 
 /** What mqtt.js hands Node's tls.connect: the certificate, its password, the authorities. */

@@ -17,17 +17,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.RestParameterBinding;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 /**
  * Where an argument travels is the provider's statement, not a guess about
@@ -159,5 +167,64 @@ class RestPlacementTest {
 		assertThat(placement.body()).get().isInstanceOfSatisfying(ServiceInvocation.class,
 				invocation -> assertThat(Invocations.argumentsOf(invocation))
 						.containsEntry("amount", "12.5").containsEntry("currency", "EUR"));
+	}
+
+	private static RestOperationFlavor taking(int upperBound, ParameterBinding where) {
+		ServiceOperation operation = F.createServiceOperation();
+		operation.setName("store");
+		Parameter persons = parameter(operation, "persons");
+		persons.setType(null);
+		persons.setEType(ServicesPackage.eINSTANCE.getServiceInterface());
+		persons.setUpperBound(upperBound);
+		parameter(operation, "note");
+		RestOperationFlavor flavor = F.createRestOperationFlavor();
+		flavor.setOperation(operation);
+		if (where != null) {
+			bind(flavor, persons, where, null);
+		}
+		return flavor;
+	}
+
+	/** One argument, but several models: they need the document several arguments have. */
+	@ParameterizedTest
+	@NullSource
+	@EnumSource(value = ParameterBinding.class, names = "BODY")
+	void aBodyThatTakesSeveralModelsIsAnInvocation(ParameterBinding where) {
+		RestOperationFlavor flavor = taking(-1, where);
+		assertThat(RestPlacement.bodyIsAnInvocation(flavor)).isTrue();
+		ServiceInterface person = F.createServiceInterface();
+		person.setName("Ada");
+
+		RestPlacement placement = RestPlacement.of(flavor, args("persons", List.of(person), "note", "n"));
+
+		assertThat(placement.bodyIsInvocation()).isTrue();
+		assertThat(placement.body()).get().isInstanceOfSatisfying(ServiceInvocation.class,
+				invocation -> assertThat((List<?>) Invocations.argumentsOf(invocation).get("persons"))
+						.singleElement().satisfies(sent -> assertThat(EcoreUtil.equals((EObject) sent, person)).isTrue()));
+		assertThat(placement.query()).containsExactly(Map.entry("note", "n"));
+	}
+
+	/** The wire of every contract with one model in its body, bound or not. */
+	@ParameterizedTest
+	@NullSource
+	@EnumSource(value = ParameterBinding.class, names = "BODY")
+	void aBodyThatTakesOneModelIsThatModel(ParameterBinding where) {
+		RestOperationFlavor flavor = taking(1, where);
+		assertThat(RestPlacement.bodyIsAnInvocation(flavor)).isFalse();
+		ServiceInterface person = F.createServiceInterface();
+
+		RestPlacement placement = RestPlacement.of(flavor, args("persons", person, "note", "n"));
+
+		assertThat(placement.body()).containsSame(person);
+		assertThat(placement.query()).containsExactly(Map.entry("note", "n"));
+		assertThat(RestArguments.bodyParameter(flavor).getName()).as("and is read from there").isEqualTo("persons");
+		assertThat(RestArguments.of(flavor, Map.of(), name -> List.of("n"), name -> null, person))
+				.containsEntry("persons", person).containsEntry("note", "n");
+	}
+
+	@Test
+	void aBodyWithoutAValueIsNoneAndAScalarIsItsText() {
+		assertThat(RestPlacement.of(taking(1, ParameterBinding.BODY), args("persons", null)).body()).isEmpty();
+		assertThat(RestPlacement.of(taking(1, ParameterBinding.BODY), args("persons", 42)).body()).contains("42");
 	}
 }

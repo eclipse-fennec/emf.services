@@ -109,10 +109,11 @@ final class RestFlavors {
 		// A stream or a broadcast is the exception: what travels there is
 		// not the value but one ServiceInvocationResult document per value
 		// (RestStreams), and a document needs a model encoding even when
-		// the value inside it is an integer.
+		// the value inside it is an integer. So do several values at once.
 		Parameter returned = operation.getReturnValue();
 		if (returned != null) {
-			operationFlavor.getProduces().add(isModel(returned) || arrivesOverTime(returned) ? XMI : TEXT);
+			operationFlavor.getProduces().add(isModel(returned) || arrivesOverTime(returned)
+					|| returned.getUpperBound() != 1 ? XMI : TEXT);
 		}
 
 		boolean bodyTaken = false;
@@ -122,8 +123,9 @@ final class RestFlavors {
 			if (!isModel(parameter)) {
 				binding.setBinding(ParameterBinding.QUERY);
 			} else {
-				// A second model in the body makes the body one
-				// ServiceInvocation document (#365, RestPlacement).
+				// A second model in the body, or one parameter that takes
+				// several, makes the body one ServiceInvocation document
+				// (#365, RestPlacement).
 				binding.setBinding(ParameterBinding.BODY);
 				if (!bodyTaken) {
 					operationFlavor.getConsumes().add(XMI);

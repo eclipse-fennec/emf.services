@@ -27,6 +27,7 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
 
 import jakarta.ws.rs.core.MediaType;
@@ -90,6 +91,17 @@ class RestServiceInvokerManyValuesTest {
 
 		assertThat(RestServiceInvoker.readResponse(answered(new XmiBundle(only)), returning(-1)))
 				.isEqualTo(List.of(only));
+	}
+
+	/** Several values that are no models arrive as the document they have over messaging. */
+	@Test
+	void theValuesOfAResultDocumentAreTheAnswer() {
+		RestOperationFlavor flavor = returning(-1);
+		flavor.getOperation().getReturnValue().setEType(null);
+		flavor.getOperation().getReturnValue().setType("long");
+
+		assertThat(RestServiceInvoker.readResponse(answered(new XmiBundle(Invocations.result(List.of(1L, 2L, 1L)))),
+				flavor)).isEqualTo(List.of(1L, 2L, 1L));
 	}
 
 	private static Response noContent() {

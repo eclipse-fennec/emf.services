@@ -32,15 +32,22 @@ import java.util.concurrent.SubmissionPublisher;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.ServiceInvocation;
+import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.ServicesPackage;
+import org.eclipse.fennec.services.flavor.rest.RestPlacement;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.eclipse.fennec.services.telemetry.CallTracer;
+import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyWriter;
@@ -111,6 +118,10 @@ class RestApplicationTest {
 			return new SubmissionPublisher<>();
 		}
 
+		public long[] lengths(List<ServiceInterface> contracts) {
+			return contracts.stream().map(ServiceInterface::getName).mapToLong(String::length).toArray();
+		}
+
 		public String add(int n) {
 			return "ok " + n;
 		}
@@ -135,6 +146,17 @@ class RestApplicationTest {
 		return operation;
 	}
 
+	private static ServiceOperation lengths() {
+		Parameter contracts = F.createParameter();
+		contracts.setName("contracts");
+		contracts.setEType(ServicesPackage.eINSTANCE.getServiceInterface());
+		contracts.setUpperBound(-1);
+		ServiceOperation lengths = operation("lengths", null, contracts);
+		lengths.getReturnValue().setType("long");
+		lengths.getReturnValue().setUpperBound(-1);
+		return lengths;
+	}
+
 	private ApplicationHandler application(int answerSeconds) {
 		Parameter n = F.createParameter();
 		n.setName("n");
@@ -143,10 +165,11 @@ class RestApplicationTest {
 		contract.setName("Clock");
 		contract.getOperations().addAll(List.of(operation("later", null), operation("future", null),
 				operation("ticks", Delivery.STREAM), operation("add", null, n)));
+		contract.getOperations().add(lengths());
 		RestFlavor flavor = F.createRestFlavor();
 		for (ServiceOperation operation : contract.getOperations()) {
 			RestOperationFlavor operationFlavor = F.createRestOperationFlavor();
-			operationFlavor.setMethod(HttpMethod.GET);
+			operationFlavor.setMethod("lengths".equals(operation.getName()) ? HttpMethod.POST : HttpMethod.GET);
 			operationFlavor.setPath("/" + operation.getName());
 			operationFlavor.setOperation(operation);
 			flavor.getOperationFlavors().add(operationFlavor);
@@ -255,6 +278,35 @@ class RestApplicationTest {
 			Thread.onSpinWait();
 		}
 		assertThat(service.inUse).hasValue(0);
+	}
+
+	/** Several models in, several numbers out: one document each way. */
+	@Test
+	void severalValuesTravelInOneDocumentEachWay() throws Exception {
+		RestOperationFlavor flavor = F.createRestOperationFlavor();
+		flavor.setOperation(lengths());
+		List<ServiceInterface> contracts = List.of("A", "BC", "D").stream().map(name -> {
+			ServiceInterface contract = F.createServiceInterface();
+			contract.setName(name);
+			return contract;
+		}).toList();
+		ServiceInvocation call = (ServiceInvocation) RestPlacement.of(flavor, Map.of("contracts", contracts)).body()
+				.orElseThrow();
+		RestDispatcherBodyTest.ResourceSetObjects sets = new RestDispatcherBodyTest.ResourceSetObjects();
+		ByteArrayOutputStream sent = new ByteArrayOutputStream();
+		XmiCodec.write(sent, sets, Invocations.roots(call).toArray(EObject[]::new));
+		ContainerRequest request = request("GET", "lengths");
+		request.setEntityStream(new ByteArrayInputStream(sent.toByteArray()));
+		request.setMethod("POST");
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+		ContainerResponse answer = application(0).apply(request, out).get(10, TimeUnit.SECONDS);
+
+		assertThat(answer.getStatus()).as(out.toString(UTF_8)).isEqualTo(200);
+		assertThat(answer.getMediaType()).hasToString("application/xml");
+		ServiceInvocationResult result = (ServiceInvocationResult) XmiCodec
+				.readBundle(new ByteArrayInputStream(out.toByteArray()), sets).roots().get(0);
+		assertThat(Invocations.valueOf(result)).isEqualTo(List.of(1L, 2L, 1L));
 	}
 
 	@Test

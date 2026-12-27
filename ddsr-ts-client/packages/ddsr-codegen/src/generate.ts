@@ -100,6 +100,15 @@ export async function generate(options: GenerateOptions): Promise<GenerateResult
   for (const { exception, className } of generatedExceptions(wanted, binding)) {
     files.push(emitException(exception, className, binding));
   }
+  const paths = new Set<string>();
+  for (const { path } of files) {
+    // The later one would silently replace the other.
+    if (paths.has(path)) {
+      throw new Error(`more than one contract is written to ${path} - two versions of one, or names that differ only in`
+        + ' characters an identifier cannot have; name the one to generate in a binding');
+    }
+    paths.add(path);
+  }
   files.push(indexFile(files, binding));
 
   // The scaffolding is written once. A generated stub is replaced on

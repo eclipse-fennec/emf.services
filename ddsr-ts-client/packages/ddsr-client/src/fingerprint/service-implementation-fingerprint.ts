@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import type { Property, ServiceImplementation } from '@ddsr/model';
 import { eClassName, toArray } from '../internal/emf-util.js';
-import { fingerprint as sd1, propertyLine, esc, escListElement, sortByName, sortedList } from './service-description-fingerprint.js';
+import { fingerprint as sd1, propertyLine, esc, listText, sortByName, sortedList } from './service-description-fingerprint.js';
 
 /**
  * Content-based fingerprint of a ServiceImplementation — scheme tag
@@ -211,8 +211,7 @@ function operationFlavorLine(opFlavor: Record<string, unknown>): string {
 
 /** <count>:<e1,e2,…> — the sd1 StringList rule. */
 function list(values: unknown): string {
-  const elements = toArray<unknown>(values).map(e => escListElement(String(e)));
-  return `${elements.length}:${elements.join(',')}`;
+  return listText(toArray<unknown>(values).map(String));
 }
 
 /** Unset enum attributes render the MODEL default (Java getter parity). */

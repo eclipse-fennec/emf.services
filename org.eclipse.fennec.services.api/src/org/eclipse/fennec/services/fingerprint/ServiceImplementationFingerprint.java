@@ -254,18 +254,7 @@ public final class ServiceImplementationFingerprint {
 
 	/** {@code <count>:<e1,e2,…>} — the sd1 StringList rule. */
 	private static String list(List<?> values) {
-		StringBuilder joined = new StringBuilder();
-		int count = 0;
-		if (values != null) {
-			for (Object value : values) {
-				if (joined.length() > 0) {
-					joined.append(',');
-				}
-				joined.append(ServiceDescriptionFingerprint.escListElement(String.valueOf(value)));
-				count++;
-			}
-		}
-		return count + ":" + joined;
+		return ServiceDescriptionFingerprint.list(values == null ? List.of() : values);
 	}
 
 	private static String esc(String raw) {

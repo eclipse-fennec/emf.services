@@ -53,6 +53,13 @@ describe('ServiceDescriptionFingerprint (sd1) — the security requirement is co
 });
 
 describe('ServiceDescriptionFingerprint (sd1) — cross-language golden', () => {
+  it('says what is in each kind of list and model a property holds', () => {
+    const contract = goldenInterface('property-values.xmi');
+    expect(canonicalForm(contract))
+      .toBe(readFileSync(join(fixtures, 'property-values.canonical.txt'), 'utf8').replace(/\n$/, ''));
+    expect(fingerprint(contract)).toBe(readFileSync(join(fixtures, 'property-values.sd1'), 'utf8').trim());
+  });
+
   it('produces the exact golden canonical form', () => {
     const expected = readFileSync(join(fixtures, 'payment.canonical.txt'), 'utf8').replace(/\n$/, '');
     expect(canonicalForm(goldenInterface())).toBe(expected);

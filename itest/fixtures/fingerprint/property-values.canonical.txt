@@ -1,0 +1,9 @@
+I|PropertyValues|version=1.0.0|status=ACTIVE
+  O|read|returnType=
+    pr|SL|a.names|value=3:x\,y
+    pr|VL|b.allowed|value=2:VIEW,OPERATE|type=string
+    pr|VL|c.limits|value=3:10003,,10003|type=long|nullAt=1:1
+    pr|VL|d.days|value=1:2026-12-16T13:00:00.123+0100|type=|eType=http://www.eclipse.org/emf/2002/Ecore#//EDate
+    pr|O|e.model|value=http://eclipse.org/fennec/services/1.0#//ServiceProvider
+    pr|OL|f.models|value=2:http://eclipse.org/fennec/services/1.0#//ServiceProvider,http://eclipse.org/fennec/services/1.0#//ServiceInterface
+    pr|d|g.zero|value=bits:0000000000000000

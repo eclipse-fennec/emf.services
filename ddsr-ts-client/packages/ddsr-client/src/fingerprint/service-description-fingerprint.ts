@@ -12,7 +12,9 @@
  ********************************************************************/
 
 import { createHash } from 'node:crypto';
-import type { ModelReference, Parameter, Property, ServiceException, ServiceInterface, ServiceOperation } from '@ddsr/model';
+import type {
+  ModelReference, Parameter, Property, ServiceException, ServiceInterface, ServiceOperation, ValueListProperty,
+} from '@ddsr/model';
 import { eClassName, toArray } from '../internal/emf-util.js';
 
 /**
@@ -119,7 +121,7 @@ function securityLine(requirement: Record<string, unknown>): string {
 /** A list rendered as a set: sorted, `<count>:<e1,e2,…>`. Java parity: sortedList. */
 export function sortedList(values: unknown): string {
   const elements = toArray<unknown>(values).map(e => String(e)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return `${elements.length}:${elements.map(escListElement).join(',')}`;
+  return listText(elements);
 }
 
 function parameterExtensions(p: Parameter): string {
@@ -260,16 +262,52 @@ export function propertyLine(property: Property): string {
       break;
     case 'StringListProperty': {
       tag = 'SL';
-      const elements = toArray<unknown>(raw).map(e => escListElement(String(e)));
-      value = `${elements.length}:${elements.join(',')}`;
+      value = listText(toArray<unknown>(raw).map(String));
       break;
     }
+    case 'ValueListProperty': {
+      tag = 'VL';
+      const list = property as ValueListProperty;
+      const eType = eTypeUri(list.eType);
+      const nullAt = toArray<unknown>(list.nullAt).map(String);
+      value = `${listText(toArray<unknown>(raw).map(String))}|type=${esc(list.type)}`
+        + (eType ? `|eType=${esc(eType)}` : '')
+        + (nullAt.length > 0 ? `|nullAt=${listText(nullAt)}` : '');
+      break;
+    }
+    case 'EObjectProperty':
+      // The class and not the content: there is no text for a model of
+      // any kind that both languages would write the same.
+      tag = 'O';
+      value = esc(classUri(raw));
+      break;
+    case 'EObjectListProperty':
+      tag = 'OL';
+      value = listText(toArray<unknown>(raw).map(model => classUri(model) ?? ''));
+      break;
     default:
       // Unknown subclass — conservative: visible, hash moves.
       tag = '?';
       value = esc(eClassName(property));
   }
   return `pr|${tag}|${esc(property.name)}|value=${value}`;
+}
+
+function classUri(model: unknown): string | undefined {
+  return eTypeUri((model as { eClass?: () => unknown } | undefined)?.eClass?.());
+}
+
+/**
+ * `<count>:<e1,e2,…>` in the order given. The comma stands between two
+ * elements once there is text before it, so empty ones at the start have
+ * none: `['', 'a']` is `2:a`. Java parity: list.
+ */
+export function listText(elements: string[]): string {
+  let joined = '';
+  for (const element of elements) {
+    joined += (joined ? ',' : '') + escListElement(element);
+  }
+  return `${elements.length}:${joined}`;
 }
 
 /** Exact decimal text for int/long/short — BigInt keeps 64-bit longs exact. */
@@ -288,13 +326,13 @@ function boolText(raw: unknown): string {
 
 function doubleBits(raw: unknown): string {
   const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, numberOf(raw));
+  view.setFloat64(0, numberOf(raw) + 0); // -0 does not survive a document
   return view.getBigUint64(0).toString(16).padStart(16, '0');
 }
 
 function floatBits(raw: unknown): string {
   const view = new DataView(new ArrayBuffer(4));
-  view.setFloat32(0, numberOf(raw));
+  view.setFloat32(0, numberOf(raw) + 0);
   return view.getUint32(0).toString(16).padStart(8, '0');
 }
 

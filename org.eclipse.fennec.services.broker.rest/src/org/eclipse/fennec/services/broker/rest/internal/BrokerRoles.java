@@ -33,7 +33,7 @@ final class BrokerRoles {
 	/** May announce, change, withdraw and keep alive implementations, and add contracts. */
 	static final String PROVIDER = "service-provider";
 
-	/** May look up, hold a session, and hear the event stream. */
+	/** May look up and hold a session. The event stream is open to any verified caller. */
 	static final String CONSUMER = "service-consumer";
 
 	/** May curate the catalog and read the whole registry. */

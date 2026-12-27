@@ -182,8 +182,8 @@ class RuntimeSnapshotTest {
 		long beforeSweep = broker.runtimeChangeCount();
 		broker.expireSessions(Instant.now());
 		assertThat(broker.runtimeChangeCount())
-			.as("a sweep that found nothing still passed through the state, and says so")
-			.isGreaterThan(beforeSweep);
+			.as("a sweep that found nothing changed nothing")
+			.isEqualTo(beforeSweep);
 	}
 
 	@Test

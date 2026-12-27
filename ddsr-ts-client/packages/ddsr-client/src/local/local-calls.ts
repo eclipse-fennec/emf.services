@@ -101,7 +101,7 @@ export class LocalCalls {
     try {
       const endpoint = this.endpoints.get(localKeyOf(implementation));
       if (!endpoint) {
-        throw new DdsrTransportError(`${name} is no longer served in this runtime`);
+        throw new DdsrTransportError(`${name} is no longer served in this runtime`, undefined, { repeatable: true });
       }
       if (demandsAuthentication(operation)) {
         await this.authorize(operation, flavors);

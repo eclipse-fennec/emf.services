@@ -39,14 +39,15 @@ export interface ModelBroker {
 
 /**
  * Reads an Ecore document and registers its package, so that payloads of
- * it can be read from now on.
+ * it can be read from now on. A package this node has already is kept:
+ * two of one nsURI would mean two classes of one name.
  */
 export function registerModel(ecore: string): EPackage {
   const root = deserializeFromXmi(ecore, 'temp://payload-model.ecore');
   const ePackage = (Array.isArray(root) ? root[0] : root) as unknown as EPackage;
   const nsURI = (ePackage as unknown as { getNsURI?: () => string | null }).getNsURI?.();
   if (!nsURI) throw new Error('the document defines no package with an nsURI');
-  EPackageRegistry.INSTANCE.set(nsURI, ePackage);
+  if (!EPackageRegistry.INSTANCE.has(nsURI)) EPackageRegistry.INSTANCE.set(nsURI, ePackage);
   return ePackage;
 }
 
@@ -91,18 +92,23 @@ export async function pinModels(contract: ServiceInterface, ecores: string[], br
  * not know yet.
  *
  * @returns the nsURIs fetched
+ * @throws Error naming those the broker does not have, after the others
+ *   were fetched
  */
 export async function ensureModels(contract: ServiceInterface, broker: ModelBroker): Promise<string[]> {
   const fetched: string[] = [];
+  const missing: string[] = [];
   for (const model of toArray<{ nsURI?: string | null; fingerprint?: string | null }>(
     (contract as unknown as { models?: unknown }).models)) {
     if (!model.nsURI || knowsModel(model.nsURI)) continue;
     const ecore = await broker.fetchModel(model.nsURI, model.fingerprint ?? undefined);
     if (ecore === undefined) {
-      throw new Error(`the broker has no payload model ${model.nsURI}${model.fingerprint ? ` at ${model.fingerprint}` : ''}`);
+      missing.push(`${model.nsURI}${model.fingerprint ? ` at ${model.fingerprint}` : ''}`);
+      continue;
     }
     registerModel(ecore);
     fetched.push(model.nsURI);
   }
+  if (missing.length > 0) throw new Error(`the broker has no payload model ${missing.join(', ')}`);
   return fetched;
 }

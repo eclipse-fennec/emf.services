@@ -11,7 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ServiceEvent, ServiceFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import { DdsrConsumerImpl } from '../src/internal/consumer-impl';
 import { ServiceListenerRegistry } from '../src/internal/service-listener-registry';
@@ -152,14 +152,14 @@ describe('tracked locators', () => {
 
   describe('invocation (#59)', () => {
     /** A flavor plugin whose first calls fail like an unreachable provider. */
-    function flakyPlugin(failures: number) {
+    function flakyPlugin(failures: number, repeatable = true) {
       const calls: string[] = [];
       const plugin: FlavorPlugin = {
         flavorKind: 'REST',
         canHandle: () => true,
         async invoke(operation: ServiceOperation, _params, flavor: ServiceFlavor, _of: ServiceOperationFlavor) {
           calls.push(String((flavor as any).host));
-          if (calls.length <= failures) throw new DdsrTransportError('connect ECONNREFUSED');
+          if (calls.length <= failures) throw new DdsrTransportError('connect ECONNREFUSED', undefined, { repeatable });
           return `ok from ${(flavor as any).host} (${operation.name})`;
         },
       };
@@ -177,6 +177,57 @@ describe('tracked locators', () => {
       expect(result).toBe('ok from http://b:1 (charge)');
       expect(calls).toEqual(['http://a:1', 'http://b:1']);
       expect(locator.reference.id).toBe('ref-2');
+    });
+
+    it('a call that may have been carried out is not repeated, and the next one reaches another provider', async () => {
+      const { plugin, calls } = flakyPlugin(1, false);
+      const b = brokerWith(at('ref-1', 'http://a:1'), [plugin]);
+      const locator = (await b.consumer.find('Payment')).at(0) as TrackedServiceLocator;
+      b.brokerNowLists(at('ref-2', 'http://b:1'));
+
+      await expect(locator.invoke('charge', {})).rejects.toThrow(/may have been carried out/);
+      expect(calls).toEqual(['http://a:1']);
+      expect(await locator.invoke('charge', {})).toBe('ok from http://b:1 (charge)');
+    });
+
+    it('two calls that fail on one provider together move away from it once', async () => {
+      const waiting: Array<() => void> = [];
+      const calls: string[] = [];
+      const plugin: FlavorPlugin = {
+        flavorKind: 'REST',
+        canHandle: () => true,
+        async invoke(_operation, _params, flavor) {
+          const host = String((flavor as any).host);
+          calls.push(host);
+          if (host !== 'http://a:1') return host;
+          await new Promise<void>(resolve => waiting.push(resolve));
+          throw new DdsrTransportError('gone', undefined, { repeatable: true });
+        },
+      };
+      const b = brokerWith(at('ref-1', 'http://a:1'), [plugin]);
+      const locator = (await b.consumer.find('Payment')).at(0) as TrackedServiceLocator;
+      const first = locator.invoke('charge', {});
+      const second = locator.invoke('charge', {});
+      await vi.waitFor(() => expect(waiting).toHaveLength(2));
+      b.brokerNowLists(at('ref-2', 'http://b:1'));
+
+      waiting[0]();
+      expect(await first).toBe('http://b:1');
+      // Only the dead one would be left for a call that leaves ref-2 as well.
+      b.brokerNowLists(at('ref-1', 'http://a:1'));
+      waiting[1]();
+
+      expect(await second).toBe('http://b:1');
+      expect(locator.reference.id).toBe('ref-2');
+    });
+
+    it('the failure of the call is reported, not the one of the lookup after it', async () => {
+      const { plugin } = flakyPlugin(1);
+      const b = brokerWith(at('ref-1', 'http://a:1'), [plugin]);
+      const locator = (await b.consumer.find('Payment')).at(0) as TrackedServiceLocator;
+      b.brokerNowLists('<no document');
+
+      await expect(locator.invoke('charge', {})).rejects.toBeInstanceOf(DdsrTransportError);
     });
 
     it("a second transport failure is the caller's", async () => {

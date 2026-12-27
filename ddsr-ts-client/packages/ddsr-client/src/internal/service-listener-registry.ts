@@ -47,6 +47,7 @@ export class ServiceListenerRegistry {
   private subscription: EventSubscription | undefined;
   /** Whether the stream is established right now, as the event source last said (#167). */
   private connected = false;
+  private closed = false;
   private readonly onSnapshotRefresh: () => void | Promise<void>;
   private readonly log: (message: string) => void;
 
@@ -67,11 +68,18 @@ export class ServiceListenerRegistry {
    * fail, it should just not notify.
    */
   add(interfaceName: string, filter: string | undefined, listener: DdsrServiceListener): () => void {
-    this.entries.push({ interfaceName, filter, listener });
+    const entry: Entry = { interfaceName, filter, listener };
+    this.entries.push(entry);
     this.openIfNeeded();
-    return () => this.remove(listener);
+    return () => {
+      const at = this.entries.indexOf(entry);
+      if (at < 0) return;
+      this.entries.splice(at, 1);
+      void this.closeIfUnused();
+    };
   }
 
+  /** Removes every registration of a listener. */
   remove(listener: DdsrServiceListener): void {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       if (this.entries[i].listener === listener) this.entries.splice(i, 1);
@@ -89,11 +97,6 @@ export class ServiceListenerRegistry {
     return [...new Set(this.entries.map(e => e.interfaceName))];
   }
 
-  /**
-   * The reference ids this consumer currently knows from lookups —
-   * exactly the acquisition list of the session protocol
-   * (ACQUISITION.md §4).
-   */
   /** Whether events are being heard right now. */
   isStreamConnected(): boolean {
     return this.connected;
@@ -113,11 +116,15 @@ export class ServiceListenerRegistry {
     return ids;
   }
 
+  /**
+   * The reference ids this consumer currently knows from lookups —
+   * exactly the acquisition list of the session protocol
+   * (ACQUISITION.md §4).
+   */
   knownReferenceIds(): string[] {
     return [...this.interfacesByReference.keys()];
   }
 
-  /** Remember which interfaces a reference serves (from lookup results). */
   /**
    * Stops claiming a reference this consumer no longer uses.
    *
@@ -133,13 +140,19 @@ export class ServiceListenerRegistry {
     }
   }
 
+  /** Remember which interfaces a reference serves (from lookup results). */
   noteReference(referenceId: string | undefined, interfaceNames: string[]): void {
     if (!referenceId || interfaceNames.length === 0) return;
     this.interfacesByReference.set(referenceId, new Set(interfaceNames));
   }
 
-  /** Close the stream regardless of remaining listeners (client shutdown). */
+  /**
+   * Closes the stream regardless of remaining listeners, for good: this is
+   * the client's shutdown, and a lookup still under way must not open it
+   * again.
+   */
   async close(): Promise<void> {
+    this.closed = true;
     const sub = this.subscription;
     this.subscription = undefined;
     if (sub) await sub.close();
@@ -159,7 +172,7 @@ export class ServiceListenerRegistry {
   }
 
   private openIfNeeded(): void {
-    if (this.subscription || this.entries.length === 0 || !this.eventSource) return;
+    if (this.closed || this.subscription || this.entries.length === 0 || !this.eventSource) return;
     this.subscription = this.eventSource.open({
       onEvent: (event) => this.onEvent(event),
       onStreamEstablished: () => {

@@ -62,7 +62,8 @@ export type LocatorState = 'LIVE' | 'MODIFIED' | 'STALE' | 'REBIND';
  * fresh id); any other UNREGISTERING and RETIRED mark it REBIND (another
  * registration of the same interface/filter is chosen on next use);
  * UPGRADE_AVAILABLE rebinds only a greedy consumer. A transport failure
- * on invoke rebinds away from the failed registration and retries once.
+ * on invoke rebinds away from the failed registration, and the call is
+ * made once more if it is `repeatable` (see DdsrTransportError).
  * Rebinding is lazy — nothing talks to the broker until the next use.
  */
 export interface TrackedServiceLocator extends ServiceLocator {

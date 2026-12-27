@@ -65,7 +65,11 @@ export interface DdsrConsumer {
    * whose interfaces cannot be determined are delivered to every
    * listener (over-delivery beats a silently dropped UNREGISTERING).
    *
-   * @returns an unsubscribe function
+   * The filter is kept with the registration and not applied, as in Java:
+   * the listener hears every event of the interface. Compare the
+   * reference of the event where only some are wanted.
+   *
+   * @returns a function that ends this one registration
    */
   addServiceListener(
     interfaceName: string,

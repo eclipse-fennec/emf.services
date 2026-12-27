@@ -531,9 +531,27 @@ The TypeScript consumer mirrors the Java tracking (#57, #59): `find()`
 returns `TrackedServiceLocator`s with the same `state` machine
 (`LIVE | MODIFIED | STALE | REBIND`), `DdsrClientOptions.greedyRebind`
 is the `greedy_rebind` twin, `locator.invoke()` (and therefore every
-`getService()` proxy) rebinds and retries once on a `DdsrTransportError`,
-and `new RestFlavorPlugin({ timeoutMillis })` turns a provider that does
-not answer into that error via `AbortSignal.timeout` (default 10 s).
+`getService()` proxy) binds away from a registration whose call failed
+with a `DdsrTransportError`, and `new RestFlavorPlugin({ timeoutMillis })`
+turns a provider that does not answer into that error (default 10 s, the
+body included). Whether the call is then **made again** says
+`error.repeatable`: yes when the request certainly was not handed over
+(no connection, not sent), or over REST for `GET`, `HEAD`, `PUT` and
+`DELETE`, and then once. Any other call fails, and its message says that
+it may have been carried out; the next call already goes to the other
+provider.
+
+What `find()` returned is followed for as long as the application holds
+it; nothing has to be given back for the memory's sake.
+
+Waiting is limited everywhere:
+
+| Setting | Default | Limits |
+| --- | --- | --- |
+| `DdsrClientOptions.brokerTimeoutMillis` | 30000 | one call to the broker |
+| `DdsrClientOptions.eventIdleSeconds` | 20 | silence on the event stream, which is then opened again; the broker sends a sign of life every five seconds |
+| `RestFlavorPlugin` `timeoutMillis` | 10000 | one call; for a stream its first answer and, from 15 seconds up, silence afterwards |
+| `RestFlavorPlugin` `maxEventSize` | 16 Mi characters | one value of a stream |
 
 A contract with no implementation behaves as in Java (#271): `find`
 answers `[]`, `findOne` and `getService` `undefined`; a call whose

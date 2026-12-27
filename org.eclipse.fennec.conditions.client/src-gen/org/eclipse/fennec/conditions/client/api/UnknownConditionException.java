@@ -27,7 +27,7 @@ public class UnknownConditionException extends Exception {
 	 * every occurrence — a value that differed per occurrence could not be
 	 * part of the contract, and the sd1 fingerprint hashes these.
 	 */
-	private static final Map<String, Object> PROPERTIES = Map.of("code", 310);
+	private static final Map<String, Object> PROPERTIES = Map.ofEntries(Map.entry("code", 310));
 
 	public UnknownConditionException(String message) {
 		super(message);

@@ -134,7 +134,7 @@ final class Liveness {
 				return refused;
 			}
 			boolean armed = providerLeases.containsKey(registration);
-			providerLeases.put(registration, new ProviderLease(Instant.now(), intervalSeconds));
+			providerLeases.put(registration, new ProviderLease(state.clock().now(), intervalSeconds));
 			if (!armed) {
 				LOG.info("[DDSR] provider liveness armed for " + BrokerState.identityOf(registration)
 						+ " — lost after " + (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
@@ -157,7 +157,7 @@ final class Liveness {
 		state.writeLock().lock();
 		try {
 			providerLeases.computeIfPresent(registration,
-					(same, lease) -> new ProviderLease(Instant.now(), lease.intervalSeconds()));
+					(same, lease) -> new ProviderLease(state.clock().now(), lease.intervalSeconds()));
 		} finally {
 			state.writeLock().unlock();
 		}
@@ -205,7 +205,7 @@ final class Liveness {
 			Map<ServiceReference, String> announced = new LinkedHashMap<>();
 			for (ServiceRegistration registration : lost) {
 				String silent = BrokerState.identityOf(registration) + " — provider silent since "
-						+ providerLeases.get(registration).lastHeartbeat();
+						+ state.clock().timeOfDay(providerLeases.get(registration).lastHeartbeat());
 				announced.put(retirement.retire(registration.getProvider(), registration.getImplementation(), change),
 						silent);
 			}

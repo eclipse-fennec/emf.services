@@ -119,6 +119,10 @@ final class Registrations implements Retirement, Republication {
 		// be rebuilt. New UUIDs are assigned on each rehydration —
 		// references aren't stable across restarts; consumers must
 		// re-lookup after a broker reconnect.
+		//
+		// A provider that offers nothing any more is not kept, and snapshots
+		// of older brokers have such.
+		state.registry().getProviders().removeIf(provider -> provider.getImplementations().isEmpty());
 		for (ServiceImplementation impl : state.registry().getImplementations()) {
 			if (impl.eContainer() instanceof ServiceProvider provider) {
 				ServiceRegistration reg = pairFor(provider, impl);

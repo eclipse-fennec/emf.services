@@ -123,8 +123,12 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 	 * begins.
 	 */
 	public DdsrBrokerImpl(BrokerSettings settings, LookupBackend lookup, EventSink events) {
-		this.maintenance = new Maintenance(settings);
-		this.state = new BrokerState(settings.snapshotPath(), settings.domain());
+		this(settings, lookup, events, new SteadyClock());
+	}
+
+	DdsrBrokerImpl(BrokerSettings settings, LookupBackend lookup, EventSink events, SteadyClock clock) {
+		this.maintenance = new Maintenance(settings, clock);
+		this.state = new BrokerState(settings.snapshotPath(), settings.domain(), clock);
 		this.delivery = new EventDelivery(events);
 		this.announcements = new Announcements(delivery);
 		this.sessions = new Sessions(state);
@@ -145,7 +149,7 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 			// snapshot, but the reference and registration pairs and the
 			// lookup index are runtime state and have to be rebuilt.
 			registrations.reindex();
-			liveness.resume(Instant.now());
+			liveness.resume(clock.now());
 		}
 		cold.loadColdStubs();
 		Set<String> owned = cold.ownerKeys();

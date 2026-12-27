@@ -153,7 +153,7 @@ final class Runtime {
 		dto.heldBy = holdersOf(registration);
 		Liveness.ProviderLease lease = liveness.leaseOf(registration);
 		if (lease != null) {
-			dto.lastHeartbeat = lease.lastHeartbeat().toEpochMilli();
+			dto.lastHeartbeat = state.clock().timeOfDay(lease.lastHeartbeat()).toEpochMilli();
 			dto.heartbeatIntervalSeconds = lease.intervalSeconds();
 		}
 		return dto;

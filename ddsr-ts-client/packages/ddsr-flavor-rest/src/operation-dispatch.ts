@@ -21,8 +21,9 @@ import type {
 } from '@ddsr/model';
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import {
-  KeysUnavailableError, asDeclared, callerCheckOf, checkCall, decodeInvocation, demandsAuthentication, encodeResult,
-  isEObject, literalOf, raisesDeclared, resultRoots, serializeToXmi, statedMode, stop, toArray,
+  FailureForCaller, KeysUnavailableError, asDeclared, callerCheckOf, checkCall, decodeInvocation,
+  demandsAuthentication, encodeResult, isEObject, literalOf, raisesDeclared, resultRoots, serializeToXmi, statedMode,
+  stop, toArray, undeclaredFailure,
 } from '@ddsr/client';
 import type { CallRefusal, CertificateVerifier, ClientCertificate, JwtVerifier, ServingMode } from '@ddsr/client';
 import { RestBroadcast, STREAM_MEDIA_TYPE, framesOf, isAsyncIterable, streams } from './rest-streams.js';
@@ -201,7 +202,7 @@ export function restDispatcher(
             async () => {
               const values = await (method as (...args: unknown[]) => unknown).apply(implementation, []);
               if (!isAsyncIterable(values)) {
-                throw new Error(`${operation.name} broadcasts by its contract, and the implementation returned no async iterable`);
+                throw new FailureForCaller(`${operation.name} broadcasts by its contract, and the implementation returned no async iterable`);
               }
               return values;
             },
@@ -213,7 +214,7 @@ export function restDispatcher(
       const answer = await (method as (...args: unknown[]) => unknown).apply(implementation, ordered);
       if (streams(operation)) {
         if (!isAsyncIterable(answer)) {
-          throw new Error(`${operation.name} streams by its contract, and the implementation returned no async iterable`);
+          throw new FailureForCaller(`${operation.name} streams by its contract, and the implementation returned no async iterable`);
         }
         return { status: 200, contentType: STREAM_MEDIA_TYPE, events: framesOf(operation, answer, log) };
       }
@@ -222,10 +223,14 @@ export function restDispatcher(
       // A failing implementation is an answer, not a dropped request:
       // the caller is waiting, and silence would cost it a timeout to
       // learn nothing.
-      log(`${operation.name} failed: ${String(failure)}`);
+      const declared = declaredStatus(match.opFlavor, failure);
+      if (declared !== undefined) {
+        log(`${operation.name} failed: ${String(failure)}`);
+      }
       return {
-        status: declaredStatus(match.opFlavor, failure) ?? 500,
-        body: String((failure as Error)?.message ?? failure),
+        status: declared ?? 500,
+        body: declared !== undefined ? String((failure as Error)?.message ?? failure)
+          : undeclaredFailure(operation.name, failure, log),
         contentType: 'text/plain',
       };
     }

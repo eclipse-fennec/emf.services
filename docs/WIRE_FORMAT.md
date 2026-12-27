@@ -63,7 +63,9 @@ covers:
 - a missing required argument: `400`;
 - no implementation: `503`;
 - a refused caller: `401` or `403`;
-- an exception the service threw: `500`, or the status bound to a
+- an exception the service threw: `500` with a number under which the
+  provider's log has the reason (over messaging the same text as a
+  `Diagnostic`), or the status bound to a
   declared error.
 
 A client reads such an answer as the reason in words and does not try

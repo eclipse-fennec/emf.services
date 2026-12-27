@@ -58,6 +58,7 @@ import org.eclipse.fennec.services.common.CallOrigin;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.UndeclaredFailures;
 import org.eclipse.fennec.services.invocation.AsyncReturns;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.eclipse.fennec.services.invocation.Flows;
@@ -537,9 +538,9 @@ public class RestDispatcher {
 			Object result = AsyncReturns.settled(invoke(service, operation, arguments));
 			return answer(operationFlavor, result);
 		} catch (InvocationTargetException failure) {
-			return failed(operationFlavor, failure.getCause());
+			return failed(operationFlavor, operation, failure.getCause());
 		} catch (ReflectiveOperationException | RuntimeException failure) {
-			return Response.serverError().entity(String.valueOf(failure.getMessage())).type(TEXT).build();
+			return undeclared(operation, failure);
 		} finally {
 			try {
 				serviceObjects.ungetService(service);
@@ -566,7 +567,7 @@ public class RestDispatcher {
 		try {
 			values = PushStreams.asPublisher(invoke(service, operation, arguments));
 			if (values == null) {
-				values = Flows.failed(new IllegalStateException("the service answered " + operation.getName()
+				values = Flows.failed(new UndeclaredFailures.ForTheCaller("the service answered " + operation.getName()
 						+ " with no stream, although its contract says it streams"));
 			}
 		} catch (InvocationTargetException failure) {
@@ -647,13 +648,13 @@ public class RestDispatcher {
 		ServiceObjects<Object> serviceObjects = implementations.get();
 		Object service = serviceObjects == null ? null : serviceObjects.getService();
 		if (service == null) {
-			return Flows.failed(new IllegalStateException("no service implements " + contract + " here"));
+			return Flows.failed(new UndeclaredFailures.ForTheCaller("no service implements " + contract + " here"));
 		}
 		Flow.Publisher<Object> values;
 		try {
 			values = PushStreams.asPublisher(invoke(service, operation, Map.of()));
 			if (values == null) {
-				values = Flows.failed(new IllegalStateException("the service answered " + operation.getName()
+				values = Flows.failed(new UndeclaredFailures.ForTheCaller("the service answered " + operation.getName()
 						+ " with no stream, although its contract says it broadcasts"));
 			}
 		} catch (InvocationTargetException failure) {
@@ -675,7 +676,7 @@ public class RestDispatcher {
 			Throwable failure) {
 		Optional<ServiceException> declared = DeclaredErrors.raisedBy(operation, failure);
 		if (declared.isEmpty()) {
-			return Invocations.failure(String.valueOf(failure), 0);
+			return Invocations.failure(UndeclaredFailures.told(operation.getName(), failure), 0);
 		}
 		String message = failure.getMessage() == null ? declared.get().getName() : failure.getMessage();
 		return Invocations.failure(message, DeclaredErrors.codeOf(declared.get()).orElse(0));
@@ -944,15 +945,20 @@ public class RestDispatcher {
 	/**
 	 * A declared error answers with the status its flavor binds to it. One
 	 * the contract does not declare is a 500 — the provider failed, and
-	 * saying anything more precise would be inventing it.
+	 * the reason is for its log ({@link UndeclaredFailures}).
 	 */
-	private static Response failed(RestOperationFlavor operationFlavor, Throwable failure) {
+	private static Response failed(RestOperationFlavor operationFlavor, ServiceOperation operation,
+			Throwable failure) {
 		for (RestExceptionBinding binding : operationFlavor.getExceptionBindings()) {
 			ServiceException declared = binding.getException();
 			if (DeclaredErrors.raises(failure, declared)) {
 				return Response.status(binding.getStatus()).entity(String.valueOf(failure.getMessage())).type(TEXT).build();
 			}
 		}
-		return Response.serverError().entity(String.valueOf(failure.getMessage())).type(TEXT).build();
+		return undeclared(operation, failure);
+	}
+
+	private static Response undeclared(ServiceOperation operation, Throwable failure) {
+		return Response.serverError().entity(UndeclaredFailures.told(operation.getName(), failure)).type(TEXT).build();
 	}
 }

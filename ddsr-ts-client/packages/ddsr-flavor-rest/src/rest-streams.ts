@@ -13,9 +13,9 @@
 
 import type { ServiceOperation } from '@ddsr/model';
 import {
-  CE_TYPE_BROADCAST, CE_TYPE_INVOKE_REPLY, DdsrClientError, DdsrServiceError, DdsrTransportError, asDeclared,
-  dataAsText, declaredByCode, declaredCode, declaredRaisedBy, decodeResult, encodeFailure, encodeResult, leavable,
-  newEnvelope, readStructured, stop, writeStructured,
+  CE_TYPE_BROADCAST, CE_TYPE_INVOKE_REPLY, DdsrClientError, DdsrServiceError, DdsrTransportError, FailureForCaller,
+  asDeclared, dataAsText, declaredByCode, declaredCode, declaredRaisedBy, decodeResult, encodeFailure, encodeResult,
+  leavable, newEnvelope, readStructured, stop, undeclaredFailure, writeStructured,
 } from '@ddsr/client';
 
 /**
@@ -281,7 +281,7 @@ function failureFrame(operation: ServiceOperation | undefined, failure: unknown,
   const declared = declaredRaisedBy(operation, failure);
   return frame(EVENT_ERROR, message(type, declared
     ? encodeFailure((failure as Error)?.message || declared.name || 'declared error', declaredCode(declared) ?? 0)
-    : encodeFailure(String(failure), 0)));
+    : encodeFailure(undeclaredFailure(operation?.name ?? 'the operation', failure), 0)));
 }
 
 /** A result document as the CloudEvents message an SSE event carries. */
@@ -310,7 +310,7 @@ class Receiver {
         await new Promise<void>(resolve => { this.room = resolve; });
         if (this.left) return;
       } else {
-        this.final = failureFrame(this.operation, new Error(`the broadcast of ${this.operation?.name} fell behind:`
+        this.final = failureFrame(this.operation, new FailureForCaller(`the broadcast of ${this.operation?.name} fell behind:`
           + ` its buffer of ${this.size} values was full and the contract says a receiver that falls behind fails`),
           CE_TYPE_BROADCAST);
         this.notify();

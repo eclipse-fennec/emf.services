@@ -58,6 +58,7 @@ import type { AmqpConnectOptions } from './amqp-client.js';
 import { shown } from './limits.js';
 import type { ServiceOperation } from '@ddsr/model';
 import {
+  FailureForCaller,
   CE_EXTENSION_BEARER_TOKEN, CE_EXTENSION_CORRELATION_ID, CE_EXTENSION_REPLY_TO,
   CE_TYPE_BROADCAST, CE_TYPE_BROADCAST_END, CE_TYPE_INVOKE, CE_TYPE_INVOKE_REPLY,
   dataAsText, decodeInvocation, decodeResult, encodeFailure, encodeInvocation, encodeResult,
@@ -88,7 +89,7 @@ function declaredContentType(
   if (!declared || declared === INVOCATION_CONTENT_TYPE) {
     return INVOCATION_CONTENT_TYPE;
   }
-  throw new Error(
+  throw new FailureForCaller(
     `the contract declares ${direction}=${declared} for this operation, and the TypeScript`
     + ` side can only write ${INVOCATION_CONTENT_TYPE} on MQTT — see #100`);
 }

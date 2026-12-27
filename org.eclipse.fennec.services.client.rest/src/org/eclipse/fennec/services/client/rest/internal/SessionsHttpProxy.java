@@ -89,7 +89,7 @@ public final class SessionsHttpProxy implements BrokerSessions {
 			}
 		}
 		Response r = tx.send("BrokerSessions/putSession",
-				tx.target().path("consumers").path(session.getConsumerId())
+				UrlValues.segment(tx.target().path("consumers"), session.getConsumerId())
 						.request(MediaType.APPLICATION_XML),
 				request -> request.put(Entity.entity(new XmiBundle(roots), MediaType.APPLICATION_XML)));
 		return CatalogHttpProxy.readDiagnostic(r);
@@ -98,7 +98,7 @@ public final class SessionsHttpProxy implements BrokerSessions {
 	@Override
 	public Diagnostic deleteSession(String consumerId) {
 		Response r = tx.send("BrokerSessions/deleteSession",
-				tx.target().path("consumers").path(consumerId).request(MediaType.APPLICATION_XML),
+				UrlValues.segment(tx.target().path("consumers"), consumerId).request(MediaType.APPLICATION_XML),
 				Invocation.Builder::delete);
 		return CatalogHttpProxy.readDiagnostic(r);
 	}
@@ -106,7 +106,7 @@ public final class SessionsHttpProxy implements BrokerSessions {
 	@Override
 	public Optional<SessionSnapshot> getSession(String consumerId) {
 		Response r = tx.send("BrokerSessions/getSession",
-				tx.target().path("consumers").path(consumerId).request(MediaType.APPLICATION_XML),
+				UrlValues.segment(tx.target().path("consumers"), consumerId).request(MediaType.APPLICATION_XML),
 				Invocation.Builder::get);
 		if (r.getStatus() == 404) {
 			r.close();

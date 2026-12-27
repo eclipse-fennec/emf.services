@@ -52,7 +52,9 @@ public final class ServiceMethods {
 		Class<?> type = service.getClass();
 		for (Class<?> contract : publicInterfaces(type)) {
 			for (Method method : contract.getMethods()) {
-				if (matches(method, name, arity)) {
+				// A bridge takes what the generic method takes, so the
+				// values would not be made what the real one asks for.
+				if (matches(method, name, arity) && !method.isBridge()) {
 					return Optional.of(method);
 				}
 			}

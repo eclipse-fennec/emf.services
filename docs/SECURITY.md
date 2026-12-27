@@ -634,7 +634,12 @@ to be the same at both addresses; host, port and scheme may differ.
 
 **RSA** (§6, now built). `JavaContracts` turns `@RolesAllowed` /
 `@PermitAll` on the interface and its methods into the contract's
-requirements (`@DenyAll` is refused). The role configuration takes the
+requirements (`@DenyAll` is refused). Annotations of the interfaces it
+extends count too: a method without its own annotation has the one of the
+interface that declares it, so a guarded method stays guarded where
+another interface inherits it. If two of them say different things, the
+export is refused with a message; annotate the method in the exported
+interface to decide. The role configuration takes the
 node's identity — client credentials, and for a serving node the issuer
 it accepts — and derives the token supplier, the verifier and the
 distribution's scheme from it, first in the plan; the client id becomes

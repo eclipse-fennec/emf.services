@@ -39,6 +39,7 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EParameter;
 import org.eclipse.emf.ecore.ETypedElement;
 import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.impl.EPackageImpl;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.OverflowPolicy;
 import org.eclipse.fennec.services.Parameter;
@@ -141,8 +142,12 @@ public final class JavaContracts {
 
         EClass model = modelOf(service, types);
         Map<String, ServiceException> errors = new LinkedHashMap<>();
-        for (Method method : operations(service, model)) {
-            contract.getOperations().add(operationOf(method, modelled(model, method), types, errors));
+        List<Method> operations = operations(service, model);
+        requireOneErrorPerName(service, operations);
+        for (Method method : operations) {
+            ServiceOperation operation = operationOf(method, modelled(model, method), types, errors);
+            operation.setSecurity(requirementOf(service, method));
+            contract.getOperations().add(operation);
         }
         contract.getExceptions().addAll(errors.values());
         return contract;
@@ -162,13 +167,28 @@ public final class JavaContracts {
             if (Modifier.isStatic(method.getModifiers()) || EMF_OWN.contains(method.getDeclaringClass())) {
                 continue;
             }
+            // What the compiler adds where a method narrows a generic one
+            // is the same operation again.
+            if (method.isBridge()) {
+                continue;
+            }
             // Of a modelled interface only its EOperations: the accessors
             // of its features are how the object is read, like eGet.
             if (model == null || modelled(model, method) != null) {
                 methods.add(method);
             }
         }
-        methods.sort(Comparator.comparing(Method::getName).thenComparing(JavaContracts::signature));
+        methods.sort(Comparator.comparing(Method::getName).thenComparing(JavaContracts::signature)
+                .thenComparing(method -> method.getDeclaringClass().getName()));
+        // One method that two super-interfaces declare is one operation.
+        for (int i = methods.size() - 1; i > 0; i--) {
+            Method before = methods.get(i - 1);
+            Method method = methods.get(i);
+            if (before.getName().equals(method.getName()) && signature(before).equals(signature(method))
+                    && before.getGenericReturnType().equals(method.getGenericReturnType())) {
+                methods.remove(i);
+            }
+        }
         if (model != null) {
             for (EOperation declared : model.getEAllOperations()) {
                 if (methods.stream().noneMatch(method -> matches(declared, method))) {
@@ -252,11 +272,25 @@ public final class JavaContracts {
         return Arrays.stream(method.getParameterTypes()).map(Class::getName).collect(Collectors.joining(","));
     }
 
+    /** An error is known by its simple name, so two classes of one name would be one error for both. */
+    private static void requireOneErrorPerName(Class<?> service, List<Method> operations) {
+        Map<String, Class<?>> known = new LinkedHashMap<>();
+        for (Method method : operations) {
+            for (Class<?> raised : method.getExceptionTypes()) {
+                Class<?> other = known.putIfAbsent(raised.getSimpleName(), raised);
+                if (other != null && other != raised) {
+                    throw new IllegalArgumentException(service.getName() + " cannot be a contract: " + other.getName()
+                            + " and " + raised.getName() + " would be one error, because an error is known by its"
+                            + " simple name");
+                }
+            }
+        }
+    }
+
     private static ServiceOperation operationOf(Method method, EOperation declared,
             Function<Class<?>, EClassifier> types, Map<String, ServiceException> errors) {
         ServiceOperation operation = ServicesFactory.eINSTANCE.createServiceOperation();
         operation.setName(method.getName());
-        operation.setSecurity(requirementOf(method));
 
         java.lang.reflect.Parameter[] parameters = method.getParameters();
         for (int i = 0; i < parameters.length; i++) {
@@ -324,6 +358,76 @@ public final class JavaContracts {
         return operation;
     }
 
+    /** The role Jakarta Security reserves for "any authenticated caller". */
+    static final String ANY_AUTHENTICATED = "**";
+
+    /**
+     * Who may call one operation, where that is not what the contract says
+     * for all of them. The method's own annotation decides. Without one,
+     * whatever the interfaces above say about it counts as well: an
+     * interface does not become open because another one extends it.
+     *
+     * @throws IllegalArgumentException when they say different things, and
+     *         the method does not decide between them
+     */
+    private static SecurityRequirement requirementOf(Class<?> service, Method method) {
+        Method own = declared(service, method);
+        SecurityRequirement decided = own == null ? null : requirementOf(own);
+        if (decided != null) {
+            return decided;
+        }
+        Map<List<Object>, SecurityRequirement> said = new LinkedHashMap<>();
+        Map<List<Object>, String> by = new LinkedHashMap<>();
+        collect(service, method, said, by);
+        if (said.size() > 1) {
+            throw new IllegalArgumentException(service.getName() + "." + method.getName()
+                    + " is annotated differently by " + String.join(" and ", by.values())
+                    + ": annotate the method in " + service.getSimpleName() + " to say which counts");
+        }
+        SecurityRequirement forAll = requirementOf(service);
+        SecurityRequirement one = said.isEmpty() ? null : said.values().iterator().next();
+        return one == null || forAll != null && meaning(forAll).equals(meaning(one)) ? null : one;
+    }
+
+    /** What an interface that has the method, and those above it, say about who may call it. */
+    private static void collect(Class<?> type, Method method, Map<List<Object>, SecurityRequirement> said,
+            Map<List<Object>, String> by) {
+        if (EMF_OWN.contains(type) || Arrays.stream(type.getMethods()).noneMatch(each -> isSame(each, method))) {
+            return;
+        }
+        Method own = declared(type, method);
+        SecurityRequirement decided = own == null ? null : requirementOf(own);
+        String where = type.getName() + "." + method.getName();
+        if (decided == null) {
+            decided = requirementOf(type);
+            where = type.getName();
+        }
+        if (decided != null) {
+            said.putIfAbsent(meaning(decided), decided);
+            by.putIfAbsent(meaning(decided), where);
+        }
+        if (own != null && requirementOf(own) != null) {
+            return;
+        }
+        for (Class<?> above : type.getInterfaces()) {
+            collect(above, method, said, by);
+        }
+    }
+
+    private static List<Object> meaning(SecurityRequirement requirement) {
+        return List.of(requirement.isAuthenticated(), Set.copyOf(requirement.getScopes()));
+    }
+
+    private static Method declared(Class<?> type, Method method) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(each -> !each.isBridge() && isSame(each, method)).findFirst().orElse(null);
+    }
+
+    /** By name and number of parameters: a contract has one operation of a name, and generics change the types. */
+    private static boolean isSame(Method one, Method other) {
+        return one.getName().equals(other.getName()) && one.getParameterCount() == other.getParameterCount();
+    }
+
     /**
      * Who may call, as the interface or the method says it with the
      * Jakarta security annotations (SECURITY.md §6) — the same ones a
@@ -350,9 +454,6 @@ public final class JavaContracts {
      *
      * @return the requirement, or {@code null} when the element states none
      */
-    /** The role Jakarta Security reserves for "any authenticated caller". */
-    static final String ANY_AUTHENTICATED = "**";
-
     static SecurityRequirement requirementOf(AnnotatedElement element) {
         for (Annotation annotation : element.getAnnotations()) {
             String name = annotation.annotationType().getName();
@@ -447,14 +548,14 @@ public final class JavaContracts {
             slot.setUpperBound(-1);
         }
 
-        if (element.isPrimitive()) {
+        if (element.isPrimitive() && NEUTRAL_TYPES.containsKey(element)) {
             slot.setType(NEUTRAL_TYPES.get(element));
         } else if (NEUTRAL_TYPES.containsKey(element)) {
             slot.setType(NEUTRAL_TYPES.get(element));
             // Boxed, or a String: it can be null, so the contract says so.
             slot.setOptional(true);
         } else {
-            EClassifier modelled = types == null ? null : types.apply(element);
+            EClassifier modelled = types == null || element.isPrimitive() ? null : types.apply(element);
             if (modelled == null) {
                 throw new IllegalArgumentException(method.getDeclaringClass().getSimpleName() + "." + method.getName()
                         + ": no contract type for " + element.getName() + " (slot '" + name + "'). "
@@ -487,7 +588,13 @@ public final class JavaContracts {
         if (!EObject.class.isAssignableFrom(candidate)) {
             return null;
         }
-        for (Object registered : List.copyOf(EPackage.Registry.INSTANCE.values())) {
+        // The registry has no order of its own, and the choice is part of the
+        // fingerprint: generated code before a copy somebody loaded, then by name.
+        List<Object> packages = new ArrayList<>(EPackage.Registry.INSTANCE.values());
+        packages.removeIf(registered -> !(registered instanceof EPackage));
+        packages.sort(Comparator.comparing((Object registered) -> registered.getClass() == EPackageImpl.class)
+                .thenComparing(registered -> String.valueOf(((EPackage) registered).getNsURI())));
+        for (Object registered : packages) {
             if (!(registered instanceof EPackage ePackage)) {
                 continue;
             }

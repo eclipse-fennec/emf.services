@@ -85,7 +85,6 @@ final class NodeScope {
 		if (Derivation.LOCAL_REGISTRY_PID.equals(entry.pid())) {
 			String own = "(emf.eobject.registry.name=" + contracts(node) + ")";
 			properties.put("contracts.target", own);
-			properties.put("writer.target", own);
 		}
 		properties.put(PROPERTY, node);
 		return new DerivedConfiguration(entry.pid(), entry.isFactory() ? node + "-" + entry.name() : node,

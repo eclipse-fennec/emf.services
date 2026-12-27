@@ -14,8 +14,10 @@
 package org.eclipse.fennec.services.rsa.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.util.Hashtable;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +50,7 @@ class DerivedConfigurationsTest {
 	void writesInOrder() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 
-		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node")) {
+		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role")) {
 			derived.apply(List.of(FIRST, SECOND, THIRD));
 		}
 
@@ -60,7 +62,7 @@ class DerivedConfigurationsTest {
 	void removesInReverse() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 
-		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role");
 		derived.apply(List.of(FIRST, SECOND, THIRD));
 		derived.close();
 
@@ -74,7 +76,7 @@ class DerivedConfigurationsTest {
 	void unchangedIsLeftAlone() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 
-		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node")) {
+		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role")) {
 			derived.apply(List.of(FIRST, SECOND));
 			admin.journal.clear();
 			derived.apply(List.of(FIRST, SECOND));
@@ -88,7 +90,7 @@ class DerivedConfigurationsTest {
 	void onlyTheChangedOneIsWritten() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 
-		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node")) {
+		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role")) {
 			derived.apply(List.of(FIRST, SECOND));
 			admin.journal.clear();
 			derived.apply(List.of(FIRST, DerivedConfiguration.ofFactory("second", "name", Map.of("b", "9"))));
@@ -102,7 +104,7 @@ class DerivedConfigurationsTest {
 	void droppedEntriesAreRemoved() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 
-		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node")) {
+		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role")) {
 			derived.apply(List.of(FIRST, SECOND, THIRD));
 			admin.journal.clear();
 			derived.apply(List.of(FIRST));
@@ -118,7 +120,7 @@ class DerivedConfigurationsTest {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 		List<DerivedConfiguration> plan = List.of(DerivedConfiguration.unlessPresent("connection", Map.of()));
 
-		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role");
 		derived.apply(plan);
 		derived.apply(plan);
 		assertThat(admin.journal).containsExactly("write connection");
@@ -133,7 +135,7 @@ class DerivedConfigurationsTest {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 		admin.getConfiguration("connection", "?").update(new Hashtable<>(Map.of("tls.keystore", "/node.p12")));
 
-		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role");
 		derived.apply(List.of(DerivedConfiguration.unlessPresent("connection", Map.of())));
 		derived.close();
 
@@ -148,7 +150,7 @@ class DerivedConfigurationsTest {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
 		List<DerivedConfiguration> plan = List.of(DerivedConfiguration.unlessPresent("connection", Map.of()));
 
-		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node");
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role");
 		derived.apply(plan);
 		admin.getConfiguration("connection", "?").update(new Hashtable<>(Map.of("tls.keystore", "/node.p12")));
 		derived.apply(plan);
@@ -166,7 +168,7 @@ class DerivedConfigurationsTest {
 				"services", true, "ddsrHttp", "node-a", "1.0.0", "fennec.rest", "promiscuous",
 				"promiscuous", 30, 0, "", "tcp://localhost:1883", "ddsr/rpc", "", "");
 
-		DerivedConfigurations derived = new DerivedConfigurations(admin, "RSA provider");
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "RSA provider", "a.role");
 		derived.apply(Derivation.forProvider(settings));
 		admin.journal.clear();
 		derived.close();
@@ -177,5 +179,53 @@ class DerivedConfigurationsTest {
 						"delete org.eclipse.fennec.services.rsa~fennec-rest",
 						"delete " + Derivation.DISCOVERY_PID,
 						"delete " + Derivation.CLIENT_REST_PID);
+	}
+
+	@Test
+	@DisplayName("what was written before a write fails is taken back all the same")
+	void aFailedWriteForgetsNothing() throws IOException {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		admin.unwritable = "third";
+		DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role");
+
+		assertThatThrownBy(() -> derived.apply(List.of(FIRST, SECOND, THIRD))).isInstanceOf(IOException.class);
+		assertThat(admin.contents()).containsOnlyKeys("first", "second~name");
+		derived.close();
+
+		assertThat(admin.contents()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a second role of the same node is refused, and the first one keeps what it wrote")
+	void twoRolesDoNotShareANode() throws Exception {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		role(admin, "provider~x");
+		role(admin, "consumer~x");
+		DerivedConfigurations provider = new DerivedConfigurations(admin, "RSA provider 'x'", "provider~x");
+		provider.apply(List.of(SECOND));
+		DerivedConfigurations consumer = new DerivedConfigurations(admin, "RSA consumer 'x'", "consumer~x");
+
+		assertThatThrownBy(() -> consumer.apply(List.of(SECOND))).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("provider~x");
+		consumer.close();
+
+		assertThat(admin.contents()).containsKey("second~name");
+	}
+
+	@Test
+	@DisplayName("what a killed process left behind goes: of a role that is gone, and what this role no longer says")
+	void leftoversGo() throws Exception {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		role(admin, "a.role");
+		new DerivedConfigurations(admin, "a gone node", "gone.role").apply(List.of(FIRST));
+		new DerivedConfigurations(admin, "this node", "a.role").apply(List.of(THIRD));
+
+		new DerivedConfigurations(admin, "this node", "a.role").apply(List.of(SECOND));
+
+		assertThat(admin.contents()).containsOnlyKeys("a.role", "second~name");
+	}
+
+	private static void role(FakeConfigurationAdmin admin, String pid) throws IOException {
+		admin.getConfiguration(pid, "?").update(new Hashtable<>(Map.of("some", "setting")));
 	}
 }

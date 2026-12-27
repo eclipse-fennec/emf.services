@@ -18,6 +18,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.osgi.service.component.ComponentException;
+
 /**
  * What a node states about itself, as a value a test can build
  * without a running framework.
@@ -266,6 +268,24 @@ public record RsaSettings(
 	 */
 	public String effectiveConsumerId() {
 		return consumerId == null || consumerId.isBlank() ? identity.clientId() : consumerId;
+	}
+
+	/** Whether {@code broker.authentication} says certificate; a word it does not know is refused. */
+	static boolean byCertificate(String stated) {
+		return switch (stated.strip()) {
+		case "certificate" -> true;
+		case "token", "" -> false;
+		default -> throw new ComponentException(
+				"[DDSR] broker.authentication is '" + stated + "', expected token or certificate");
+		};
+	}
+
+	/** {@code mqtt.version} as it is stated; one that does not exist is refused, not replaced by another. */
+	static int knownMqttVersion(int stated) {
+		if (stated != 3 && stated != 5) {
+			throw new ComponentException("[DDSR] mqtt.version is " + stated + ", expected 3 (3.1.1) or 5");
+		}
+		return stated;
 	}
 
 	/** The configuration types this node knows how to serve over. */

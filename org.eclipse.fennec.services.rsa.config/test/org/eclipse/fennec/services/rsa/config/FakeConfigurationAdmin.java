@@ -22,6 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.osgi.framework.Filter;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -38,6 +41,9 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 
 	/** Every write and delete, in the order it happened. */
 	final List<String> journal = new ArrayList<>();
+
+	/** The configuration that cannot be written. */
+	String unwritable;
 
 	private final Map<String, Map<String, Object>> stored = new HashMap<>();
 
@@ -72,8 +78,10 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 	}
 
 	@Override
-	public Configuration[] listConfigurations(String filter) {
-		return new Configuration[0];
+	public Configuration[] listConfigurations(String filter) throws InvalidSyntaxException {
+		Filter wanted = FrameworkUtil.createFilter(filter);
+		return stored.keySet().stream().sorted().map(FakeConfiguration::new)
+				.filter(found -> wanted.match(found.getProperties())).toArray(Configuration[]::new);
 	}
 
 	/** What is configured right now, by the label a config.json would use. */
@@ -104,6 +112,9 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 			// Configuration Admin always hands its own bookkeeping back,
 			// which is exactly what the comparison has to ignore.
 			copy.put("service.pid", label);
+			if (getFactoryPid() != null) {
+				copy.put("service.factoryPid", getFactoryPid());
+			}
 			return copy;
 		}
 
@@ -114,6 +125,9 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 			while (keys.hasMoreElements()) {
 				String key = keys.nextElement();
 				map.put(key, properties.get(key));
+			}
+			if (label.equals(unwritable)) {
+				throw new IOException("the disk is full");
 			}
 			stored.put(label, map);
 			journal.add("write " + label);

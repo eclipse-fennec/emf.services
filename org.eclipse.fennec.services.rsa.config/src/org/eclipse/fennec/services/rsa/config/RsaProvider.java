@@ -345,9 +345,9 @@ public class RsaProvider extends NodeConfiguration {
 						config.issuer(), config.jwks_uri(), List.of(config.audiences()), config.scope_claim(),
 						config.subject_claim(), config.tls_keystore(), config._tls_keystore_password(),
 						config.tls_truststore(), config._tls_truststore_password(),
-						"certificate".equals(config.broker_authentication().strip())))
+						RsaSettings.byCertificate(config.broker_authentication())))
 				.withAmqpUrl(config.amqp_url()).withEncoding(config.encoding())
-				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(config.mqtt_version())
+				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(RsaSettings.knownMqttVersion(config.mqtt_version()))
 				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
 						config.broadcast_buffer(), config.body_timeout_seconds(),

@@ -78,5 +78,5 @@ export function callerCheckOf(contract: string, flavor: ServiceFlavor, seesCerti
     // An API key describes an endpoint outside Fennec Services (#299).
     why = 'its flavor offers only an API key, which a Fennec Services node does not check';
   }
-  throw new Error(`${contract} demands authentication, and ${why} — not served`);
+  throw new Error(`${contract} demands authentication, and this node cannot check it: ${why} — not served`);
 }

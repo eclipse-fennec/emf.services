@@ -10,6 +10,7 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
+
 package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +146,21 @@ class RestDistributionProviderSecurityTest {
 			@Override
 			public String scope_claim() {
 				return "realm_access.roles";
+			}
+
+			@Override
+			public int body_timeout_seconds() {
+				return 0;
+			}
+
+			@Override
+			public int answer_timeout_seconds() {
+				return 0;
+			}
+
+			@Override
+			public int max_streams() {
+				return 0;
 			}
 
 			@Override

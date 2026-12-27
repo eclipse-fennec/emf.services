@@ -365,6 +365,16 @@ class DerivationTest {
 	}
 
 	@Test
+	@DisplayName("how long a served call may take is said on the role and reaches the part that serves over REST")
+	void servingTimesReachTheRestDistribution() {
+		assertThat(byLabel(Derivation.forProvider(provider()), Derivation.DISTRIBUTION_PID).properties())
+				.doesNotContainKeys("body.timeout.seconds", "answer.timeout.seconds");
+		assertThat(byLabel(Derivation.forProvider(provider().withCallTimes(new CallTimes(0, 0, 0, 20, -1))),
+				Derivation.DISTRIBUTION_PID).properties()).containsEntry("body.timeout.seconds", "20")
+				.containsEntry("answer.timeout.seconds", "-1");
+	}
+
+	@Test
 	@DisplayName("#219: the largest body is said once, on the role, and reaches the part that reads bodies")
 	void maxBodyBytes() {
 		assertThat(byLabel(Derivation.forProvider(provider()), Derivation.DISTRIBUTION_PID).properties())

@@ -10,6 +10,7 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
+
 package org.eclipse.fennec.services.flavor.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;

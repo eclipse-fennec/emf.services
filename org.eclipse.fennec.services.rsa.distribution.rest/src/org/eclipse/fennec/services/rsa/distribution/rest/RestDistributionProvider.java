@@ -27,6 +27,7 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.flavor.rest.PublicUrl;
+import org.eclipse.fennec.services.provider.rest.Limits;
 import org.eclipse.fennec.services.provider.rest.RestDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
@@ -109,6 +110,22 @@ public class RestDistributionProvider implements FlavorDistribution {
 				description = "How many bytes of a request body are read before a call is refused with 413. "
 						+ "Zero leaves the default of one megabyte.")
 		long max_body_bytes() default 0;
+
+		@AttributeDefinition(name = "Time for a request body", required = false,
+				description = "How many seconds a request body may take to arrive before the call is refused with "
+						+ "408. Zero leaves the default of 60, a negative number sets no limit.")
+		int body_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Time for a late answer", required = false,
+				description = "How many seconds a service that answers later (a Promise, a CompletionStage, a "
+						+ "Future) may take before the caller is told 504. Zero leaves the default of 600, a "
+						+ "negative number sets no limit.")
+		int answer_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Open streams", required = false,
+				description = "How many streams of one exported contract may be open at once before the next is refused with "
+						+ "503. Zero leaves the default of 10000, a negative number sets no limit.")
+		int max_streams() default 0;
 
 	}
 
@@ -201,7 +218,8 @@ public class RestDistributionProvider implements FlavorDistribution {
 		}
 
 		RestDistribution.Served served = distribution.serve(flavor, service, provider + ":" + contract.getName(),
-				config.max_body_bytes());
+				new Limits(config.max_body_bytes(), config.body_timeout_seconds(), config.answer_timeout_seconds(),
+						config.max_streams()));
 
 		// Only now does the flavor say where it is: what was mounted is
 		// this deployment's business, what a consumer dials is the

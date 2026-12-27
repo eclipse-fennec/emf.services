@@ -213,15 +213,26 @@ public record RsaSettings(
 	}
 
 	/**
-	 * What a node's messaging invoker is told about its calls (#394). Zero
-	 * or less leaves the invoker's own default, and is not said.
+	 * What a node is told about how long its calls may take: its messaging
+	 * invoker about those it makes (#394), its REST distribution about
+	 * those it serves. Zero leaves the default of the part, and is not
+	 * said.
 	 *
 	 * @param replyTimeoutSeconds how long a call waits for its answer
 	 * @param connectTimeoutSeconds how long it waits for the connection to the messaging broker
 	 * @param broadcastBuffer how many values of a broadcast the node holds before the contract's
 	 *            overflow policy decides
+	 * @param bodyTimeoutSeconds how long a request body may take to arrive over REST; negative for no limit
+	 * @param answerTimeoutSeconds how long a served method that answers later may take over REST; negative
+	 *            for no limit
 	 */
-	public record CallTimes(int replyTimeoutSeconds, int connectTimeoutSeconds, int broadcastBuffer) {
+	public record CallTimes(int replyTimeoutSeconds, int connectTimeoutSeconds, int broadcastBuffer,
+			int bodyTimeoutSeconds, int answerTimeoutSeconds) {
+
+		/** What only the calling side is told. */
+		public CallTimes(int replyTimeoutSeconds, int connectTimeoutSeconds, int broadcastBuffer) {
+			this(replyTimeoutSeconds, connectTimeoutSeconds, broadcastBuffer, 0, 0);
+		}
 
 		/** Nothing said: the invoker's defaults. */
 		public static final CallTimes DEFAULTS = new CallTimes(0, 0, 0);

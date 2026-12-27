@@ -147,25 +147,45 @@ public final class RestArguments {
 	 * Text to the type the contract declares. An Ecore data type parses
 	 * its own literals, which is also what keeps an enum or a date
 	 * readable without a table here.
+	 *
+	 * @throws IllegalArgumentException for text that is no value of the
+	 *         type, naming the parameter
 	 */
 	static Object convert(Parameter parameter, String raw) {
 		EClassifier eType = parameter.getEType();
-		if (eType instanceof EDataType dataType && !dataType.eIsProxy()) {
-			return dataType.getEPackage().getEFactoryInstance().createFromString(dataType, raw);
-		}
-		String type = parameter.getType();
+		boolean literal = eType instanceof EDataType && !eType.eIsProxy();
+		String type = literal ? eType.getName() : parameter.getType();
 		if (type == null) {
 			return raw;
 		}
-		return switch (type) {
-			case "int" -> Integer.valueOf(raw);
-			case "long" -> Long.valueOf(raw);
-			case "short" -> Short.valueOf(raw);
-			case "byte" -> Byte.valueOf(raw);
-			case "float" -> Float.valueOf(raw);
-			case "double" -> Double.valueOf(raw);
-			case "boolean" -> Boolean.valueOf(raw);
-			default -> raw;
-		};
+		try {
+			if (literal) {
+				return eType.getEPackage().getEFactoryInstance().createFromString((EDataType) eType, raw);
+			}
+			return switch (type) {
+				case "int" -> Integer.valueOf(raw);
+				case "long" -> Long.valueOf(raw);
+				case "short" -> Short.valueOf(raw);
+				case "byte" -> Byte.valueOf(raw);
+				case "float" -> Float.valueOf(raw);
+				case "double" -> Double.valueOf(raw);
+				case "boolean" -> booleanOf(raw);
+				default -> raw;
+			};
+		} catch (RuntimeException unreadable) {
+			throw new IllegalArgumentException(
+					parameter.getName() + " is no " + type + ": '" + raw + "'", unreadable);
+		}
+	}
+
+	/** Anything else than the two words is a mistake, not a {@code false}. */
+	private static Boolean booleanOf(String raw) {
+		if ("true".equalsIgnoreCase(raw)) {
+			return Boolean.TRUE;
+		}
+		if ("false".equalsIgnoreCase(raw)) {
+			return Boolean.FALSE;
+		}
+		throw new IllegalArgumentException(raw);
 	}
 }

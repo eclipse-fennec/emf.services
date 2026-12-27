@@ -10,6 +10,7 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
+
 package org.eclipse.fennec.services.provider.rest;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -34,6 +35,7 @@ import org.eclipse.fennec.services.RestOperationFlavor;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -119,6 +121,10 @@ class StreamLifetimeTest {
 	}
 
 	private static RestDispatcher dispatcher(Delivery delivery, Implementations implementations) {
+		return dispatcher(delivery, implementations, Limits.DEFAULT);
+	}
+
+	private static RestDispatcher dispatcher(Delivery delivery, Implementations implementations, Limits limits) {
 		Parameter result = F.createParameter();
 		result.setName("result");
 		result.setType("string");
@@ -136,7 +142,8 @@ class StreamLifetimeTest {
 		operationFlavor.setOperation(operation);
 		RestFlavor flavor = F.createRestFlavor();
 		flavor.getOperationFlavors().add(operationFlavor);
-		return new RestDispatcher(flavor, implementations, "Clock", new RestDispatcherBodyTest.ResourceSetObjects());
+		return new RestDispatcher(flavor, implementations, "Clock", new RestDispatcherBodyTest.ResourceSetObjects(),
+				CallTracer.NONE, false, limits);
 	}
 
 	private static StreamingOutput call(RestDispatcher dispatcher) {
@@ -167,6 +174,31 @@ class StreamLifetimeTest {
 		assertThat(service.clock.cancelled.await(10, TimeUnit.SECONDS)).isTrue();
 		assertThat(service.inUse).hasValue(0);
 		assertThat(service.gone).as("nobody watches any more").hasValue(null);
+	}
+
+	@Test
+	void theStreamAboveTheLimitIsRefusedUntilOneEnds() throws Exception {
+		Registered service = new Registered();
+		RestDispatcher dispatcher = dispatcher(Delivery.STREAM, service, new Limits(0, 0, 0, 1));
+		StreamingOutput open = call(dispatcher);
+		CompletableFuture<Void> written = CompletableFuture.runAsync(() -> {
+			try {
+				open.write(new ByteArrayOutputStream());
+			} catch (IOException failed) {
+				throw new IllegalStateException(failed);
+			}
+		});
+		assertThat(service.clock.subscribed.await(10, TimeUnit.SECONDS)).isTrue();
+
+		Response refused = dispatcher.dispatch("GET", "/ticks", name -> List.of(), name -> null, null);
+		assertThat(refused.getStatus()).isEqualTo(503);
+		assertThat(refused.getHeaderString("Retry-After")).isEqualTo("5");
+		assertThat(service.inUse).as("the refused call never took the service").hasValue(1);
+
+		service.gone.get().run();
+		written.get(10, TimeUnit.SECONDS);
+		assertThat(dispatcher.dispatch("GET", "/ticks", name -> List.of(), name -> null, null).getStatus())
+				.isEqualTo(200);
 	}
 
 	@Test

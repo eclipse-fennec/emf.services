@@ -213,6 +213,22 @@ public class GenericRestDistribution extends Application {
 				description = "How many bytes of a request body are read before the call is refused "
 						+ "with 413. Zero leaves the default of one megabyte.")
 		long max_body_bytes() default 0;
+
+		@AttributeDefinition(name = "Time for a request body", required = false,
+				description = "How many seconds a request body may take to arrive before the call is refused with "
+						+ "408. Zero leaves the default of 60, a negative number sets no limit.")
+		int body_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Time for a late answer", required = false,
+				description = "How many seconds a service that answers later (a Promise, a CompletionStage, a "
+						+ "Future) may take before the caller is told 504. Zero leaves the default of 600, a "
+						+ "negative number sets no limit.")
+		int answer_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Open streams", required = false,
+				description = "How many streams of this contract may be open at once before the next is refused with "
+						+ "503. Zero leaves the default of 10000, a negative number sets no limit.")
+		int max_streams() default 0;
 	}
 
 	/**
@@ -379,7 +395,9 @@ public class GenericRestDistribution extends Application {
 		};
 		this.dispatcher = new RestDispatcher(flavor, implementations, contract,
 				resourceSets,
-				CallTracer.deferred(tracer::get), enforce, config.max_body_bytes());
+				CallTracer.deferred(tracer::get), enforce,
+				new Limits(config.max_body_bytes(), config.body_timeout_seconds(), config.answer_timeout_seconds(),
+						config.max_streams()));
 		LOG.info("[DDSR] serving " + contract + " generically at " + flavor.getBasePath());
 		// A consumer in this framework calls it without the network (#340):
 		// a key of its own on what is announced, and the same lookup the

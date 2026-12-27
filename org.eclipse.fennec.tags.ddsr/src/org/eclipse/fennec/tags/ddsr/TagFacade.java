@@ -62,6 +62,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HEAD;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -189,6 +190,14 @@ public class TagFacade {
 			@Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
 		Response refused = refusal();
 		StreamAnswers.send(refused != null ? refused : scopes.dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
+	}
+
+	/** Answered without opening a stream nobody would read. */
+	@HEAD
+	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
+	public Response head(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
+			@Context UriInfo uriInfo, @Context HttpHeaders headers) {
+		return dispatcher(tag, api).head(rest == null ? "" : rest, uriInfo, headers);
 	}
 
 	@PUT

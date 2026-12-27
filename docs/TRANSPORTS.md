@@ -605,6 +605,9 @@ Factory PID `org.eclipse.fennec.services.provider.rest`
 | `broker.url` | `""` | only used to name the contract in the announcement |
 | `osgi.jakartars.application.base` | `""` | empty takes the flavor's `basePath` |
 | `max.body.bytes` | `0` | how much of a request body is read; `0` is 1 MiB |
+| `body.timeout.seconds` | `0` | how long a request body may take to arrive; `0` is 60, negative is no limit |
+| `answer.timeout.seconds` | `0` | how long a service that answers later may take; `0` is 600, negative is no limit |
+| `max.streams` | `0` | how many streams of the contract may be open at once; `0` is 10 000, negative is no limit |
 
 **Serving and announcing are two components.** The distribution
 serves. With `publish` it also says *when* what it serves may be
@@ -640,6 +643,34 @@ The messaging distribution does the same; there the condition turns
 `true` once the messaging broker has the subscriptions.
 A whiteboard that refuses the application is reported once, with the
 runtime's own reason, and nothing is announced.
+
+## How long a call may take, and how many streams may be open
+
+A request occupies a thread of the HTTP server, so what it may wait for
+has a limit:
+
+- **A body** has 60 seconds to arrive, whatever its size
+  (`body.timeout.seconds`), and is refused with `408` after that. The
+  deadline is looked at whenever something arrives; a caller that sends
+  nothing at all is ended by the idle timeout of the HTTP server.
+- **A service that answers later** — it returns a `Promise`, a
+  `CompletionStage` or a `Future` — does not keep the thread of the
+  request. The answer is written when it is there. After ten minutes
+  (`answer.timeout.seconds`) the caller is told `504` and the service is
+  released; its work is not stopped. If the REST whiteboard reloads its
+  applications in the meantime, as it does whenever one is registered or
+  removed, the answer cannot be delivered any more: the provider logs
+  it at WARNING, and the caller runs into its own timeout.
+- **A service that blocks** in its method keeps the thread until it
+  returns, and nothing here can end that. While it does, the whiteboard
+  cannot reload its applications either, and requests that arrive during
+  such a reload wait for it. A method that may take longer than a few
+  seconds should return a `Promise` or a `CompletionStage`.
+- **Open streams** are limited to 10 000 for each contract
+  (`max.streams`); the next one is answered `503` with `Retry-After: 5`.
+
+`HEAD` answers like `GET` without a body. For an operation that answers
+with a stream it names the content type and does not call the service.
 
 ## How large a body may be
 

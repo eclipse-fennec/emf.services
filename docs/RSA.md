@@ -526,7 +526,10 @@ default, leaves the megabyte
 `connect.timeout.seconds` and `broadcast.buffer` on either role reach the
 invoker that calls over a messaging broker, and mean what they mean there
 ([Transports](TRANSPORTS.md)). Left out or zero, the invoker's own
-defaults apply (#394).
+defaults apply (#394). On the provider role, `body.timeout.seconds` (60)
+and `answer.timeout.seconds` (600, for a method that returns a `Promise`
+or another holder) limit what it serves over REST
+([Transports](TRANSPORTS.md#how-long-a-call-may-take-and-how-many-streams-may-be-open)).
 
 **Which conditions a node waits for.** `"conditions": ["shop"]` on either
 role follows these [conditions](CONDITIONS.md) at the broker: each is an

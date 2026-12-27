@@ -300,6 +300,12 @@ public final class Derivation {
 		if (settings.maxBodyBytes() > 0) {
 			rest.put(MAX_BODY_BYTES, String.valueOf(settings.maxBodyBytes()));
 		}
+		if (settings.callTimes().bodyTimeoutSeconds() != 0) {
+			rest.put("body.timeout.seconds", String.valueOf(settings.callTimes().bodyTimeoutSeconds()));
+		}
+		if (settings.callTimes().answerTimeoutSeconds() != 0) {
+			rest.put("answer.timeout.seconds", String.valueOf(settings.callTimes().answerTimeoutSeconds()));
+		}
 		plan.add(DerivedConfiguration.of(DISTRIBUTION_PID, Map.copyOf(rest)));
 	}
 

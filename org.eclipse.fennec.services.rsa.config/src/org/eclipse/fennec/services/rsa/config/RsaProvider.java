@@ -220,6 +220,17 @@ public class RsaProvider extends NodeConfiguration {
 						+ "limit of its own.")
 		long max_body_bytes() default 0;
 
+		@AttributeDefinition(name = "Time for a request body", required = false,
+				description = "How many seconds the body of a call over REST may take to arrive before the call is "
+						+ "refused with 408. Zero leaves the default of 60, a negative number sets no limit.")
+		int body_timeout_seconds() default 0;
+
+		@AttributeDefinition(name = "Time for a late answer", required = false,
+				description = "How many seconds a method that answers later (a Promise, a CompletionStage, a "
+						+ "Future) may take over REST before the caller is told 504. Zero leaves the default of "
+						+ "600, a negative number sets no limit.")
+		int answer_timeout_seconds() default 0;
+
 		@AttributeDefinition(name = "MQTT topic prefix",
 				description = "Calls served over MQTT arrive under <prefix>/req/… and are answered under "
 						+ "<prefix>/res/…. One prefix per deployment keeps two of them on one broker apart.")
@@ -339,7 +350,8 @@ public class RsaProvider extends NodeConfiguration {
 				.withMaxBodyBytes(config.max_body_bytes()).withMqttVersion(config.mqtt_version())
 				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
-						config.broadcast_buffer()))
+						config.broadcast_buffer(), config.body_timeout_seconds(),
+						config.answer_timeout_seconds()))
 				.withImportFlavors(String.join(",", config.import_flavors()))
 				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()));
 	}

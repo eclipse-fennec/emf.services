@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.common;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -50,7 +51,26 @@ public final class UndeclaredFailures {
 	 * @param what what was called
 	 */
 	public static String told(String what, Throwable failure) {
+		return told(what, failure, Set.of());
+	}
+
+	/**
+	 * The same, on a node whose services write some of their failures for
+	 * whoever calls. One of those keeps its message, and is an answer: a
+	 * line in the log, without the stack.
+	 *
+	 * @param what     what was called
+	 * @param readable the names of the exception classes the deployment says
+	 *                 this of. Only the class itself counts, never one
+	 *                 derived from it: a NumberFormatException is an
+	 *                 IllegalArgumentException nobody wrote for a caller
+	 */
+	public static String told(String what, Throwable failure, Set<String> readable) {
 		if (failure instanceof ForTheCaller) {
+			return failure.getMessage();
+		}
+		if (failure != null && failure.getMessage() != null && readable.contains(failure.getClass().getName())) {
+			LOG.info(() -> "[DDSR] " + what + " refused: " + failure);
 			return failure.getMessage();
 		}
 		String number = UUID.randomUUID().toString().substring(0, 8);

@@ -231,6 +231,13 @@ public class RsaProvider extends NodeConfiguration {
 						+ "600, a negative number sets no limit.")
 		int answer_timeout_seconds() default 0;
 
+		@AttributeDefinition(name = "Failures the caller may read", required = false,
+				description = "Exception classes, by their full name, whose message reaches the caller though the "
+						+ "contract does not declare them. Only the class itself counts, not one derived from it. "
+						+ "Name one only when its messages are written for whoever calls; the contract is the "
+						+ "better place to say so. Empty: a caller is told a number, the reason is in the log.")
+		String[] failures_told() default {};
+
 		@AttributeDefinition(name = "MQTT topic prefix",
 				description = "Calls served over MQTT arrive under <prefix>/req/… and are answered under "
 						+ "<prefix>/res/…. One prefix per deployment keeps two of them on one broker apart.")
@@ -353,6 +360,7 @@ public class RsaProvider extends NodeConfiguration {
 						config.broadcast_buffer(), config.body_timeout_seconds(),
 						config.answer_timeout_seconds()))
 				.withImportFlavors(String.join(",", config.import_flavors()))
-				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()));
+				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()))
+				.withFailuresTold(List.of(config.failures_told()));
 	}
 }

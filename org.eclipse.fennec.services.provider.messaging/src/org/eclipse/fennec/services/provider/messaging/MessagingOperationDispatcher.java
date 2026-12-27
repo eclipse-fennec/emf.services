@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -126,6 +127,8 @@ public final class MessagingOperationDispatcher {
 	/** Who verifies the token a call carries (#345); asked per call, because it may come and go. */
 	private final Supplier<TokenVerifier> verifier;
 
+	private final Set<String> readable;
+
 	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
 			ComponentServiceObjects<ResourceSet> resourceSets) {
 		this(flavor, service, source, resourceSets, CallTracer.NONE);
@@ -158,6 +161,17 @@ public final class MessagingOperationDispatcher {
 	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, long maxBodyBytes,
 			Supplier<TokenVerifier> verifier) {
+		this(flavor, service, source, resourceSets, tracer, maxBodyBytes, verifier, Set.of());
+	}
+
+	/**
+	 * @param readable the exception classes whose message reaches the caller
+	 *        though the contract does not declare them
+	 */
+	public MessagingOperationDispatcher(ServiceFlavor flavor, Supplier<Object> service, String source,
+			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, long maxBodyBytes,
+			Supplier<TokenVerifier> verifier, Set<String> readable) {
+		this.readable = Set.copyOf(readable);
 		this.verifier = verifier == null ? () -> null : verifier;
 		this.maxBodyBytes = maxBodyBytes;
 		this.tracer = tracer == null ? CallTracer.NONE : tracer;
@@ -316,11 +330,12 @@ public final class MessagingOperationDispatcher {
 	 * ({@link DeclaredErrors}). Anything else has no code: the provider
 	 * failed, and the reason is for its log ({@link UndeclaredFailures}).
 	 */
-	private static ServiceInvocationResult thrown(ServiceOperation operation, Throwable failure) {
+	private ServiceInvocationResult thrown(ServiceOperation operation, Throwable failure) {
 		Optional<ServiceException> declared = DeclaredErrors.raisedBy(operation, failure);
 		if (declared.isEmpty()) {
 			return Invocations.failure(
-					UndeclaredFailures.told(operation == null ? "the operation" : operation.getName(), failure), 0);
+					UndeclaredFailures.told(operation == null ? "the operation" : operation.getName(), failure,
+							readable), 0);
 		}
 		String message = failure.getMessage() == null ? declared.get().getName() : failure.getMessage();
 		return Invocations.failure(message, DeclaredErrors.codeOf(declared.get()).orElse(0));

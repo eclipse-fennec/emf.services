@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -374,6 +375,19 @@ class MessagingOperationDispatcherTest {
 		((ServiceInterface) charge.eContainer()).getExceptions().add(declared);
 		charge.getExceptions().add(declared);
 		return flavor;
+	}
+
+	@Test
+	void a_failure_the_deployment_names_keeps_its_message() throws Exception {
+		MessagingFlavor flavor = payments();
+
+		new MessagingOperationDispatcher(flavor, ThrowingPayments::new, "/provider/Payment", resourceSets,
+				CallTracer.NONE, 0, () -> null, Set.of(InsufficientFundsException.class.getName()))
+				.onRequest("ddsr/rpc/payments/charge", call(flavor, "ddsr/rpc/payments/charge/reply/4", 5), this::answered);
+
+		Diagnostic diagnostic = answerIn(sent.get(0)).getDiagnostic();
+		assertThat(diagnostic.getMessage()).isEqualTo("only 3.50 left");
+		assertThat(diagnostic.getCode()).as("it is still no error of the contract").isZero();
 	}
 
 	/**

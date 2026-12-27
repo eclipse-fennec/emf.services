@@ -470,6 +470,7 @@ be empty)
 | Property | Default |
 | --- | --- |
 | `max.open.streams` | `256` — how many streams this node serves at once; one more is refused with 503 |
+| `failures.told` | empty — exception classes whose message reaches the caller though the contract does not declare them |
 | `username`, `.password` | empty — the broker's default user |
 | `tls.keystore`, `tls.truststore` and their passwords | empty; used on a TLS URL |
 | `max.body.bytes` | `0` — a call's document up to 1 MiB |
@@ -668,6 +669,7 @@ Factory PID `org.eclipse.fennec.services.provider.rest`
 | `body.timeout.seconds` | `0` | how long a request body may take to arrive; `0` is 60, negative is no limit |
 | `answer.timeout.seconds` | `0` | how long a service that answers later may take; `0` is 600, negative is no limit |
 | `max.streams` | `0` | how many streams of the contract may be open at once; `0` is 10 000, negative is no limit |
+| `failures.told` | empty | exception classes whose message reaches the caller though the contract does not declare them ([RSA](RSA.md#what-a-caller-learns-of-a-failure)) |
 
 **Serving and announcing are two components.** The distribution
 serves. With `publish` it also says *when* what it serves may be

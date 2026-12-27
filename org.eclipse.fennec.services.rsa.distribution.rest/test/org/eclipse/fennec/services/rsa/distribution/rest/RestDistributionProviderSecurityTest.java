@@ -164,6 +164,11 @@ class RestDistributionProviderSecurityTest {
 			}
 
 			@Override
+			public String[] failures_told() {
+				return new String[0];
+			}
+
+			@Override
 			public long max_body_bytes() {
 				return 0;
 			}

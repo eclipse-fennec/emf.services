@@ -13,8 +13,11 @@
 
 package org.eclipse.fennec.services.provider.rest;
 
+import java.util.Set;
+
 /**
- * What one served contract spends on its callers. Every value that is zero
+ * What a deployment says of one served contract: what it spends on its
+ * callers, and which failures it tells them. Every number that is zero
  * means the default, which no ordinary use reaches.
  *
  * @param maxBodyBytes  how much of a request body is read before the call is
@@ -25,8 +28,10 @@ package org.eclipse.fennec.services.provider.rest;
  *                      the caller is told 504; negative for no limit
  * @param maxStreams    how many streams may be open at once before the next
  *                      is refused with 503; negative for no limit
+ * @param readable      the exception classes whose message reaches the caller
+ *                      though the contract does not declare them
  */
-public record Limits(long maxBodyBytes, int bodySeconds, int answerSeconds, int maxStreams) {
+public record Limits(long maxBodyBytes, int bodySeconds, int answerSeconds, int maxStreams, Set<String> readable) {
 
 	static final int BODY_SECONDS = 60;
 
@@ -37,9 +42,14 @@ public record Limits(long maxBodyBytes, int bodySeconds, int answerSeconds, int 
 	/** What applies where a deployment says nothing. */
 	public static final Limits DEFAULT = new Limits(0, 0, 0, 0);
 
+	public Limits(long maxBodyBytes, int bodySeconds, int answerSeconds, int maxStreams) {
+		this(maxBodyBytes, bodySeconds, answerSeconds, maxStreams, Set.of());
+	}
+
 	public Limits {
 		bodySeconds = bodySeconds == 0 ? BODY_SECONDS : bodySeconds;
 		answerSeconds = answerSeconds == 0 ? ANSWER_SECONDS : answerSeconds;
 		maxStreams = maxStreams == 0 ? MAX_STREAMS : maxStreams;
+		readable = Set.copyOf(readable);
 	}
 }

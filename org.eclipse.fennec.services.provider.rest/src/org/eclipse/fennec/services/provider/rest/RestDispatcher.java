@@ -903,11 +903,11 @@ public class RestDispatcher {
 	}
 
 	/** A failure as the result a messaging answer would carry: a declared error under its code. */
-	private static ServiceInvocationResult thrown(ServiceOperation operation,
+	private ServiceInvocationResult thrown(ServiceOperation operation,
 			Throwable failure) {
 		Optional<ServiceException> declared = DeclaredErrors.raisedBy(operation, failure);
 		if (declared.isEmpty()) {
-			return Invocations.failure(UndeclaredFailures.told(operation.getName(), failure), 0);
+			return Invocations.failure(UndeclaredFailures.told(operation.getName(), failure, limits.readable()), 0);
 		}
 		String message = failure.getMessage() == null ? declared.get().getName() : failure.getMessage();
 		return Invocations.failure(message, DeclaredErrors.codeOf(declared.get()).orElse(0));
@@ -1202,7 +1202,7 @@ public class RestDispatcher {
 	 * the contract does not declare is a 500 — the provider failed, and
 	 * the reason is for its log ({@link UndeclaredFailures}).
 	 */
-	private static Response failed(RestOperationFlavor operationFlavor, Throwable failure) {
+	private Response failed(RestOperationFlavor operationFlavor, Throwable failure) {
 		for (RestExceptionBinding binding : operationFlavor.getExceptionBindings()) {
 			ServiceException declared = binding.getException();
 			if (DeclaredErrors.raises(failure, declared)) {
@@ -1217,8 +1217,8 @@ public class RestDispatcher {
 		return undeclared(operationFlavor.getOperation(), failure);
 	}
 
-	private static Response undeclared(ServiceOperation operation, Throwable failure) {
-		return refused(500, UndeclaredFailures.told(operation.getName(), failure));
+	private Response undeclared(ServiceOperation operation, Throwable failure) {
+		return refused(500, UndeclaredFailures.told(operation.getName(), failure, limits.readable()));
 	}
 
 	/** What a failure says, and its kind where it says nothing. */

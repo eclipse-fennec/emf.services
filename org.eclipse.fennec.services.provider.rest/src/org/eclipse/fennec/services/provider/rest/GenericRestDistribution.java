@@ -229,6 +229,13 @@ public class GenericRestDistribution extends Application {
 				description = "How many streams of this contract may be open at once before the next is refused with "
 						+ "503. Zero leaves the default of 10000, a negative number sets no limit.")
 		int max_streams() default 0;
+
+		@AttributeDefinition(name = "Failures the caller may read", required = false,
+				description = "Exception classes, by their full name, whose message reaches the caller though the "
+						+ "contract does not declare them. Only the class itself counts, not one derived from it. "
+						+ "Name one only when its messages are written for whoever calls; the contract is the "
+						+ "better place to say so. Empty: a caller is told a number, the reason is in the log.")
+		String[] failures_told() default {};
 	}
 
 	/**
@@ -397,7 +404,7 @@ public class GenericRestDistribution extends Application {
 				resourceSets,
 				CallTracer.deferred(tracer::get), enforce,
 				new Limits(config.max_body_bytes(), config.body_timeout_seconds(), config.answer_timeout_seconds(),
-						config.max_streams()));
+						config.max_streams(), Set.of(config.failures_told())));
 		LOG.info("[DDSR] serving " + contract + " generically at " + flavor.getBasePath());
 		// A consumer in this framework calls it without the network (#340):
 		// a key of its own on what is announced, and the same lookup the

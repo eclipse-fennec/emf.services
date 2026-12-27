@@ -404,6 +404,21 @@ class DerivationTest {
 	}
 
 	@Test
+	@DisplayName("which failures a caller may read is said once, and reaches only the parts that serve")
+	void failuresTold() {
+		List<String> classes = List.of("java.lang.SecurityException");
+
+		assertThat(byLabel(Derivation.forProvider(provider().withFailuresTold(classes)),
+				Derivation.DISTRIBUTION_PID).properties().get("failures.told"))
+				.isEqualTo(new String[] { "java.lang.SecurityException" });
+		List<DerivedConfiguration> overMqtt = Derivation.forProvider(mqttProvider().withFailuresTold(classes));
+		assertThat(byLabel(overMqtt, Derivation.CONNECTION_MESSAGING_PID).properties()).containsKey("failures.told");
+		assertThat(byLabel(overMqtt, Derivation.INVOKER_MESSAGING_PID).properties()).doesNotContainKey("failures.told");
+		assertThat(byLabel(Derivation.forProvider(provider()), Derivation.DISTRIBUTION_PID).properties())
+				.doesNotContainKey("failures.told");
+	}
+
+	@Test
 	@DisplayName("#349: a node exports over REST and calls over REST and MQTT")
 	void importsOverAnotherFlavorThanItExports() {
 		RsaSettings portal = provider().withImportFlavors("fennec.rest, fennec.mqtt");

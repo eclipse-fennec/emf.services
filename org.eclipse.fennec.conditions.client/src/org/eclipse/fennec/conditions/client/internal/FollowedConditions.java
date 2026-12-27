@@ -118,14 +118,18 @@ public final class FollowedConditions implements ConditionListener {
 		return ids;
 	}
 
-	/** Another list: what stays on it is not touched. */
+	/** Another list: what stays on it is not touched. One that cannot be used leaves everything as it was. */
 	@Modified
-	synchronized void modified(Config config) {
-		wanted = wanted(config);
-		ready.startOnly(wanted.getOrDefault(READY, false));
-		if (wasReady) {
-			follow();
+	void modified(Config config) {
+		Map<String, Boolean> ids = wanted(config);
+		Change change;
+		synchronized (this) {
+			wanted = ids;
+			ready.startOnly(ids.getOrDefault(READY, false));
+			change = wasReady && !stopped ? follow() : new Change();
 		}
+		ready.settle();
+		apply(change);
 	}
 
 	@Deactivate
@@ -143,12 +147,15 @@ public final class FollowedConditions implements ConditionListener {
 	@Override
 	public void changed(ConditionState state) {
 		ready.changed(state);
+		Change change;
 		synchronized (this) {
-			if (state.isSatisfied() && !wasReady && !stopped) {
-				wasReady = true;
-				follow();
+			if (!state.isSatisfied() || wasReady || stopped) {
+				return;
 			}
+			wasReady = true;
+			change = follow();
 		}
+		apply(change);
 	}
 
 	@Override
@@ -156,21 +163,44 @@ public final class FollowedConditions implements ConditionListener {
 		ready.unknown();
 	}
 
-	private void follow() {
+	/** What another list means, found under the lock and done outside it: a condition that comes or goes runs what depends on it. */
+	private static final class Change {
+
+		final List<LocalCondition> gone = new ArrayList<>();
+
+		final List<LocalCondition> kept = new ArrayList<>();
+
+		final Map<String, LocalCondition> added = new LinkedHashMap<>();
+	}
+
+	/** Under the lock. */
+	private Change follow() {
+		Change change = new Change();
 		for (String id : List.copyOf(followed.keySet())) {
 			if (!wanted.containsKey(id)) {
-				followed.remove(id).close();
+				change.gone.add(followed.remove(id));
 			}
 		}
 		wanted.forEach((id, startOnly) -> {
 			if (READY.equals(id)) {
 				return;
 			}
-			followed.computeIfAbsent(id, name -> {
-				LocalCondition local = new LocalCondition(context, name, FennecNode.of(properties), properties);
-				local.follows(remote.watch(name, local));
-				return local;
-			}).startOnly(startOnly);
+			LocalCondition local = followed.get(id);
+			if (local == null) {
+				local = new LocalCondition(context, id, FennecNode.of(properties), properties);
+				followed.put(id, local);
+				change.added.put(id, local);
+			} else {
+				change.kept.add(local);
+			}
+			local.startOnly(startOnly);
 		});
+		return change;
+	}
+
+	private void apply(Change change) {
+		change.gone.forEach(LocalCondition::close);
+		change.kept.forEach(LocalCondition::settle);
+		change.added.forEach((id, local) -> local.follows(remote.watch(id, local)));
 	}
 }

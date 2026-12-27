@@ -22,6 +22,7 @@ import java.util.Dictionary;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionState;
@@ -42,12 +43,20 @@ class FollowedConditionsTest {
 
 	private final Map<String, ConditionListener> watched = new LinkedHashMap<>();
 
+	/** What a framework does with whoever waits for a condition that comes or goes. */
+	private Runnable whenRegistered = () -> {
+	};
+
 	private final BundleContext context = fake(BundleContext.class, (operation, args) -> {
 		assertThat(operation).isEqualTo("registerService");
 		String id = (String) ((Dictionary<?, ?>) args[2]).get("osgi.condition.id");
 		nodes.add(((Dictionary<?, ?>) args[2]).get("fennec.node"));
 		registered.add(id);
-		return fake(ServiceRegistration.class, (what, none) -> registered.remove(id));
+		whenRegistered.run();
+		return fake(ServiceRegistration.class, (what, none) -> {
+			whenRegistered.run();
+			return registered.remove(id);
+		});
 	});
 
 	private final RemoteConditions remote = new RemoteConditions() {
@@ -126,6 +135,21 @@ class FollowedConditionsTest {
 		tell("portal", true);
 		conditions.deactivate();
 		assertThat(registered).isEmpty();
+	}
+
+	@Test
+	void aConditionIsRegisteredOutsideTheLock() {
+		AtomicReference<FollowedConditions> conditions = new AtomicReference<>();
+		List<Boolean> held = new ArrayList<>();
+		whenRegistered = () -> held.add(Thread.holdsLock(conditions.get()));
+		conditions.set(component(Map.of(), config(List.of(), List.of("shop"))));
+		tell(FollowedConditions.READY, true);
+		tell("shop", true);
+		conditions.get().modified(config("shop"));
+		conditions.get().modified(config("portal"));
+		conditions.get().deactivate();
+
+		assertThat(held).isNotEmpty().containsOnly(false);
 	}
 
 	@Test

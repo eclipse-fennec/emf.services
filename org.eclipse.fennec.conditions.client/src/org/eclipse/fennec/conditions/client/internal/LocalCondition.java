@@ -28,6 +28,11 @@ import org.osgi.service.condition.Condition;
 /**
  * The OSGi {@code Condition} that stands for one at the broker, registered
  * while that holds. While the broker cannot be asked it stays as it was.
+ *
+ * <p>Registering it activates whatever waits for it, on the same thread and
+ * for as long as that takes. So it happens outside the lock, one step at a
+ * time: whoever comes meanwhile says what is wanted now and goes on, and the
+ * thread that is at it looks again.
  */
 final class LocalCondition implements ConditionListener, AutoCloseable {
 
@@ -54,6 +59,9 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 	/** What was heard last, whether or not it counts here. */
 	private boolean holds;
 
+	/** Somebody is registering or unregistering, and looks again afterwards. */
+	private boolean settling;
+
 	LocalCondition(BundleContext context, String id, String node, Map<String, ?> properties) {
 		this.context = context;
 		this.id = id;
@@ -68,24 +76,27 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 	}
 
 	/** What tells this condition, to be ended with it. */
-	synchronized void follows(AutoCloseable source) {
-		following = source;
+	void follows(AutoCloseable source) {
+		synchronized (this) {
+			if (!stopped) {
+				following = source;
+				return;
+			}
+		}
+		letGo(source);
 	}
 
-	/** Whether this node needs it for its start only: then it stays once it held. */
+	/** Whether this node needs it for its start only: then it stays once it held. Counts from the next {@link #settle()}. */
 	synchronized void startOnly(boolean only) {
 		startOnly = only;
-		settle();
 	}
 
 	@Override
-	public synchronized void changed(ConditionState state) {
-		holds = state.isSatisfied();
+	public void changed(ConditionState state) {
+		synchronized (this) {
+			holds = state.isSatisfied();
+		}
 		settle();
-	}
-
-	private void settle() {
-		set(!stopped && (holds || startOnly && registration != null));
 	}
 
 	@Override
@@ -94,26 +105,78 @@ final class LocalCondition implements ConditionListener, AutoCloseable {
 	}
 
 	@Override
-	public synchronized void close() {
-		stopped = true;
+	public void close() {
+		AutoCloseable source;
+		synchronized (this) {
+			stopped = true;
+			source = following;
+			following = null;
+		}
+		letGo(source);
+		settle();
+	}
+
+	private void letGo(AutoCloseable source) {
 		try {
-			if (following != null) {
-				following.close();
+			if (source != null) {
+				source.close();
 			}
 		} catch (Exception failure) {
 			LOG.log(Level.FINE, tag + "'" + id + "' was not let go", failure);
 		}
-		set(false);
 	}
 
-	private void set(boolean satisfied) {
-		if (satisfied && registration == null) {
-			LOG.info(() -> tag + "'" + id + "' is satisfied");
-			registration = context.registerService(Condition.class, Condition.INSTANCE, properties);
-		} else if (!satisfied && registration != null) {
-			LOG.info(() -> tag + "'" + id + "' is no longer satisfied");
-			registration.unregister();
-			registration = null;
+	/** Registers or unregisters until that is what is wanted. Never called under a lock. */
+	void settle() {
+		synchronized (this) {
+			if (settling) {
+				return;
+			}
+			settling = true;
+		}
+		boolean done = false;
+		try {
+			while (!done) {
+				ServiceRegistration<Condition> old;
+				synchronized (this) {
+					old = registration;
+					boolean wanted = !stopped && (holds || startOnly && old != null);
+					if (wanted == (old != null)) {
+						settling = false;
+						done = true;
+						continue;
+					}
+					registration = null;
+				}
+				if (old != null) {
+					unregister(old);
+				} else {
+					ServiceRegistration<Condition> made = register();
+					synchronized (this) {
+						registration = made;
+					}
+				}
+			}
+		} finally {
+			if (!done) {
+				synchronized (this) {
+					settling = false;
+				}
+			}
+		}
+	}
+
+	private ServiceRegistration<Condition> register() {
+		LOG.info(() -> tag + "'" + id + "' is satisfied");
+		return context.registerService(Condition.class, Condition.INSTANCE, properties);
+	}
+
+	private void unregister(ServiceRegistration<Condition> old) {
+		LOG.info(() -> tag + "'" + id + "' is no longer satisfied");
+		try {
+			old.unregister();
+		} catch (IllegalStateException gone) {
+			LOG.log(Level.FINE, tag + "'" + id + "' went with its bundle", gone);
 		}
 	}
 }

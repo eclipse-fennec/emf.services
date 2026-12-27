@@ -381,9 +381,8 @@ stays an `int`, and a **modelled** argument is possible at all: an
 `EObjectProperty` contains its value, and the model travels with the
 message. Many models — a model-typed slot whose `upperBound` is not 1,
 as an argument or as the answer — travel in one `EObjectListProperty`,
-in order and contained the same way. A model that belongs to a resource
-or a container is copied first (Java), so containment never takes it
-from its owner. An empty array from TypeScript says nothing about its
+in order and contained the same way. A model is copied first, so
+containment never takes it from its owner. An empty array from TypeScript says nothing about its
 element type and travels as an empty `StringListProperty`; a Java proxy
 whose method returns a `List` reads it as an empty list.
 
@@ -411,6 +410,20 @@ TypeScript by the declared type of the parameter or the return value
 `StringListProperty` (the form before #362) the same way. Over REST the
 same slot bound to `QUERY` is the parameter repeated,
 `?areas=10003&areas=7`, which both dispatchers read as a list.
+
+**Bytes.** A `byte[]` is a slot of type `byte` with `upperBound` -1 and
+travels like any other list: a `ValueListProperty` with `type="byte"` and
+one signed literal (-128 to 127) per byte. TypeScript takes a
+`Uint8Array` or an array of numbers and hands over an array of numbers.
+
+**Large numbers in TypeScript.** A JavaScript number holds whole numbers
+exactly up to 2^53 - 1. For a `long` beyond that a caller passes a
+`bigint`, and it travels exactly; a number that large is refused with an
+error that says so. A `long` that *arrives* and does not fit a number is
+refused as well - the call fails instead of handing over a rounded value.
+Only the properties of a service (`propertiesOf`) show such a long as its
+text. In the same way a value outside its declared type (`128` for a
+`byte`, `1.5` for an `int`) is refused before anything is sent.
 
 **Values of an Ecore data type (#368).** A slot whose `eType` is an
 `EDataType` without a `Property` of its own — `EDate`, an `EEnum`, a data

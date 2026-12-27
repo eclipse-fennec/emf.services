@@ -40,10 +40,12 @@ import type {
   ServiceInvocation, ServiceInvocationResult, ServiceOperation, ValueListProperty,
 } from '@ddsr/model';
 import { DDSRFactory, DiagnosticSeverity } from '@ddsr/model';
+import { EcoreUtil } from '@emfts/core';
 import type { EObject } from '@emfts/core';
 import { deserializeFromXmi, serializeToXmi } from '../xmi/xmi-support.js';
 import { asRoots, eClassName, firstOfClass, toArray } from '../internal/emf-util.js';
 import { propertyValue, props } from '../properties.js';
+import { literalOf, parsedAs } from './values.js';
 
 const factory = DDSRFactory.eINSTANCE;
 
@@ -73,22 +75,29 @@ function isEObject(value: unknown): value is EObject {
  * for an `int` parameter must not arrive as a double, which is exactly
  * the kind of quiet difference a JSON envelope could not express. Where
  * the contract says nothing, the JavaScript value decides, and a number
- * is a double because that is what a JavaScript number is.
+ * is a double because that is what a JavaScript number is. A `bigint` is
+ * a long, a `Uint8Array` many values of type byte.
+ *
+ * @throws DdsrClientError when the value does not fit the declared type
  */
 export function propertyFor(name: string, value: unknown, declaredType?: string): Property {
+  if (value instanceof Uint8Array) {
+    // Signed, as Java has its bytes.
+    return valueList(name, Array.from(value, one => (one << 24) >> 24), declaredType ?? 'byte');
+  }
   if (Array.isArray(value) && value.length > 0 && value.every(isEObject)) {
     // Many models (a model-typed slot with upperBound other than 1): in
     // order, contained like a single one. An empty array says nothing
     // about its element type and stays a string list.
     const property = factory.createEObjectListProperty();
     property.name = name;
-    property.value.push(...(value as EObject[]));
+    property.value.push(...contained(value as EObject[]));
     return property;
   }
   if (isEObject(value)) {
     const property = factory.createEObjectProperty();
     property.name = name;
-    property.value = value;
+    property.value = contained([value])[0];
     return property;
   }
   if (Array.isArray(value)) {
@@ -97,15 +106,16 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
   switch ((declaredType ?? '').toLowerCase()) {
     case 'int':
     case 'integer':
-      return props.int(name, Number(value));
+    case 'byte': // one byte has no property of its own
+      return props.int(name, Number(literalOf(value, declaredType)));
     case 'long':
-      return props.long(name, Number(value));
+      return props.long(name, BigInt(literalOf(value, declaredType)));
     case 'short':
-      return props.short(name, Number(value));
+      return props.short(name, Number(literalOf(value, declaredType)));
     case 'float':
-      return props.float(name, Number(value));
+      return props.float(name, Number(literalOf(value, declaredType)));
     case 'double':
-      return props.double(name, Number(value));
+      return props.double(name, Number(literalOf(value, declaredType)));
     case 'boolean':
     case 'bool':
       return props.bool(name, value === true || value === 'true');
@@ -116,11 +126,21 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
   }
   if (typeof value === 'boolean') return props.bool(name, value);
   if (typeof value === 'number') return props.double(name, value);
+  if (typeof value === 'bigint') return props.long(name, value);
   return props.string(name, String(value));
 }
 
+/**
+ * Model objects as a message may contain them: copies, because containing
+ * an object takes it out of whatever held it - the caller's own model, or
+ * the message before this one.
+ */
+function contained(values: EObject[]): EObject[] {
+  return EcoreUtil.copyAll(values);
+}
+
 /** The neutral type names a list of values can say about itself. */
-const NEUTRAL = new Set(['int', 'integer', 'long', 'short', 'float', 'double', 'boolean', 'bool', 'string']);
+const NEUTRAL = new Set(['int', 'integer', 'long', 'short', 'byte', 'float', 'double', 'boolean', 'bool', 'string']);
 
 /**
  * Several values (a slot with upperBound other than 1): a
@@ -154,58 +174,30 @@ function valueList(name: string, values: unknown[], declaredType?: string): Prop
       property.nullAt.push(index);
       property.value.push('');
     } else {
-      property.value.push(textOf(one, type));
+      property.value.push(literalOf(one, type));
     }
   });
   return property;
 }
 
-function textOf(value: unknown, declaredType?: string): string {
-  switch ((declaredType ?? '').toLowerCase()) {
-    case 'int':
-    case 'integer':
-    case 'long':
-    case 'short':
-      return typeof value === 'bigint' ? value.toString() : String(Math.trunc(Number(value)));
-    case 'float':
-    case 'double':
-      return String(Number(value));
-    case 'boolean':
-    case 'bool':
-      return String(value === true || value === 'true');
-    default:
-      return String(value);
-  }
-}
-
 /** The values a ValueListProperty carries, each its type again; null where `nullAt` says so. */
 function valuesOf(property: ValueListProperty): unknown[] {
   const nulls = new Set(toArray<number>(property.nullAt).map(Number));
-  const typed = asDeclared(toArray<string>(property.value).map(String), property.type) as unknown[];
-  return typed.map((one, index) => (nulls.has(index) ? null : one));
+  return toArray<string>(property.value)
+    .map((one, index) => (nulls.has(index) ? null : parsedAs(String(one), property.type)));
 }
 
 /**
- * A value as its declared type (#361): several values of a primitive
- * type, which travel as texts, become numbers or booleans again. Anything
- * else is returned as it is.
+ * A value as its declared type (#361): what arrived as text of a
+ * primitive type, alone or in a list, becomes a number or boolean again.
+ * Anything else is returned as it is.
+ *
+ * @throws DdsrClientError for text that is no value of the type, or a
+ *   whole number a JavaScript number cannot hold exactly
  */
 export function asDeclared(value: unknown, declaredType?: string): unknown {
-  if (!Array.isArray(value)) return value;
-  switch ((declaredType ?? '').toLowerCase()) {
-    case 'int':
-    case 'integer':
-    case 'long':
-    case 'short':
-    case 'float':
-    case 'double':
-      return value.map(one => (typeof one === 'number' || one === null ? one : Number(one)));
-    case 'boolean':
-    case 'bool':
-      return value.map(one => (one === null ? one : one === true || one === 'true'));
-    default:
-      return value;
-  }
+  if (Array.isArray(value)) return value.map(one => asDeclared(one, declaredType));
+  return typeof value === 'string' ? parsedAs(value, declaredType) : value;
 }
 
 /** The value a Property carries, models included. */
@@ -286,11 +278,14 @@ export function decodeInvocation(document: string): DecodedInvocation {
   return { operation: invocation.operation?.name ?? '', args };
 }
 
-/** An answer that has a value — or none, for an operation that returns nothing. */
-export function encodeResult(value: unknown): string {
+/**
+ * An answer that has a value — or none, for an operation that returns
+ * nothing. It travels as the type the contract declares, where that is given.
+ */
+export function encodeResult(value: unknown, declaredType?: string): string {
   const result: ServiceInvocationResult = factory.createServiceInvocationResult();
   if (value !== undefined && value !== null) {
-    result.value = propertyFor('result', value);
+    result.value = propertyFor('result', value, declaredType);
   }
   // A model value rides inside the EObjectProperty, which contains it
   // — the value travels with the message, because a reference would

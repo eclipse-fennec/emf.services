@@ -15,8 +15,11 @@ import { describe, expect, it } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
 import type { ServiceOperation } from '@ddsr/model';
 import {
-  decodeInvocation, decodeResult, encodeFailure, encodeInvocation, encodeResult,
+  asDeclared, decodeInvocation, decodeResult, encodeFailure, encodeInvocation, encodeResult,
 } from '../src/invocation/invocation';
+import { propertiesOf, props } from '../src/properties';
+import { deserializeFromXmi, serializeToXmi } from '../src/xmi/xmi-support';
+import { resultRoots } from '../src/xmi/result-document';
 
 const f = DDSRFactory.eINSTANCE;
 
@@ -119,5 +122,94 @@ describe('invocation as a message', () => {
   it('refuses a document that is not a call', () => {
     expect(() => decodeInvocation('<?xml version="1.0"?><nothing/>')).toThrow();
     expect(() => decodeResult('<?xml version="1.0"?><nothing/>')).toThrow();
+  });
+});
+
+/** An operation with one parameter of a type. */
+function taking(type: string): ServiceOperation {
+  const operation = f.createServiceOperation();
+  operation.name = 'take';
+  const parameter = f.createParameter();
+  parameter.name = 'value';
+  parameter.type = type;
+  operation.parameters.push(parameter);
+  return operation;
+}
+
+describe('values that must arrive as they were sent', () => {
+  const large = 9007199254740993n; // 2^53 + 1, which no number holds
+
+  it('sends a bigint as a long, exactly, alone and in a list', () => {
+    expect(encodeInvocation(taking('long'), { value: large })).toContain('value="9007199254740993"');
+    expect(encodeInvocation(taking('long'), { value: [large, 1] })).toContain('9007199254740993');
+    expect(encodeResult(large)).toContain('value="9007199254740993"');
+  });
+
+  it('refuses a number that is not exact any more, and says what to pass', () => {
+    expect(() => encodeInvocation(taking('long'), { value: 2 ** 53 })).toThrow(/pass a bigint/);
+    expect(() => encodeInvocation(taking('long'), { value: [2 ** 53] })).toThrow(/pass a bigint/);
+  });
+
+  it('refuses a value outside its declared type', () => {
+    expect(() => encodeInvocation(taking('int'), { value: 2 ** 31 })).toThrow(/outside the range of a int/);
+    expect(() => encodeInvocation(taking('int'), { value: 1.5 })).toThrow(/'1.5' is not a int/);
+    expect(() => encodeInvocation(taking('byte'), { value: 128 })).toThrow(/outside the range/);
+    expect(() => encodeInvocation(taking('double'), { value: 'much' })).toThrow(/'much' is not a double/);
+  });
+
+  it('refuses a long that arrives and does not fit a number, instead of rounding it', () => {
+    expect(() => decodeResult(encodeResult(large))).toThrow(/refused rather than rounded/);
+    expect(() => decodeResult(encodeResult([large]))).toThrow(/refused rather than rounded/);
+    expect(decodeResult(encodeResult(-42, 'long')).value).toBe(-42);
+  });
+
+  it('shows such a long among the properties of a service as its text, and the others with it', () => {
+    const implementation = f.createServiceImplementation();
+    implementation.properties.push(props.long('id', large), props.string('name', 'x'));
+    const read = deserializeFromXmi(serializeToXmi(implementation)) as unknown as typeof implementation;
+
+    expect([...propertiesOf(read)]).toEqual([['id', '9007199254740993'], ['name', 'x']]);
+  });
+
+  it('carries bytes as many values of type byte', () => {
+    const document = encodeInvocation(taking('byte'), { value: new Uint8Array([0, 127, 128, 255]) });
+
+    expect(document).toContain('type="byte"');
+    expect(decodeInvocation(document).args).toEqual({ value: [0, 127, -128, -1] });
+  });
+
+  it('reads text as its declared type, and refuses text that is none', () => {
+    expect(asDeclared('7', 'int')).toBe(7);
+    expect(asDeclared('true', 'boolean')).toBe(true);
+    expect(asDeclared(['1.5', null], 'double')).toEqual([1.5, null]);
+    expect(() => asDeclared('', 'int')).toThrow(/is not a int/);
+  });
+});
+
+describe('the objects a document is written from', () => {
+  it('keep their owner when they travel in a message', () => {
+    const owner = f.createServiceImplementation();
+    const property = props.string('a', 'b');
+    owner.properties.push(property);
+
+    encodeResult(property);
+    encodeResult([property]);
+
+    expect(property.eContainer()).toBe(owner);
+  });
+
+  it('travel the second time with everything they travelled with the first time', () => {
+    const alone = f.createServiceException();
+    alone.name = 'Declined';
+    const free = f.createServiceOperation();
+    free.name = 'free';
+    free.exceptions.push(alone);
+
+    const first = resultRoots([free]);
+    const document = serializeToXmi(first[0], ...first.slice(1));
+    const second = resultRoots([free]);
+
+    expect(second).toEqual(first);
+    expect(serializeToXmi(second[0], ...second.slice(1))).toBe(document);
   });
 });

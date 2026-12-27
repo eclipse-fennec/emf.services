@@ -601,7 +601,7 @@ Factory PID `org.eclipse.fennec.services.provider.rest`
 | `model.url` | `""` | … or where the document is read from when it is in no bundle (`file:`, `http:`) — a contract made at runtime (#301); exactly one of the two ways |
 | `ddsr.contract` | `""` | the contract's name |
 | `publish` | `false` | announce to a broker as well as serve |
-| `public.url` | `""` | the address to announce |
+| `public.url` | `""` | the address to announce; with `publish` an absolute URL, or the contract is not served |
 | `broker.url` | `""` | only used to name the contract in the announcement |
 | `osgi.jakartars.application.base` | `""` | empty takes the flavor's `basePath` |
 | `max.body.bytes` | `0` | how much of a request body is read; `0` is 1 MiB |

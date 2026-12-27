@@ -169,4 +169,13 @@ class RestDistributionProviderSecurityTest {
 		}
 		return contract;
 	}
+
+	@Test
+	void aProviderNameIsOneSegmentOfThePathWhateverItContains() {
+		Serving serving = new Serving();
+
+		provider(serving, "").export(new Object(), contract(false), Map.of("ddsr.provider.name", "Till 3/left?"));
+
+		assertThat(serving.served.getBasePath()).startsWith("/services/Till-3-left-/");
+	}
 }

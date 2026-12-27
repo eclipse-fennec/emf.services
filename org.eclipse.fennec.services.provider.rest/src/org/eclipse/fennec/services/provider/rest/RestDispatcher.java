@@ -24,10 +24,12 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
 import java.util.concurrent.Semaphore;
@@ -41,6 +43,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
+import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.RestExceptionBinding;
@@ -50,6 +53,7 @@ import org.eclipse.fennec.services.ServiceException;
 import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
 import org.eclipse.fennec.services.ServiceOperation;
+import org.eclipse.fennec.services.ServiceOperationFlavor;
 import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
 import org.eclipse.fennec.services.common.CallGuard;
@@ -268,6 +272,23 @@ public class RestDispatcher {
 		};
 		return new RestDispatcher(flavor, () -> held, contract, resourceSets, CallTracer.NONE, enforce);
 	}
+
+	/**
+	 * Refuses an operation no request could ever reach, where it is served
+	 * and by name, instead of announcing it.
+	 */
+	static void requireServable(RestFlavor flavor, String contract) {
+		for (ServiceOperationFlavor operationFlavor : flavor.getOperationFlavors()) {
+			if (operationFlavor instanceof RestOperationFlavor rest && rest.getMethod() != null
+					&& !SERVED_METHODS.contains(rest.getMethod())) {
+				throw new IllegalStateException(contract + "/" + rest.getName() + " is bound to " + rest.getMethod()
+						+ "; the REST distribution serves " + SERVED_METHODS);
+			}
+		}
+	}
+
+	private static final Set<HttpMethod> SERVED_METHODS = EnumSet.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT,
+			HttpMethod.DELETE);
 
 	@GET
 	@Path("{path:.*}")

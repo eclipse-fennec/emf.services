@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.rsa.config;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -31,6 +32,9 @@ import java.util.Set;
 final class SettingsChecks {
 
 	private static final Set<String> POLICIES = Set.of("promiscuous", "manual");
+
+	private static final Set<String> TYPES = new LinkedHashSet<>(
+			List.of(RsaSettings.REST, RsaSettings.MQTT, RsaSettings.AMQP));
 
 	private SettingsChecks() {
 	}
@@ -55,7 +59,18 @@ final class SettingsChecks {
 			if (settings.httpPort() < 0 || settings.httpPort() > 65535) {
 				problems.add("http.port is " + settings.httpPort() + ", which is not a port");
 			}
-			checkUrl(problems, "the public URL", settings.effectivePublicUrl());
+			if (settings.servesOverRest()) {
+				if (settings.manageHttp() && settings.httpPort() == 0 && settings.publicUrl().isBlank()) {
+					problems.add("http.port is 0, so nobody knows the port beforehand: public.url is needed");
+				}
+				checkUrl(problems, "the public URL", settings.effectivePublicUrl());
+			}
+		}
+		if (settings.admins().contains(RsaSettings.MQTT) || settings.hearsOverMqtt()) {
+			checkMessagingUrl(problems, "mqtt.url", settings.mqttUrl());
+		}
+		if (settings.admins().contains(RsaSettings.AMQP) || settings.hearsOverAmqp()) {
+			checkMessagingUrl(problems, "amqp.url", settings.amqpUrl());
 		}
 		identity(problems, settings.identity(), serves);
 		return List.copyOf(problems);
@@ -88,36 +103,32 @@ final class SettingsChecks {
 	}
 
 	/**
-	 * Where the derived public URL and the HTTP runtime this node
-	 * configures disagree.
-	 *
-	 * <p>Not a problem in itself: a node behind a reverse proxy states a
-	 * public URL that is deliberately different from what it binds. It is
-	 * worth saying out loud, though, because the other reason for a
-	 * mismatch is a typo, and that one is invisible until a consumer
-	 * fails to reach the endpoint.
+	 * What is no fault and still worth a look: a configuration type this
+	 * project does not ship. It may be another vendor's, and it may be a typo,
+	 * after which an admin waits for a distribution that never comes.
 	 */
-	static List<String> mismatches(RsaSettings settings) {
-		if (!settings.manageHttp() || settings.publicUrl().isBlank()) {
-			return List.of();
-		}
-		List<String> notes = new ArrayList<>();
+	static List<String> notes(RsaSettings settings) {
+		Set<String> types = new LinkedHashSet<>(settings.admins());
+		types.add(settings.effectiveDiscoveryFlavor());
+		types.removeAll(TYPES);
+		return types.isEmpty() ? List.of()
+				: List.of("nothing here speaks " + types + ", expected some of " + TYPES
+						+ " — it works only when somebody else brings a transport for it");
+	}
+
+	/** The URL of a messaging broker; which schemes work is the matter of the bindings in the launch. */
+	private static void checkMessagingUrl(List<String> problems, String what, String value) {
 		try {
-			URI stated = new URI(settings.effectivePublicUrl());
-			if (stated.getPort() != settings.httpPort()) {
-				notes.add("the public URL says port " + stated.getPort() + " but this node binds "
-						+ settings.httpPort());
+			if (value != null && !value.isBlank()) {
+				URI uri = new URI(value.strip());
+				if (uri.isAbsolute() && uri.getRawAuthority() != null) {
+					return;
+				}
 			}
-			String context = settings.effectiveContextPath();
-			String path = stated.getPath() == null ? "" : stated.getPath().replaceAll("^/+", "");
-			if (!path.equals(context)) {
-				notes.add("the public URL's path is '" + path + "' but the context path is '" + context + "'");
-			}
+			problems.add(what + " is '" + value + "', which names no broker (e.g. tcp://localhost:1883)");
 		} catch (URISyntaxException unreadable) {
-			// The URL itself is reported by problems(); nothing to compare.
-			return List.of();
+			problems.add(what + " is '" + value + "', which is not a URL: " + unreadable.getReason());
 		}
-		return List.copyOf(notes);
 	}
 
 	private static void checkUrl(List<String> problems, String what, String value) {

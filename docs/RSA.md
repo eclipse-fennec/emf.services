@@ -263,11 +263,19 @@ Two values are worth knowing about:
   unless you state it. State it when something sits in front of the
   node — a reverse proxy, a container port mapping — because then the
   address consumers should dial is genuinely not the one the node
-  binds.
+  binds. The node then does not compare the two. It warns only when the
+  derived address is not the one the whiteboard serves.
 - **`policy`** and **`import.policy`** are `promiscuous` by default:
   export everything that asks, import everything anyone waits for. Set
   either to `manual` to do it yourself through the `RemoteServiceAdmin`
   service.
+
+A setting that cannot work is refused with one message before anything is
+written: `fennec.mqtt` without `mqtt.url`, `http.port` 0 without a
+`public.url`, an `mqtt.version` other than 3 or 5, a
+`broker.authentication` other than `token` or `certificate`. A
+configuration type this project does not ship gives a warning, because
+another bundle may bring it.
 
 A node's **identity** is said in the same place — its client
 credentials, and for a serving node the issuer it accepts:
@@ -362,6 +370,12 @@ What to know:
   handwritten configuration of a component it derives, therefore writes
   nothing and says so (`wrote nothing: … cannot stand beside …`). A
   framework with one node needs no name.
+- **One role per node.** A provider imports as well. A second role with
+  the same name, or with a name that differs only in a character other
+  than a letter, a digit, `-` or `_`, is refused (`belongs to the role …
+  already`). Every derived configuration says in `fennec.derived.by` which
+  role wrote it; after a crash the role takes its own up again and removes
+  those of a role that no longer exists.
 - **Each node is a participant of its own at the broker**, with its own
   consumer id and session. Two nodes must not share a consumer id, and
   so no OAuth client either, whose id is the default.

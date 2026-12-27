@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.rsa.config;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
 import org.osgi.framework.ServiceReference;
@@ -51,39 +52,67 @@ public class PublicEndpointCheck {
 
 	/**
 	 * The whiteboard, held for its service properties rather than its
-	 * methods: {@code osgi.jakartars.endpoint} is what it really serves.
+	 * methods: {@code osgi.jakartars.endpoint} is what it really serves. It
+	 * says so once its HTTP stack is up, which may be after this component.
 	 */
-	@Reference
-	private ServiceReference<JakartarsServiceRuntime> runtime;
+	@Reference(name = "runtime")
+	void setRuntime(ServiceReference<JakartarsServiceRuntime> runtime) {
+		this.runtime = runtime;
+	}
+
+	void updatedRuntime(ServiceReference<JakartarsServiceRuntime> runtime) {
+		this.runtime = runtime;
+		check();
+	}
+
+	private volatile ServiceReference<JakartarsServiceRuntime> runtime;
+
+	private volatile RsaSettings settings;
+
+	/** What was compared last, so that a whiteboard that changes for other reasons is not reported again. */
+	private final AtomicReference<List<String>> compared = new AtomicReference<>(List.of());
 
 	@Activate
 	void activate(RsaProvider.Config config) {
-		check(config);
+		modified(config);
 	}
 
 	@Modified
 	void modified(RsaProvider.Config config) {
-		check(config);
+		settings = RsaProvider.settings(config);
+		compared.set(List.of());
+		check();
 	}
 
-	private void check(RsaProvider.Config config) {
-		String published = RsaProvider.settings(config).effectivePublicUrl();
+	private void check() {
+		RsaSettings current = settings;
+		if (current == null || !current.servesOverRest()) {
+			return;
+		}
+		String published = current.effectivePublicUrl();
 		List<String> served = endpoints();
-		if (served.isEmpty()) {
-			LOG.warning("[DDSR] the whiteboard reports no endpoint, so nothing confirms that " + published
-					+ " is served");
+		if (served.isEmpty() || served.equals(compared.getAndSet(served))) {
+			LOG.fine(() -> "[DDSR] the whiteboard reports nothing new to compare " + published + " with");
 			return;
 		}
 		if (served.stream().anyMatch(endpoint -> sameAddress(endpoint, published))) {
 			LOG.info("[DDSR] provider publishes " + published + ", which the whiteboard serves");
+		} else if (!current.publicUrl().isBlank()) {
+			// Stated on purpose, as behind a gateway, where the two differ
+			// always and nobody can do anything about a warning.
+			LOG.fine(() -> "[DDSR] provider publishes " + published + " and the whiteboard serves "
+					+ String.join(", ", served));
 		} else {
 			LOG.warning("[DDSR] provider publishes " + published + " but the whiteboard serves "
-					+ String.join(", ", served) + ": right behind a proxy, a typo otherwise");
+					+ String.join(", ", served) + ": no consumer reaches it unless something in between "
+					+ "forwards there, and then public.url says so");
 		}
 	}
 
 	private List<String> endpoints() {
-		Object value = runtime.getProperty(JakartarsServiceRuntimeConstants.JAKARTA_RS_SERVICE_ENDPOINT);
+		ServiceReference<JakartarsServiceRuntime> current = runtime;
+		Object value = current == null ? null
+				: current.getProperty(JakartarsServiceRuntimeConstants.JAKARTA_RS_SERVICE_ENDPOINT);
 		if (value instanceof String[] many) {
 			return List.of(many);
 		}

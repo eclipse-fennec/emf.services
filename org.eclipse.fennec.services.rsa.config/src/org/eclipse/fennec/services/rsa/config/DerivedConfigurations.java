@@ -68,16 +68,27 @@ final class DerivedConfigurations implements AutoCloseable {
 	 */
 	private static final String ANY_LOCATION = "?";
 
+	/**
+	 * Which role configuration wrote this one, by its PID. Two roles that
+	 * derive the same configuration are told apart by it, and what a role left
+	 * behind when the process was killed is recognised at the next start.
+	 */
+	static final String DERIVED_BY = "fennec.derived.by";
+
 	private final ConfigurationAdmin admin;
 
+	/** What the role is called in the log. */
 	private final String owner;
+
+	private final String ownerPid;
 
 	/** What we wrote, in the order we wrote it. */
 	private final List<DerivedConfiguration> written = new ArrayList<>();
 
-	DerivedConfigurations(ConfigurationAdmin admin, String owner) {
+	DerivedConfigurations(ConfigurationAdmin admin, String owner, String ownerPid) {
 		this.admin = Objects.requireNonNull(admin);
 		this.owner = owner;
+		this.ownerPid = ownerPid;
 	}
 
 	/**
@@ -88,23 +99,87 @@ final class DerivedConfigurations implements AutoCloseable {
 	 * turns off its own HTTP stack takes those two configurations with it
 	 * rather than leaving them behind.
 	 */
-	void apply(List<DerivedConfiguration> plan) throws IOException {
+	void apply(List<DerivedConfiguration> unmarked) throws IOException {
+		List<DerivedConfiguration> plan = unmarked.stream().map(this::marked).toList();
+		removeLeftovers();
+		requireNoOtherRole(plan);
 		requireNoMixture(plan);
 		requireOneHttpStack(plan);
-		List<DerivedConfiguration> ours = new ArrayList<>();
 		for (DerivedConfiguration entry : plan) {
+			// Noted one by one: when the next one fails, these are ours to
+			// take back all the same.
 			if (write(entry)) {
-				ours.add(entry);
+				written.removeIf(earlier -> earlier.label().equals(entry.label()));
+				written.add(entry);
 			}
 		}
-		List<DerivedConfiguration> dropped = written.stream()
-				.filter(earlier -> plan.stream().noneMatch(kept -> kept.label().equals(earlier.label())))
-				.toList();
-		for (int i = dropped.size() - 1; i >= 0; i--) {
-			remove(dropped.get(i));
+		for (DerivedConfiguration earlier : List.copyOf(written).reversed()) {
+			if (plan.stream().noneMatch(kept -> kept.label().equals(earlier.label()))) {
+				remove(earlier);
+				written.remove(earlier);
+			}
 		}
-		written.clear();
-		written.addAll(ours);
+		for (Configuration found : listed("(" + DERIVED_BY + "=" + escaped(ownerPid) + ")")) {
+			if (plan.stream().noneMatch(kept -> matches(kept, found))) {
+				delete(found);
+			}
+		}
+	}
+
+	private DerivedConfiguration marked(DerivedConfiguration entry) {
+		Map<String, Object> properties = new HashMap<>(entry.properties());
+		properties.put(DERIVED_BY, ownerPid);
+		return new DerivedConfiguration(entry.pid(), entry.name(), Map.copyOf(properties), entry.yields());
+	}
+
+	private static boolean matches(DerivedConfiguration entry, Configuration found) {
+		return entry.isFactory() ? found.getPid().equals(entry.pid() + "~" + entry.name())
+				: found.getPid().equals(entry.pid());
+	}
+
+	/**
+	 * What a role wrote whose own configuration is gone: the process was
+	 * killed, and Configuration Admin kept it. A role takes back what it
+	 * wrote when it goes in peace.
+	 */
+	private void removeLeftovers() throws IOException {
+		for (Configuration found : listed("(" + DERIVED_BY + "=*)")) {
+			String role = String.valueOf(found.getProperties().get(DERIVED_BY));
+			if (!role.equals(ownerPid) && listed("(service.pid=" + escaped(role) + ")").isEmpty()) {
+				delete(found);
+			}
+		}
+	}
+
+	private void delete(Configuration found) {
+		String pid = found.getPid();
+		try {
+			found.delete();
+			LOG.info("[DDSR] " + owner + " removed " + pid + ", left behind by an earlier run");
+		} catch (IOException | IllegalStateException failure) {
+			LOG.log(Level.WARNING, "[DDSR] " + owner + " could not remove " + pid, failure);
+		}
+	}
+
+	/**
+	 * Two roles of one name, or of names that differ only by a character a
+	 * node name cannot have, derive the same configurations. The last one
+	 * used to win: the provider exported nothing, and removing one role took
+	 * the configurations of the other.
+	 */
+	private void requireNoOtherRole(List<DerivedConfiguration> plan) throws IOException {
+		for (Configuration found : listed("(" + DERIVED_BY + "=*)")) {
+			Object role = found.getProperties().get(DERIVED_BY);
+			if (!ownerPid.equals(role) && plan.stream().anyMatch(entry -> matches(entry, found))) {
+				throw new IllegalStateException(found.getPid() + " belongs to the role " + role
+						+ " already — a node has one role: a provider imports as well, so say everything there, "
+						+ "or give this one another name (<role PID>~<name>)");
+			}
+		}
+	}
+
+	private static String escaped(String value) {
+		return value.replaceAll("([\\\\*()])", "\\\\$1");
 	}
 
 	/**
@@ -191,7 +266,8 @@ final class DerivedConfigurations implements AutoCloseable {
 
 	/** Whether what is there now is what we wrote there, and nobody wrote after us. */
 	private boolean isOurs(String label, Map<String, Object> current) {
-		return written.stream()
+		// An earlier run of this role may have written it, too.
+		return ownerPid.equals(current.get(DERIVED_BY)) || written.stream()
 				.anyMatch(earlier -> earlier.label().equals(label) && same(current, earlier.properties()));
 	}
 

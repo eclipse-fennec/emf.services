@@ -67,22 +67,33 @@ class SettingsChecksTest {
 	}
 
 	@Test
-	@DisplayName("a public URL on another port is mentioned, not refused — that is what a proxy looks like")
-	void mismatchIsMentioned() {
-		RsaSettings proxied = new RsaSettings("http://broker:8887/ddsr/rest",
-				"https://edge.example.org:443/api", "", 9095, "0.0.0.0", "services", true, "ddsrHttp",
-				"node-a", "1.0.0", "fennec.rest", "promiscuous", "promiscuous", 30, 0, "", "tcp://localhost:1883", "ddsr/rpc", "", "");
-
+	@DisplayName("a public URL on another port is what a gateway looks like, and nothing to talk about")
+	void aStatedPublicUrlIsBelieved() {
+		RsaSettings proxied = flavors("https://edge.example.org:443/api", 9095, "fennec.rest", "");
 		assertThat(SettingsChecks.problems(proxied, true)).isEmpty();
-		assertThat(SettingsChecks.mismatches(proxied))
-				.anySatisfy(note -> assertThat(note).contains("443").contains("9095"))
-				.anySatisfy(note -> assertThat(note).contains("api").contains("services"));
+		assertThat(SettingsChecks.notes(proxied)).isEmpty();
 	}
 
 	@Test
-	@DisplayName("a derived public URL cannot disagree with the stack it was derived from")
-	void derivedNeverMismatches() {
-		assertThat(SettingsChecks.mismatches(with("http://broker:8887/ddsr/rest", "promiscuous", "node-a")))
-				.isEmpty();
+	@DisplayName("a port chosen at start needs a public URL")
+	void anUnknownPortNeedsAUrl() {
+		assertThat(SettingsChecks.problems(flavors("", 0, "fennec.rest", ""), true))
+				.singleElement().asString().contains("public.url");
+		assertThat(SettingsChecks.problems(flavors("http://edge/api", 0, "fennec.rest", ""), true)).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a type nobody ships is pointed out, a messaging type without a broker is refused")
+	void typesAreLookedAt() {
+		assertThat(SettingsChecks.notes(flavors("", 9095, "rest", ""))).singleElement().asString().contains("[rest]");
+		assertThat(SettingsChecks.problems(flavors("", 9095, "fennec.mqtt", ""), true))
+				.singleElement().asString().contains("mqtt.url");
+		assertThat(SettingsChecks.problems(flavors("", 9095, "fennec.mqtt", "tcp://my_broker:1883"), true)).isEmpty();
+	}
+
+	private static RsaSettings flavors(String publicUrl, int port, String flavor, String mqttUrl) {
+		return new RsaSettings("http://broker:8887/ddsr/rest", publicUrl, "", port, "0.0.0.0", "services", true,
+				"ddsrHttp", "node-a", "1.0.0", flavor, "promiscuous", "promiscuous", 30, 0, "", mqttUrl, "ddsr/rpc", "",
+				"");
 	}
 }

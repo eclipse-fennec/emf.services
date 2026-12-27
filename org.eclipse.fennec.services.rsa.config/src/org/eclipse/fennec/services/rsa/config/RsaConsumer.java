@@ -251,9 +251,9 @@ public class RsaConsumer extends NodeConfiguration {
 				new NodeIdentity(config.token_uri(), config.client_id(), config._client_secret(), config.scope(),
 						"", "", List.of(), "scope", "sub", config.tls_keystore(), config._tls_keystore_password(),
 						config.tls_truststore(), config._tls_truststore_password(),
-						"certificate".equals(config.broker_authentication().strip())))
+						RsaSettings.byCertificate(config.broker_authentication())))
 				.withAmqpUrl(config.amqp_url()).withMaxBodyBytes(config.max_body_bytes())
-				.withMqttVersion(config.mqtt_version())
+				.withMqttVersion(RsaSettings.knownMqttVersion(config.mqtt_version()))
 				.withReconnect(config.reconnect_max_attempts(), config.reconnect_max_delay_seconds())
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
 						config.broadcast_buffer()))

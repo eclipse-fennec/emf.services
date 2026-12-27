@@ -53,7 +53,7 @@ abstract class NodeConfiguration {
 	 */
 	void start(ConfigurationAdmin admin, RsaSettings settings, Map<String, Object> configuration) {
 		node = NodeScope.nodeOf(configuration);
-		derived = new DerivedConfigurations(admin, label());
+		derived = new DerivedConfigurations(admin, label(), String.valueOf(configuration.get("service.pid")));
 		apply(settings);
 	}
 
@@ -91,7 +91,7 @@ abstract class NodeConfiguration {
 			// surfacing minutes later as an export nobody can explain.
 			throw new ComponentException(message);
 		}
-		SettingsChecks.mismatches(settings).forEach(note -> LOG.warning("[DDSR] " + label() + ": " + note));
+		SettingsChecks.notes(settings).forEach(note -> LOG.warning("[DDSR] " + label() + ": " + note));
 		try {
 			derived.apply(NodeScope.scope(plan(settings), node));
 		} catch (IOException failure) {

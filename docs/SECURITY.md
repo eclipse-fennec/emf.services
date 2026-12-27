@@ -16,9 +16,9 @@ row-level security stays with a database. The registry carries
 documents; it does not interpret payloads (#100), and it does not
 decide who sees which record.
 
-This page describes the model (implemented), the validation gate on the
-broker (implemented), and the enforcement design (decided, not yet
-built). The status table at the end says which is which.
+This page describes the model, the validation gate on the broker, and the
+enforcement at the broker and at the peers. All three are built; the
+status table at the end names what is still open.
 
 ## 1. Identity: a peer is a client, provider and consumer are roles
 
@@ -45,13 +45,12 @@ The same runtime is routinely both — the payment example consumes the
 person store and provides payment; an RSA node exports and imports.
 Identity answers "who are you", the role answers "what may you do".
 
-Everything the broker is told about identity today is self-declared,
-and it stays as a claim, checked against the token rather than
-replaced by it:
+What a client declares about itself stays a claim, checked against its
+verified identity rather than replaced by it:
 
-| Self-declared today | Becomes |
+| Self-declared | On an authenticated broker |
 | --- | --- |
-| `consumerId` of a session | bound to the principal's subject; a PUT with somebody else's id is refused |
+| `consumerId` of a session | bound to the principal's subject; putting, reading or deleting the session of somebody else's id is refused, and an event stream that names one is not counted as that consumer's connection |
 | `ServiceProvider.symbolicName` | must belong to the principal, or the principal must be allowed to publish for it |
 | `X-DDSR-Origin` (`ClientOrigin`, #125) | stays an audit label without a security claim; it names a deployment, not a person |
 | `X-DDSR-Requestor` | frozen wire name (#4); the fallback when no token is present |
@@ -59,7 +58,7 @@ replaced by it:
 ## 2. The model: what, how, who
 
 The security aspect is part of `services.ecore`, not a transport
-property, for one reason that outweighs typing: the broker's own three
+property, for one reason that outweighs typing: the broker's own
 contracts are served generically from their documents (#88). A
 requirement written in the document is enforced by the same generic
 dispatcher on the broker and on every peer, in Java and in TypeScript,
@@ -251,7 +250,7 @@ provider builds its own:
    generic REST dispatcher, `RolesAllowedFeature` and the LOCAL invoker
    ask the guard and turn its refusal into their own form. The
    TypeScript twin is `checkCall` in `@ddsr/client`, asked by the REST
-   dispatcher and by `LocalCalls`. `BrokerRoles` keeps its own reading
+   dispatcher, the messaging server and `LocalCalls`. `BrokerRoles` keeps its own reading
    on purpose: on the broker, no principal means mode `none`.
 3. **Both SDKs get a credential seam.** For the broker this is built
    (slice 4): `TokenSupplier` in the api bundle, put on calls under the
@@ -261,8 +260,8 @@ provider builds its own:
    (`…services.security.oauth`, `clientCredentials(...)`) with the same
    cache and renewal. The broker's token goes to the broker only — the
    same client invokes providers, and a token for the broker's audience
-   must not be replayable there. A token per provider audience follows
-   with the contract requirements (slice 3). See
+   must not be replayable there. A provider gets a token of its own
+   audience (§7b). See
    [Client framework](CLIENT_FRAMEWORK_GUIDE.md) §5.4a.
 
 A call to a service the caller's own framework serves skips the wire,
@@ -489,8 +488,8 @@ from one placeholder.
 
 ### The broker (slice 2)
 
-All four of the broker's REST applications carry the mode, from the
-same placeholder in `broker.rest/configs/config.json`:
+All of the broker's REST applications carry the mode, from the same
+placeholder in `broker.rest/configs/config.json`:
 
 ```
 $[env:DDSR_AUTH_MODE;default=$[prop:fennec.auth.mode;default=bearer]]
@@ -520,15 +519,15 @@ log says once that there is no verifier, instead of a component failing
 on every start. An issuer without keys or audiences is refused at
 activation — half a configuration is not a verifier.
 
-- The three contracts the generic distribution serves (`/catalog`,
-  `/implementations`, `/references`) get the two properties through
+- The contracts the generic distribution serves (`/catalog`,
+  `/implementations`, `/references`, `/events`, `/models`) get the two properties through
   their factory configuration: Declarative Services copies a component's
   configuration onto the application it registers, so no code changed.
-- The hand-written resources (`/events`, `/consumers`, `/registry`) live
+- The hand-written resources (`/consumers`, `/registry`) live
   in the whiteboard's default application. `BrokerApplication` replaces
   it (`osgi.jakartars.name=.default`, base `/`), with the mode from its
   own configuration; paths and the default-application telemetry filter
-  stay where they were. The three resources additionally select
+  stay where they were. The two resources additionally select
   `(osgi.jakartars.name=fennec-auth-*)`: the whiteboard evaluates that
   per application, and a filter only counts for an application it
   selects — so if the replacement cannot be deployed and the built-in
@@ -549,15 +548,13 @@ activation — half a configuration is not a verifier.
 
 Verified against a running broker: without a verifier, mode bearer
 serves nothing (404 throughout); with one, no token or a wrong
-audience is 401 on all four applications and the SSE stream, a valid
+audience is 401 on every application and the SSE stream, a valid
 token is 200, and a withdraw, re-publish or session PUT by a second
 principal is 403 while the owner's goes through.
 
-Not built yet, and deliberately: the domain (`registration.domain`
-stays null, the broker's single default domain) and the role filter per
-operation (slice 3). The token supplier in the SDKs came with slice 4
-(§4), and with it a harness that runs against the secured broker by
-default ([Harness](HARNESS.md#secured-by-default)).
+Not built, and deliberately: several domains behind one broker (§3). The
+harness runs against the secured broker by default
+([Harness](HARNESS.md#secured-by-default)).
 
 ## 7b. Roles per operation, and RSA (slice 3)
 
@@ -652,20 +649,23 @@ Proven in the podman harness, scenario K: a `Ledger` interface with
 `record` and `@PermitAll` on `version`, exported by one framework and
 bound by `@Reference` in another whose client holds `ledger-reader`
 only — version and balance go through, `record` is `403`, and a token
-minted for the broker is `401` at the provider. Scenario I shows the
-same interface refused over MQTT.
+minted for the broker is `401` at the provider. The second part of the
+scenario makes the same calls over MQTT, with the token in the envelope.
+Scenario I shows that a node that names no issuer does not serve the
+interface over MQTT at all.
 
 ## 7c. The broker's role matrix
 
-The broker's three contract documents state §3 operation by operation —
+The broker's contract documents state §3 operation by operation —
 the catalog's default is "authenticated", `addCatalogEntry` asks for
 `service-provider`, `deprecateCatalogEntry` and `removeCatalogEntry` for
 `service-admin`; `BrokerImplementations` asks for `service-provider`;
 `BrokerLookup` for `service-consumer`, with `heartbeat` overriding it
 with `service-provider`. The generic dispatcher holds them like on any
 peer (§7b). The hand-written resources ask `BrokerRoles` by the same
-rule: `/consumers` needs `service-consumer`, `/registry`
-`service-admin`, `/events` any principal.
+rule: `/consumers` needs `service-consumer`, and is about the caller's
+own session only; `/registry` needs `service-admin`. The document of
+`/events` asks for any verified caller.
 
 Because the documents now demand authentication, the broker's
 self-published flavors name how it is proven: in mode bearer the issuer
@@ -681,7 +681,7 @@ holds, and every other publisher is held to all of them (#320). That
 publish is no API: it is package-private in a private package of
 broker.core, where the self-publisher lives, and served on no transport.
 What remains is the documents the self-publisher announces: they come
-as `BrokerApiDocument` services, the broker's own four from broker.rest,
+as `BrokerApiDocument` services, the broker's own five from broker.rest,
 so a bundle in the same framework that registers one gets the waiver
 too. It can only announce endpoints on the broker itself — the
 self-publisher sets host, base path and scheme from its own

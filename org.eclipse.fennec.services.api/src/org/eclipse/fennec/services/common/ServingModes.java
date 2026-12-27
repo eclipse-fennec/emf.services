@@ -124,6 +124,7 @@ public final class ServingModes {
 		} else {
 			why = "its flavor offers no scheme to prove it with";
 		}
-		throw new IllegalStateException(contract + " demands authentication, and " + why + " — not served");
+		throw new IllegalStateException(contract + " demands authentication, and this node cannot check it: " + why
+				+ " — not served");
 	}
 }

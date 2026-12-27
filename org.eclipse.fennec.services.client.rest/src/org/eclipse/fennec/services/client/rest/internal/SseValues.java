@@ -13,12 +13,10 @@
 
 package org.eclipse.fennec.services.client.rest.internal;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
-import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
@@ -65,16 +63,53 @@ final class SseValues implements Flow.Publisher<Object> {
 		RuntimeException failure(String message) throws Exception;
 	}
 
+	/**
+	 * The streams one invoker reads. It ends them when it goes: their
+	 * subscribers would otherwise wait for values of a node that has none.
+	 */
+	static final class Streams {
+
+		private final Set<Reader> reading = new HashSet<>();
+
+		private boolean closed;
+
+		private synchronized boolean add(Reader reader) {
+			return !closed && reading.add(reader);
+		}
+
+		private synchronized void remove(Reader reader) {
+			reading.remove(reader);
+		}
+
+		/** Every stream open now fails, and so does every one asked for later. */
+		void close() {
+			List<Reader> open;
+			synchronized (this) {
+				closed = true;
+				open = List.copyOf(reading);
+			}
+			open.forEach(Reader::giveUp);
+		}
+	}
+
 	private final String operationName;
+
+	private final Streams streams;
+
+	private final long maxBodyBytes;
 
 	private final Request request;
 
 	private final Decoder decoder;
 
 	/**
+	 * @param streams where a stream is known while it is read
+	 * @param maxBodyBytes the largest document of one value, 0 for the default
 	 * @param request sends the call; asked once per subscriber
 	 */
-	SseValues(String operationName, Request request, Decoder decoder) {
+	SseValues(String operationName, Streams streams, long maxBodyBytes, Request request, Decoder decoder) {
+		this.streams = streams;
+		this.maxBodyBytes = maxBodyBytes;
 		this.operationName = operationName;
 		this.request = request;
 		this.decoder = decoder;
@@ -106,6 +141,9 @@ final class SseValues implements Flow.Publisher<Object> {
 
 		private volatile Opened opened;
 
+		/** Why the stream ends although its subscriber wants more and the provider has more. */
+		private volatile RuntimeException givenUp;
+
 		Reader(Flow.Subscriber<? super Object> subscriber) {
 			this.subscriber = subscriber;
 		}
@@ -113,8 +151,8 @@ final class SseValues implements Flow.Publisher<Object> {
 		@Override
 		public void request(long n) {
 			if (n <= 0) {
-				cancel();
-				fail(new IllegalArgumentException("a subscriber asks for at least one value, not " + n));
+				// Told by the reading thread: a subscriber hears one call at a time.
+				giveUp(new IllegalArgumentException("a subscriber asks for at least one value, not " + n));
 				return;
 			}
 			synchronized (lock) {
@@ -126,30 +164,66 @@ final class SseValues implements Flow.Publisher<Object> {
 		@Override
 		public void cancel() {
 			if (running.compareAndSet(true, false)) {
-				synchronized (lock) {
-					lock.notifyAll();
-				}
-				close();
+				release();
 			}
+		}
+
+		/** The node calls nothing any more. */
+		void giveUp() {
+			giveUp(DdsrException.unanswered("the stream of " + operationName + " ended: this node stopped reading it",
+					null, false));
+		}
+
+		private void giveUp(RuntimeException why) {
+			synchronized (lock) {
+				if (givenUp == null) {
+					givenUp = why;
+				}
+			}
+			release();
+		}
+
+		/** Wakes the reading thread, wherever it waits; the caller waits for nothing. */
+		private void release() {
+			synchronized (lock) {
+				lock.notifyAll();
+			}
+			Opened open = opened;
+			if (open != null) {
+				Connections.closeElsewhere(open.body(), open.connection());
+			}
+		}
+
+		private boolean wanted() {
+			return running.get() && !ended.get() && givenUp == null;
 		}
 
 		@Override
 		public void run() {
+			if (!streams.add(this)) {
+				giveUp();
+			}
 			try {
-				opened = request.open();
-				if (!running.get()) {
-					return;
+				if (wanted()) {
+					opened = request.open();
 				}
-				BufferedReader lines = new BufferedReader(new InputStreamReader(opened.body(), UTF_8));
-				SseFrames.pumpEvents(lines, () -> running.get() && !ended.get(), this::onEvent);
-				if (over) {
+				// Asked again: whoever cancelled meanwhile found nothing to close.
+				if (wanted()) {
+					SseFrames.pumpEvents(opened.body(), SseFrames.eventBytes(maxBodyBytes), this::wanted,
+							this::onEvent);
+				}
+				if (givenUp != null) {
+					fail(givenUp);
+				} else if (over) {
 					complete();
 				} else if (running.get() && !ended.get()) {
 					fail(new DdsrException("the stream of " + operationName + " broke off: the provider closed it"
 							+ " without saying it was over"));
 				}
 			} catch (Exception broken) {
-				if (over) {
+				if (givenUp != null) {
+					fail(givenUp);
+				} else if (over) {
 					// Every value was there, and so was the word that it is
 					// over: how the connection ends changes nothing.
 					complete();
@@ -159,6 +233,7 @@ final class SseValues implements Flow.Publisher<Object> {
 									+ broken.getMessage(), broken));
 				}
 			} finally {
+				streams.remove(this);
 				close();
 			}
 		}
@@ -193,7 +268,7 @@ final class SseValues implements Flow.Publisher<Object> {
 		/** Waits until a value is asked for; false when the subscriber wants none any more. */
 		private boolean awaitDemand() {
 			synchronized (lock) {
-				while (demand == 0 && running.get()) {
+				while (demand == 0 && wanted()) {
 					try {
 						lock.wait();
 					} catch (InterruptedException interrupted) {
@@ -201,7 +276,7 @@ final class SseValues implements Flow.Publisher<Object> {
 						return false;
 					}
 				}
-				if (!running.get()) {
+				if (!wanted()) {
 					return false;
 				}
 				demand--;
@@ -227,16 +302,7 @@ final class SseValues implements Flow.Publisher<Object> {
 		private void close() {
 			Opened open = opened;
 			if (open != null) {
-				try {
-					open.body().close();
-				} catch (IOException ignored) {
-					// closing is all that was wanted
-				}
-				try {
-					open.connection().close();
-				} catch (Exception ignored) {
-					// closing is all that was wanted
-				}
+				Connections.closeQuietly(open.body(), open.connection());
 			}
 		}
 	}

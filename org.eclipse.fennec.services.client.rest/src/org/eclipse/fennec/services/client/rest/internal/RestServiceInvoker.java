@@ -65,6 +65,7 @@ import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
@@ -117,6 +118,13 @@ public final class RestServiceInvoker implements ServiceInvoker {
 
 	@Reference(name = "transport")
 	private RestTransport tx;
+
+	private final SseValues.Streams streams = new SseValues.Streams();
+
+	@Deactivate
+	void deactivate() {
+		streams.close();
+	}
 
 	/**
 	 * Whoever is watching calls, if anyone is (#126). Optional and
@@ -208,7 +216,7 @@ public final class RestServiceInvoker implements ServiceInvoker {
 						: failureOf(operation, result.getDiagnostic(), operationName);
 			}
 		};
-		return new SseValues(operationName, () -> {
+		return new SseValues(operationName, streams, tx.maxBodyBytes(), () -> {
 			Response response;
 			try {
 				response = call.send();

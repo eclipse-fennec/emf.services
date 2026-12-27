@@ -1146,7 +1146,7 @@ x_expect() { # what got expected
   [ "$2" = "$3" ] || { echo "SCENARIO X FAILED: $1 — got '$2', expected '$3'"; exit 1; }
 }
 x_expect "implementations under payment" "$(x_keys 'path=payment&kind=implementation')" \
-  "payments-card/InstallmentPlan payments-card/Payment payments-java/Payment "
+  "payments-card/InstallmentPlan payments-card/Payment payments-java/Payment@1.0.0 "
 x_expect "implementations under payment/method/card" "$(x_keys 'path=payment/method/card&kind=implementation')" \
   "payments-card/InstallmentPlan payments-card/Payment "
 x_expect "contracts under payment/terms" "$(x_keys 'path=payment/terms&kind=contract')" "InstallmentPlan Payment "

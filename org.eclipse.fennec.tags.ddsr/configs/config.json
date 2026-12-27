@@ -2,7 +2,9 @@
 	":configurator:resource-version": 1,
 	"org.eclipse.fennec.tags.service":
 	{
-		"store.file": "$[env:DDSR_TAGS_FILE;default=broker-tags.xmi]"
+		"store.file": "$[env:DDSR_TAGS_FILE;default=broker-tags.xmi]",
+		"max.requests": "$[env:DDSR_TAGS_MAX_REQUESTS;default=10000]",
+		"max.tags.per.target": "$[env:DDSR_TAGS_MAX_PER_TARGET;default=100]"
 	},
 	"org.eclipse.fennec.tags.ddsr.facade":
 	{

@@ -18,12 +18,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.concurrent.Flow;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.Flow;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -37,11 +39,11 @@ import org.eclipse.fennec.m2x.ocl.engine.internal.OclSettingDelegateFactory;
 import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
+import org.eclipse.fennec.services.ServiceEvent;
+import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
-import org.eclipse.fennec.services.ServiceEvent;
-import org.eclipse.fennec.services.ServiceEventType;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -54,12 +56,12 @@ import org.eclipse.fennec.tags.MatchMode;
 import org.eclipse.fennec.tags.TagChange;
 import org.eclipse.fennec.tags.TagChangeKind;
 import org.eclipse.fennec.tags.TagOrigin;
+import org.eclipse.fennec.tags.TagRegistry;
+import org.eclipse.fennec.tags.TagsFactory;
 import org.eclipse.fennec.tags.TagsPackage;
 import org.eclipse.fennec.tags.service.TagStore;
 import org.eclipse.fennec.tags.service.TagSubjects.Subject;
 import org.eclipse.fennec.tags.service.core.TagServiceImpl;
-import org.eclipse.fennec.tags.TagRegistry;
-import org.eclipse.fennec.tags.TagsFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -122,7 +124,7 @@ class TagsOnDdsrTest {
 	}
 
 	private final FakeCatalog catalog = new FakeCatalog();
-	private final RegistrationEvents events = new RegistrationEvents();
+	private final RegistrationEvents events = new RegistrationEvents(Runnable::run);
 	private TagsEndpoint endpoint;
 
 	@BeforeEach
@@ -169,6 +171,83 @@ class TagsOnDdsrTest {
 		assertThat(subjects.subjects(DdsrTagSubjects.IMPLEMENTATION).iterator().next().properties())
 				.containsEntry("payment.scheme", "card")
 				.containsEntry("ddsr.provider.name", "payments-card");
+	}
+
+	@Test
+	void anImplementationWithAVersionIsKeyedWithIt() {
+		catalog.registry.getImplementations().get(0).setVersion("1.2.0");
+
+		assertThat(new DdsrTagSubjects(catalog, events).subjects(DdsrTagSubjects.IMPLEMENTATION))
+				.extracting(Subject::key, Subject::family).containsExactly(
+						tuple("payments-card/Payment@1.2.0", "payments-card/Payment"),
+						tuple("payments-card/InstallmentPlan@1.2.0", "payments-card/InstallmentPlan"));
+		assertThat(endpoint.find(List.of("payment/method"), MatchMode.ANY, "implementation").getKeys())
+				.containsExactly("payments-card/InstallmentPlan@1.2.0", "payments-card/Payment@1.2.0");
+		assertThat(endpoint.tagsOf("implementation", "payments-card/Payment").getTags()).hasSize(1);
+	}
+
+	@Test
+	void aPropertyDoesNotSayWhoTheProviderIs() {
+		for (String name : List.of("ddsr.provider.name", "DDSR.Implementation.Name")) {
+			StringProperty claim = ServicesFactory.eINSTANCE.createStringProperty();
+			claim.setName(name);
+			claim.setValue("somebody-else");
+			catalog.registry.getImplementations().get(0).getProperties().add(claim);
+		}
+
+		endpoint.putRule("payment/terms/instant", "implementation",
+				"(|(ddsr.provider.name=somebody-else)(ddsr.implementation.name=somebody-else))");
+
+		assertThat(endpoint.find(List.of("payment/terms/instant"), MatchMode.ANY, "implementation").getKeys()).isEmpty();
+	}
+
+	@Test
+	void registrationsAreHandedOnTogetherAndNeverOnTheThreadThatReportsThem() {
+		Queue<Runnable> work = new ArrayDeque<>();
+		RegistrationEvents apart = new RegistrationEvents(work::add);
+		List<Integer> batches = new ArrayList<>();
+		int[] missed = new int[1];
+		apart.onRegistered(new RegistrationEvents.Listener() {
+			@Override
+			public void registered(List<ServiceProvider> providers) {
+				batches.add(providers.size());
+			}
+
+			@Override
+			public void missed() {
+				missed[0]++;
+			}
+		});
+		ServiceEvent event = registered(catalog.registry.getImplementations().get(0));
+
+		apart.publish(event);
+		apart.publish(event);
+		assertThat(batches).as("the broker's thread did nothing").isEmpty();
+		assertThat(work).hasSize(1);
+		work.remove().run();
+		assertThat(batches).containsExactly(2);
+
+		for (int i = 0; i <= RegistrationEvents.MOST_WAITING; i++) {
+			apart.publish(event);
+		}
+		work.remove().run();
+		assertThat(missed[0]).as("more than it keeps: look at everything").isEqualTo(1);
+		assertThat(batches).hasSize(1);
+
+		apart.resyncRequired();
+		work.remove().run();
+		assertThat(missed[0]).as("the broker lost an event").isEqualTo(2);
+	}
+
+	@Test
+	void afterAMissedRegistrationEverythingThereIsAsks() {
+		List<Subject> heard = new ArrayList<>();
+		new DdsrTagSubjects(catalog, events).onRegistered(heard::addAll);
+
+		events.resyncRequired();
+
+		assertThat(heard).extracting(Subject::key).containsExactly("Payment", "InstallmentPlan",
+				"payments-card/Payment", "payments-card/InstallmentPlan");
 	}
 
 	@Test

@@ -22,6 +22,7 @@ import org.eclipse.fennec.tags.RequestedTag;
 import org.eclipse.fennec.tags.Tag;
 import org.eclipse.fennec.tags.TagChange;
 import org.eclipse.fennec.tags.TagRegistry;
+import org.eclipse.fennec.tags.service.TagSubjects.Subject;
 
 /**
  * The tag overlay (#272): a tree of categories, put on things that live
@@ -44,6 +45,22 @@ public interface TagService {
 
 	/** The whole tree: copies of the roots with their descendants. */
 	List<Tag> tags();
+
+	/**
+	 * Whether a path names a tag, by its current path or a former one.
+	 *
+	 * @return the path without slashes and blanks around it, or
+	 *         {@code null} when no tag has it
+	 */
+	String known(String path);
+
+	/**
+	 * Whether this very target carries the tag, itself or through a
+	 * descendant, for whatever reason. The target is taken as it is given,
+	 * no source is asked: whoever holds a document that names it can judge
+	 * that document.
+	 */
+	boolean carries(String path, Subject subject);
 
 	/**
 	 * Creates a tag, or changes name, description and selfAssignable of

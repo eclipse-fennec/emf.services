@@ -137,7 +137,7 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 		// Registrations, which in turn needs all four — so they are wired
 		// with method references that resolve when they are called, not
 		// when they are handed over.
-		this.liveness = new Liveness(state, announcements, this::retire);
+		this.liveness = new Liveness(state, announcements, this::retire, settings.limits());
 		this.policies = new UpdatePolicies(state, announcements, this::retire);
 		this.cold = new ColdCache(state, announcements, this::retire, this::republish, policies);
 		this.catalog = new CatalogStore(state, cold);
@@ -219,7 +219,13 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 
 	@Override
 	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
-		return changed(registrations.publishImplementation(provider, implementation));
+		return publishImplementation(provider, implementation, 0);
+	}
+
+	@Override
+	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds) {
+		return changed(registrations.publishImplementation(provider, implementation, heartbeatIntervalSeconds));
 	}
 
 	/**

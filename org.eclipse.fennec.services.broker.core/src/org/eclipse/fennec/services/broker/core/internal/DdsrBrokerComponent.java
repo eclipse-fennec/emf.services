@@ -78,13 +78,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 		// says so the way every provider does. This is what the generic
 		// REST distribution looks it up by (#76) — one service, three
 		// contracts, because that is what it is.
-		// Two of the three, not three. The lookup's REST surface spreads
-		// a ConsumerCapability over query parameters, so the object that
-		// has the signature the contract describes is an adapter in
-		// broker.rest — and it carries the property (#88).
+		// One of the three, not three. The REST surface of the other two
+		// has signatures of its own, so the objects that have them are
+		// adapters in broker.rest — and they carry the property (#88).
 		property = {
 				"ddsr.contract=BrokerCatalog",
-				"ddsr.contract=BrokerImplementations",
 				// Where payload models come from (#256): the broker's own
 				// store unless the configuration names another source.
 				"models.target=(" + ModelSource.PROPERTY + "=embedded)",
@@ -175,6 +173,14 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 						+ "then accepted but never enforced.",
 				required = false)
 		long liveness_sweep_seconds() default 5;
+
+		@AttributeDefinition(
+				name = "Longest heartbeat interval (seconds)",
+				description = "The longest interval a provider may promise its heartbeats in. One that "
+						+ "promises a longer one is refused: until it is missed twice, a provider that is gone "
+						+ "stays listed. 0 or less sets no limit.",
+				required = false)
+		long heartbeat_interval_max_seconds() default 86400;
 
 		@AttributeDefinition(
 				name = "Domain",
@@ -326,7 +332,8 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 					config.policy_sweep_seconds(),
 					config.liveness_sweep_seconds(),
 					config.cutover_grace_seconds() * 1000L,
-					config.domain());
+					config.domain(),
+					new BrokerLimits(config.heartbeat_interval_max_seconds()));
 			DdsrBrokerImpl broker = new DdsrBrokerImpl(settings, lookup, this::fanOut);
 			broker.useModels(models, config.models_strict());
 			this.delegate = broker;
@@ -368,6 +375,12 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 	@Override
 	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
 		return required().publishImplementation(provider, implementation);
+	}
+
+	@Override
+	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds) {
+		return required().publishImplementation(provider, implementation, heartbeatIntervalSeconds);
 	}
 
 	/**
@@ -461,45 +474,6 @@ public final class DdsrBrokerComponent implements DdsrBroker {
 
 	public Diagnostic removeCatalogEntry(String name, String fingerprint, String requestor) {
 		return required().removeCatalogEntry(name, fingerprint, requestor);
-	}
-
-	/**
-	 * The publish operations take the provider document, because that is
-	 * what travels: the broker accepts exactly one implementation per
-	 * call, so which one is not a second argument but a rule about the
-	 * document.
-	 */
-	public Diagnostic publishImplementation(ServiceProvider provider) {
-		ServiceImplementation sole = soleImplementation(provider);
-		return sole == null ? notExactlyOne(provider) : publishImplementation(provider, sole);
-	}
-
-	public Diagnostic modifyImplementation(ServiceProvider provider) {
-		ServiceImplementation sole = soleImplementation(provider);
-		return sole == null ? notExactlyOne(provider) : modifyImplementation(provider, sole);
-	}
-
-	public Diagnostic withdrawImplementation(ServiceProvider provider) {
-		ServiceImplementation sole = soleImplementation(provider);
-		return sole == null ? notExactlyOne(provider) : withdrawImplementation(provider, sole);
-	}
-
-	private static ServiceImplementation soleImplementation(ServiceProvider provider) {
-		return provider == null || provider.getImplementations().size() != 1
-				? null
-				: provider.getImplementations().get(0);
-	}
-
-	/**
-	 * Refused as a Diagnostic rather than thrown: the caller sent
-	 * something this broker will not act on, and that is an answer, not
-	 * an accident. No contract declares a code for it, so it travels as
-	 * the transport's word for "not a request I can carry out".
-	 */
-	private static Diagnostic notExactlyOne(ServiceProvider provider) {
-		return DdsrDiagnostics.error(DdsrDiagnostics.CODE_MALFORMED_REQUEST,
-				"the broker takes exactly one implementation per call, got "
-						+ (provider == null ? "no provider" : provider.getImplementations().size()));
 	}
 
 	@Override

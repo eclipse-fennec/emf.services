@@ -106,7 +106,7 @@ final class Registrations implements Retirement, Republication {
 		Principal caller = CallPrincipal.current();
 		CallPrincipal.set(state.owners().of(Owners.keyOf(provider, implementation)));
 		try {
-			return publishImplementation(provider, implementation);
+			return publishImplementation(provider, implementation, 0);
 		} finally {
 			CallPrincipal.set(caller);
 		}
@@ -170,8 +170,9 @@ final class Registrations implements Retirement, Republication {
 		return reg;
 	}
 
-	public Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation) {
-		return publish(provider, implementation, false);
+	Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds) {
+		return publish(provider, implementation, heartbeatIntervalSeconds, false);
 	}
 
 	/**
@@ -181,10 +182,11 @@ final class Registrations implements Retirement, Republication {
 	 * {@link Invariants#violationsOnOpenNode(ServiceImplementation)}.
 	 */
 	Diagnostic publishOnOpenNode(ServiceProvider provider, ServiceImplementation implementation) {
-		return publish(provider, implementation, true);
+		return publish(provider, implementation, 0, true);
 	}
 
-	private Diagnostic publish(ServiceProvider provider, ServiceImplementation implementation, boolean ownOnOpenNode) {
+	private Diagnostic publish(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds, boolean ownOnOpenNode) {
 		if (provider == null || implementation == null) {
 			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_OWNERSHIP_VIOLATION,
 					"provider and implementation must not be null");
@@ -197,6 +199,12 @@ final class Registrations implements Retirement, Republication {
 			// Name and version are what a registration is found by again.
 			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_IMPL_INVALID,
 					"provider and implementation need a name: without one they can be neither replaced nor withdrawn");
+		}
+		if (heartbeatIntervalSeconds != 0) {
+			Diagnostic invalid = liveness.intervalRefusal(heartbeatIntervalSeconds);
+			if (invalid != null) {
+				return invalid;
+			}
 		}
 
 		state.writeLock().lock();
@@ -335,6 +343,9 @@ final class Registrations implements Retirement, Republication {
 					change.add(state.resource().getContents(), live);
 				}
 				reg = register(live, implementation, change);
+				if (heartbeatIntervalSeconds != 0) {
+					liveness.arm(reg, heartbeatIntervalSeconds, change);
+				}
 				// A (re-)publish supersedes a cold twin of the same identity —
 				// e.g. a provider restarting while its old registration is
 				// parked cold. The stub goes, the file goes.
@@ -558,7 +569,7 @@ final class Registrations implements Retirement, Republication {
 		}
 	}
 	ServiceRegistration registerService(ServiceProvider provider, ServiceImplementation implementation) {
-		Diagnostic d = publishImplementation(provider, implementation);
+		Diagnostic d = publishImplementation(provider, implementation, 0);
 		if (DdsrDiagnostics.isError(d)) {
 			return null;
 		}

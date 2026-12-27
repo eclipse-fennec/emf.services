@@ -37,6 +37,20 @@ public interface BrokerImplementations {
 	Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation);
 
 	/**
+	 * Publishes an implementation whose provider will {@link #heartbeat}
+	 * every {@code heartbeatIntervalSeconds}, and is supervised from now on:
+	 * it is lost after two intervals even if it stops before the first
+	 * heartbeat. 0 is a provider that does not say; it is supervised from
+	 * its first heartbeat, or never.
+	 *
+	 * <p>Whoever does not supervise providers need not implement it.
+	 */
+	default Diagnostic publishImplementation(ServiceProvider provider, ServiceImplementation implementation,
+			int heartbeatIntervalSeconds) {
+		return publishImplementation(provider, implementation);
+	}
+
+	/**
 	 * Withdraws an implementation. Symmetric to publish: the provider
 	 * MUST own the implementation; verified before the action runs.
 	 */
@@ -65,7 +79,8 @@ public interface BrokerImplementations {
 	 * with reason {@code PROVIDER_LOST}. Unknown or already retired
 	 * reference id → {@code CODE_IMPL_NOT_PUBLISHED}: the provider's cue
 	 * to publish again (broker restart, cold cache, lost by an earlier
-	 * silence). {@code intervalSeconds <= 0} → {@code CODE_HEARTBEAT_INVALID}.
+	 * silence). An interval that is not positive, or longer than the broker
+	 * takes → {@code CODE_HEARTBEAT_INVALID}.
 	 */
 	Diagnostic heartbeat(String referenceId, long intervalSeconds);
 

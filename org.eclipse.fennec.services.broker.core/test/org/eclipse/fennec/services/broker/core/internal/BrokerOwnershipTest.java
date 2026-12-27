@@ -238,7 +238,7 @@ class BrokerOwnershipTest {
 		// holds several.
 		broker.close();
 		broker = new DdsrBrokerImpl(new BrokerSettings(tmp.resolve("tenant-state.xmi"), 0, 0, 0, 0, 0,
-				UpdatePolicies.DEFAULT_CUTOVER_GRACE_MILLIS, "dim"), new InMemoryLookupBackend(), null);
+				UpdatePolicies.DEFAULT_CUTOVER_GRACE_MILLIS, "dim", BrokerLimits.DEFAULTS), new InMemoryLookupBackend(), null);
 		broker.addCatalogEntry(contract(), "test");
 
 		as("provider-a", () -> publish("1.0.0"));

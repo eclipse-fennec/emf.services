@@ -160,7 +160,8 @@ final class ProviderImpl implements DdsrProvider {
 					+ modified.getMessage() + ") — publishing instead");
 		}
 
-		Diagnostic publishDiagnostic = implementations.publishImplementation(self, implementation);
+		Diagnostic publishDiagnostic = implementations.publishImplementation(self, implementation,
+				(int) Math.min(heartbeatSeconds, Integer.MAX_VALUE));
 		if (publishDiagnostic.getSeverity() == DiagnosticSeverity.ERROR
 				|| publishDiagnostic.getSeverity() == DiagnosticSeverity.CANCEL) {
 			throw new DdsrException(publishDiagnostic);

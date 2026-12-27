@@ -31,13 +31,13 @@ import java.util.function.UnaryOperator;
 
 import io.cloudevents.model.ce.CloudEvent;
 import io.cloudevents.model.ce.CloudEventsFactory;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonWriter;
+import jakarta.json.spi.JsonProvider;
 import jakarta.json.stream.JsonParsingException;
 
 /**
@@ -103,6 +103,24 @@ public final class CloudEventCodec {
 	private static final Set<String> RESERVED = Set.of(SPECVERSION, ID, SOURCE, TYPE,
 			DATACONTENTTYPE, DATASCHEMA, SUBJECT, TIME, DATA, DATA_BASE64);
 
+	private static volatile JsonProvider provider;
+
+	/**
+	 * The JSON implementation, looked up once. {@code Json.create…} looks
+	 * for it on every call, and in OSGi that asks every bundle: three
+	 * quarters of the CPU time of a streamed value went there. Kept only
+	 * once it was found, so that one that is not there yet is not missed
+	 * forever. A provider is safe for concurrent use.
+	 */
+	private static JsonProvider json() {
+		JsonProvider known = provider;
+		if (known == null) {
+			known = JsonProvider.provider();
+			provider = known;
+		}
+		return known;
+	}
+
 	/**
 	 * One message in structured mode: the envelope and the payload in a
 	 * single JSON document, for transports that carry nothing but
@@ -114,7 +132,7 @@ public final class CloudEventCodec {
 	 *                 that has none
 	 */
 	public static byte[] writeStructured(CloudEvent envelope, byte[] data) {
-		var json = Json.createObjectBuilder();
+		var json = json().createObjectBuilder();
 		json.add(SPECVERSION, require(envelope.getSpecVersion(), SPECVERSION));
 		json.add(ID, require(envelope.getEventId(), ID));
 		json.add(SOURCE, require(envelope.getSource(), SOURCE));
@@ -144,7 +162,7 @@ public final class CloudEventCodec {
 			}
 		}
 		StringWriter out = new StringWriter();
-		try (JsonWriter writer = Json.createWriter(out)) {
+		try (JsonWriter writer = json().createWriter(out)) {
 			writer.writeObject(json.build());
 		}
 		return out.toString().getBytes(StandardCharsets.UTF_8);
@@ -161,7 +179,7 @@ public final class CloudEventCodec {
 	 */
 	public static Message readStructured(byte[] payload) {
 		JsonObject json;
-		try (JsonReader reader = Json.createReader(new ByteArrayInputStream(payload))) {
+		try (JsonReader reader = json().createReader(new ByteArrayInputStream(payload))) {
 			json = reader.readObject();
 		} catch (JsonParsingException | IllegalStateException | ClassCastException malformed) {
 			throw new CloudEventException("not a JSON object: " + malformed.getMessage(), malformed);
@@ -209,7 +227,7 @@ public final class CloudEventCodec {
 	 *                             something else must not be sent
 	 */
 	private static JsonValue jsonValue(byte[] data) {
-		try (JsonReader reader = Json.createReader(new ByteArrayInputStream(data))) {
+		try (JsonReader reader = json().createReader(new ByteArrayInputStream(data))) {
 			return reader.readValue();
 		} catch (JsonParsingException | IllegalStateException notJson) {
 			throw new CloudEventException("the data is declared JSON and is not: " + notJson.getMessage(),
@@ -228,7 +246,7 @@ public final class CloudEventCodec {
 	private static byte[] jsonString(JsonString text) {
 		String content = text.getString().strip();
 		if (content.startsWith("{") || content.startsWith("[")) {
-			try (JsonReader reader = Json.createReader(new StringReader(content))) {
+			try (JsonReader reader = json().createReader(new StringReader(content))) {
 				reader.readValue();
 				return content.getBytes(StandardCharsets.UTF_8);
 			} catch (JsonParsingException | IllegalStateException justAString) {

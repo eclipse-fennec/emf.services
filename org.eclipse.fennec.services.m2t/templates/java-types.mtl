@@ -39,6 +39,101 @@ header. One loop that always has something to write cannot.
 [query public commentLine(line : String) : String =
 	if line.size() = 0 then ' *' else ' * '.concat(line) endif /]
 
+[comment]===================== text in Java =====================[/comment]
+
+[comment]
+A text of the contract as a Java string literal. A pattern is full of
+backslashes and a description may hold quotes; written as they stand, they
+end the literal or are an escape Java does not know.
+[/comment]
+[query public javaString(text : String) : String =
+	'"'.concat(text.substituteAll('\\', '\\\\').substituteAll('"', '\\"')
+		.substituteAll('\r', '\\r').substituteAll('\n', '\\n').substituteAll('\t', '\\t')).concat('"') /]
+
+[query public joinedStrings(texts : Sequence(String)) : String =
+	texts->iterate(text : String; joined : String = '' |
+		if joined.size() = 0 then javaString(text)
+		else joined.concat(', ').concat(javaString(text)) endif) /]
+
+[comment]
+A text of the contract inside a comment: it must not end the comment, and a
+backslash in front of a "u" is a unicode escape to Java even there.
+[/comment]
+[query public commentText(text : String) : String =
+	text.substituteAll('*/', '*&#47;').substituteAll('\\', '&#92;')
+		.substituteAll('\r', '').substituteAll('\n', ' ') /]
+
+[query public isJavaKeyword(name : String) : Boolean =
+	Sequence{'abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const',
+		'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float',
+		'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'native',
+		'new', 'package', 'private', 'protected', 'public', 'return', 'short', 'static', 'strictfp',
+		'super', 'switch', 'synchronized', 'this', 'throw', 'throws', 'transient', 'try', 'void',
+		'volatile', 'while', 'true', 'false', 'null', '_'}->includes(name) /]
+
+[query public isJavaName(name : String) : Boolean =
+	if name.oclIsUndefined() then false
+	else if isJavaKeyword(name) then false
+	else name.matches('[A-Za-z_$][A-Za-z0-9_$]*') endif endif /]
+
+[comment]
+What a parameter is called in Java. Its name is not part of the signature a
+call is matched by, so one that is a keyword gets an underscore. An operation
+is found by its name and cannot be renamed; that is refused below.
+[/comment]
+[query public parameterName(parameter : Parameter) : String =
+	if isJavaKeyword(parameter.name) then parameter.name.concat('_') else parameter.name endif /]
+
+[comment]A wire name (directory-java-rest, my.service_v2) in the shape of a class name.[/comment]
+[query public camelCase(name : String) : String =
+	name.tokenize('-._ /:')
+		->iterate(part : String; camel : String = '' | camel.concat(part.toUpperFirst())) /]
+
+[comment]===================== what cannot be generated =====================[/comment]
+
+[comment]
+Some contracts have no correct Java from these templates. They are refused by
+name instead of being written as something that does not compile.
+
+MOFM2T has no way to fail with a message. What the generator does report, as an
+error that ends the build, is a file outside the output directory - so the
+refusal is the name of such a file. It is never written.
+[/comment]
+[query public refusalFile(refused : String) : String =
+	'../cannot generate '.concat(refused.substituteAll('/', '|')) /]
+
+[query public contractRefusals(binding : JavaBinding, service : ServiceInterface) : Sequence(String) =
+	(if isJavaName(service.name) then Sequence{}
+		else Sequence{'the contract '.concat(service.name).concat(': its name is no Java name')} endif)
+	->union(service.operations->collect(o | operationRefusals(service, o))->flatten())
+	->union(ownExceptions(binding, service)->collect(e | e.properties)->flatten()
+		->select(p | propertyLiteral(p) = '')
+		->collect(p | service.name.concat(': the property ').concat(p.name)
+			.concat(' of an exception is of a kind that is no Java constant')))
+	->asSequence() /]
+
+[query public operationRefusals(service : ServiceInterface, operation : ServiceOperation) : Sequence(String) =
+	(if isJavaName(operation.name) then Sequence{}
+		else Sequence{service.name.concat('.').concat(operation.name)
+			.concat(': the name of the operation is no Java name, and a call finds it by that name')} endif)
+	->union(operation.parameters->reject(p | isJavaKeyword(p.name) or isJavaName(p.name))
+		->collect(p | service.name.concat('.').concat(operation.name).concat(': the parameter name ')
+			.concat(p.name).concat(' is no Java name')))
+	->union(slotsOf(operation)->select(s | hasNoJavaClass(s))
+		->collect(s | service.name.concat('.').concat(operation.name).concat(': the data type ')
+			.concat(s.eType.name).concat(' names no Java class (instanceClassName)')))
+	->asSequence() /]
+
+[query public hasNoJavaClass(slot : Parameter) : Boolean =
+	if slot.eType.oclIsUndefined() then false
+	else if slot.eType.oclIsKindOf(EEnum) then false
+	else if slot.eType.oclIsKindOf(EDataType) then slot.eType.instanceClassName.oclIsUndefined()
+	else false endif endif endif /]
+
+[query public slotsOf(operation : ServiceOperation) : Sequence(Parameter) =
+	operation.parameters->asSequence()
+		->union(if operation.returnValue.oclIsUndefined() then Sequence{} else Sequence{operation.returnValue} endif) /]
+
 [comment]===================== paths and names =====================[/comment]
 
 [query public sourcePath(binding : JavaBinding, name : String) : String =
@@ -82,6 +177,29 @@ one, otherwise the last segment of the symbolic name in the target package.
 	service.exceptions
 		->select(e | binding.typeMappings->exists(m | m.neutralType = e.type and m.generated))
 		->asSequence() /]
+
+[comment]
+The REST flavors of a provider that serve a contract. One of them is the usual
+case, and its resource is named after the contract alone; several would write
+the same file, so implementation and flavor go into the name then.
+[/comment]
+[query public flavorsServing(provider : ServiceProvider, service : ServiceInterface) : Sequence(ServiceFlavor) =
+	provider.implementations->collect(i | i.flavors)->flatten()
+		->select(f | f.oclIsKindOf(RestFlavor))
+		->select(f | servesOperationOf(f, service))->asSequence() /]
+
+[query public servesOperationOf(flavor : ServiceFlavor, service : ServiceInterface) : Boolean =
+	flavor.operationFlavors->exists(o | service.operations->includes(o.operation)) /]
+
+[comment]
+The name a resource is registered under in the whiteboard: the flavor's, and
+the contract's behind it where the flavor serves several - names are unique
+there. The publisher waits for this name.
+[/comment]
+[query public whiteboardName(implementation : ServiceImplementation, flavor : ServiceFlavor, service : ServiceInterface) : String =
+	if implementation.serviceInterfaces->select(s | servesOperationOf(flavor, s))->size() > 1
+	then flavor.name.concat('-').concat(service.name)
+	else flavor.name endif /]
 
 [comment]===================== types =====================[/comment]
 
@@ -146,13 +264,21 @@ before it decides between 400 and a call.
 
 [comment]
 eType wins where it is set: an EClass renders as its name (imported through the
-binding's packageMappings), an Ecore EDataType through its instance class. Only
+binding's packageMappings), and so does an enum of a metamodel, for which EMF
+writes a class of that name; any other EDataType through its instance class,
+imported where it is not one of java.lang. Only
 where no eType is given does the language-neutral 'type' string decide.
 [/comment]
 [query public elementType(binding : JavaBinding, slot : Parameter) : String =
 	if slot.eType.oclIsUndefined() then neutralType(binding, slot.type)
-	else if slot.eType.oclIsKindOf(EDataType) then simpleName(slot.eType.instanceClassName)
+	else if slot.eType.oclIsKindOf(EDataType) then
+		if slot.eType.instanceClassName.oclIsUndefined() then slot.eType.name
+		else simpleName(className(slot.eType.instanceClassName)) endif
 	else slot.eType.name endif endif /]
+
+[comment]A class as source code names it: a nested one with a dot.[/comment]
+[query public className(instanceClassName : String) : String =
+	instanceClassName.substituteAll('$', '.') /]
 
 [comment]
 A language-neutral type name in Java. The binding is asked first: its
@@ -169,6 +295,7 @@ name it does not know is written as it stands.
 [query public isMapped(binding : JavaBinding, neutral : String) : Boolean =
 	binding.typeMappings->exists(m | m.neutralType = neutral) /]
 
+[comment]Asked only where isMapped said yes: there is no first of nothing.[/comment]
 [query public mappingTarget(binding : JavaBinding, neutral : String) : String =
 	binding.typeMappings->select(m | m.neutralType = neutral)->first().target /]
 
@@ -194,20 +321,26 @@ name it does not know is written as it stands.
 
 [comment]
 A declared constant renders as a Java literal of its Property kind. Long gets
-its suffix, a string its quotes, a string list becomes List.of(...).
+its suffix, a string its quotes, a string list becomes List.of(...). A kind
+that has no constant is empty here, and the contract is refused for it.
 [/comment]
 [query public propertyLiteral(constant : Property) : String =
-	if constant.oclIsKindOf(StringProperty) then '"'.concat(constant.oclAsType(StringProperty).value).concat('"')
+	if constant.oclIsKindOf(StringProperty) then javaString(constant.oclAsType(StringProperty).value)
 	else if constant.oclIsKindOf(IntProperty) then constant.oclAsType(IntProperty).value.toString()
 	else if constant.oclIsKindOf(LongProperty) then constant.oclAsType(LongProperty).value.toString().concat('L')
-	else if constant.oclIsKindOf(ShortProperty) then constant.oclAsType(ShortProperty).value.toString()
+	else if constant.oclIsKindOf(ShortProperty) then '(short) '.concat(constant.oclAsType(ShortProperty).value.toString())
 	else if constant.oclIsKindOf(DoubleProperty) then constant.oclAsType(DoubleProperty).value.toString()
 	else if constant.oclIsKindOf(FloatProperty) then constant.oclAsType(FloatProperty).value.toString().concat('f')
 	else if constant.oclIsKindOf(BoolProperty) then constant.oclAsType(BoolProperty).value.toString()
-	else if constant.oclIsKindOf(StringListProperty) then 'List.of()'
-	else '""' endif endif endif endif endif endif endif endif /]
+	else if constant.oclIsKindOf(StringListProperty) then 'List.of('
+		.concat(joinedStrings(constant.oclAsType(StringListProperty).value->asSequence())).concat(')')
+	else '' endif endif endif endif endif endif endif endif /]
 
 [comment]===================== imports =====================[/comment]
+
+[comment]Whether a type lives in the package the generated files are in.[/comment]
+[query public isHere(binding : JavaBinding, qualified : String) : Boolean =
+	qualified = binding.targetPackage.concat('.').concat(simpleName(qualified)) /]
 
 [query public imports(binding : JavaBinding, service : ServiceInterface) : Sequence(String) =
 	exceptionImports(binding, service)
@@ -215,7 +348,7 @@ its suffix, a string its quotes, a string list becomes List.of(...).
 		->union(listImport(service))
 		->union(annotationImport(binding))
 		->select(i | i <> '')
-		->reject(i | i = binding.targetPackage.concat('.').concat(simpleName(i)))
+		->reject(i | isHere(binding, i))
 		->asSet()->sortedBy(i | i) /]
 
 [query public exceptionImports(binding : JavaBinding, service : ServiceInterface) : Sequence(String) =
@@ -249,13 +382,23 @@ set.
 [/comment]
 [query public qualifiedType(binding : JavaBinding, slot : Parameter) : String =
 	if slot.eType.oclIsUndefined() then
-		if isMapped(binding, slot.type) and mappingTarget(binding, slot.type).strstr('.')
-		then mappingTarget(binding, slot.type) else '' endif
-	else if slot.eType.oclIsKindOf(EDataType) then ''
-	else if binding.packageMappings->exists(m | m.nsURI = slot.eType.ePackage.nsURI)
+		if not isMapped(binding, slot.type) then ''
+		else if mappingTarget(binding, slot.type).strstr('.') then mappingTarget(binding, slot.type)
+		else '' endif endif
+	else if not slot.eType.oclIsKindOf(EDataType) then mappedClassifier(binding, slot)
+	else if slot.eType.instanceClassName.oclIsUndefined() then mappedClassifier(binding, slot)
+	else if isJavaLang(slot.eType.instanceClassName) then ''
+	else className(slot.eType.instanceClassName).substituteAll('[]', '') endif endif endif endif /]
+
+[query public isJavaLang(name : String) : Boolean =
+	if not name.strstr('.') then true
+	else name.matches('java\\.lang\\.[^.]*') endif /]
+
+[query public mappedClassifier(binding : JavaBinding, slot : Parameter) : String =
+	if binding.packageMappings->exists(m | m.nsURI = slot.eType.ePackage.nsURI)
 		then binding.packageMappings->select(m | m.nsURI = slot.eType.ePackage.nsURI)
 			->first().target.concat('.').concat(slot.eType.name)
-		else '' endif endif endif /]
+		else '' endif /]
 
 [query public listImport(service : ServiceInterface) : Sequence(String) =
 	if slots(service)->exists(s | s.upperBound <> 1 and s.delivery <> Delivery::STREAM

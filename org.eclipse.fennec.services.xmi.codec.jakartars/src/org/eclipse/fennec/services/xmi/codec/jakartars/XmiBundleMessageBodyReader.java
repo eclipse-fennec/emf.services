@@ -38,7 +38,7 @@ import jakarta.ws.rs.ext.Provider;
  * EObjects (envelope + sibling roots) into an {@link XmiBundle}.
  */
 @Provider
-@Consumes(MediaType.APPLICATION_XML)
+@Consumes({ MediaType.APPLICATION_XML, MediaType.WILDCARD })
 public class XmiBundleMessageBodyReader implements MessageBodyReader<XmiBundle> {
 
 	private final ComponentServiceObjects<ResourceSet> rsObjects;
@@ -57,7 +57,8 @@ public class XmiBundleMessageBodyReader implements MessageBodyReader<XmiBundle> 
 
 	@Override
 	public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
-		return XmiBundle.class.isAssignableFrom(type);
+		return XmiBundle.class.isAssignableFrom(type)
+				&& XmiCodec.canDecode(rsObjects, XmiMessageBodyReader.contentTypeOf(mediaType));
 	}
 
 	@Override
@@ -65,7 +66,8 @@ public class XmiBundleMessageBodyReader implements MessageBodyReader<XmiBundle> 
 			MultivaluedMap<String, String> httpHeaders, InputStream entityStream)
 			throws IOException, WebApplicationException {
 		try {
-			return XmiCodec.readBundle(entityStream, rsObjects, null, maxBytes);
+			return XmiCodec.readBundle(entityStream, rsObjects, XmiMessageBodyReader.contentTypeOf(mediaType),
+					maxBytes);
 		} catch (XmiCodecException refusal) {
 			throw XmiHttpErrors.toHttp(refusal);
 		}

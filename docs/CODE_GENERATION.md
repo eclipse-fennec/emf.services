@@ -87,13 +87,14 @@ sources checked in beside them exist to prove the templates compile.
 | Template | Produces |
 | --- | --- |
 | `service-interface.mtl` | one Java interface per contract, plus `package-info` |
-| `rest-resource.mtl` | one JAX-RS resource class per REST flavor, delegating to that interface, each method annotated with who may call it |
-| `service-publisher.mtl` | one component per implementation that announces it and withdraws it in the FR-P3 order |
+| `rest-resource.mtl` | one JAX-RS resource class per REST flavor and contract, delegating to that interface, each method annotated with who may call it |
+| `service-publisher.mtl` | one component per implementation that has it announced while its endpoint is there |
 | `java-types.mtl` | shared: type mapping, imports, file header |
 
 What a slot becomes in Java is decided in this order: its `eType`
-where it has one (an `EClass` by name, imported through the binding's
-`packageMappings`; an Ecore data type by its instance class), otherwise
+where it has one (an `EClass` or an enum by name, imported through the
+binding's `packageMappings`; any other data type by its instance class,
+imported), otherwise
 its language-neutral `type` — first as the binding's `typeMappings` say
 (`instant` as `java.time.Instant`, imported), then by the standard set
 (`string`, `int`, `long`, `double`, …). A name neither knows is written
@@ -150,9 +151,30 @@ to as well. Nothing is coerced: `concat` takes a String, so a number
 is written with `toString()`. `substitute` replaces the first
 occurrence, `substituteAll` every one. `or` does not skip an invalid
 operand, so test for an absent value in an `if` of its own before
-touching it. A template that breaks one of these rules does not fail
-the build — the generation writes no file, and the template tests in
-`org.eclipse.fennec.services.m2t` are what notices.
+touching it. A template that breaks one of these rules fails the build
+with the template, the line and the file it was writing. bnd empties the
+outputs of all generations first and stops at the first that fails, so
+the files of the later ones are missing as well until it is repaired.
+
+`GeneratedCodeTest` in `org.eclipse.fennec.services.m2t` runs all three
+templates on some twenty small contracts, each with one thing Java may
+stumble over — a pattern with a backslash, a keyword as a name, a list of
+enums, two flavors — and compiles the result. A new construct in a
+template belongs there.
+
+### What a template refuses
+
+Some contracts have no correct Java from these templates. The build fails
+then and names the operation, instead of a file that does not compile:
+
+- an operation or a contract whose name is no Java name (`import`) — a
+  call finds an operation by its name, so it cannot be renamed. A
+  *parameter* that is a keyword is called `class_`;
+- a data type without an `instanceClassName`;
+- in a REST resource: an answer that is a stream, a broadcast or a promise
+  (the generic distribution serves those), a stream as an argument, a model
+  bound outside the body, and a data type of a metamodel other than Ecore —
+  only its own factory knows its text form.
 
 ### What tells the generator about your language
 
@@ -227,6 +249,18 @@ anything:
 | a lifecycle of your own — publish once your endpoint serves, a version you supersede, your own configuration | the publisher template |
 | to call a contract from Java | the interface template plus `ServiceProxyFactory.newProxy(Contract.class, locator)` — no stub is generated, and none is needed |
 
+The wire of a generated resource is that of the generic distribution, so a
+caller cannot tell the two apart: an argument no binding names is a query
+parameter, unless it is the only model and nothing else claims the body;
+several arguments in the body, or one that takes several models, are one
+`ServiceInvocation` document; several models are answered as one document
+with what they refer to, several values as a `ServiceInvocationResult`.
+The class therefore needs `org.eclipse.fennec.services.api` and
+`org.eclipse.fennec.services.xmi.codec` on its build path. It is called
+`<Contract>RestResource`; where a provider serves one contract in several
+REST flavors, implementation and flavor stand in between, and each flavor
+has its own class.
+
 A generated resource is served by the Jakarta REST whiteboard itself,
 so it reads and writes model objects through the XMI providers
 registered as whiteboard extensions: its launch carries
@@ -252,16 +286,31 @@ only while somebody checks them (in mode `none` nobody has to); serve it in one,
 
 ### The publisher template
 
-What it writes is the part that is easy to get subtly wrong: the order.
-Announce after the endpoint serves, and on the way down withdraw
-*before* stopping it, so a consumer is told while the endpoint still
-answers (FR-P3).
+What it writes is the part that is easy to get subtly wrong: the moment.
+The contract is announced once its endpoint is there and withdrawn when
+the endpoint or the component goes, so that a consumer is not sent to an
+address that answers 404 (FR-P3).
 
-What it does **not** write is the contract. The component reads the
+For a REST flavor the component reads that from the Jakarta REST
+whiteboard, which lists what it serves. `endpoint.name` is the name to look
+for (`osgi.jakartars.name` of a resource or an application); its default is
+the name the generated resource has. For any other flavor nobody lists
+endpoints: the endpoint registers an OSGi `Condition`, and
+`endpoint.target` selects it.
+
+The announcing itself is not generated. The component registers a
+`ServedContract` and configures the `ContractAnnouncement` of the client
+SDK for it, as the generic distributions do: the contract is named in the
+catalog by its fingerprint, a broker that is away is asked again, and the
+withdrawal is done when the condition goes. The launch needs Configuration
+Admin for this.
+
+What it does **not** write either is the contract. The component reads the
 document that ships with its bundle — the same one a generic
 distribution would serve from — so the contract is stated once and has
-one fingerprint. Its configuration is deployment only: where this
-instance runs, which document to read, and what it supersedes.
+one fingerprint. Its configuration is deployment only: `model.bundle`
+(required) and `model.entry`, `endpoint.name`, `public.url`, `broker.url`,
+`update.policy` and `replaces.version`.
 
 ### What exists today, and what does not
 

@@ -30,9 +30,9 @@ import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.ext.MessageBodyWriter;
 import jakarta.ws.rs.ext.Provider;
 
-/** Multi-root counterpart to {@link XmiMessageBodyWriter}. */
+/** Multi-root counterpart to {@link XmiMessageBodyWriter}, in every encoding the resource sets write. */
 @Provider
-@Produces(MediaType.APPLICATION_XML)
+@Produces({ MediaType.APPLICATION_XML, MediaType.WILDCARD })
 public class XmiBundleMessageBodyWriter implements MessageBodyWriter<XmiBundle> {
 
 	private final ComponentServiceObjects<ResourceSet> rsObjects;
@@ -43,13 +43,14 @@ public class XmiBundleMessageBodyWriter implements MessageBodyWriter<XmiBundle> 
 
 	@Override
 	public boolean isWriteable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
-		return XmiBundle.class.isAssignableFrom(type);
+		return XmiBundle.class.isAssignableFrom(type)
+				&& XmiCodec.canDecode(rsObjects, XmiMessageBodyReader.contentTypeOf(mediaType));
 	}
 
 	@Override
 	public void writeTo(XmiBundle bundle, Class<?> type, Type genericType, Annotation[] annotations,
 			MediaType mediaType, MultivaluedMap<String, Object> httpHeaders, OutputStream entityStream)
 			throws IOException, WebApplicationException {
-		XmiCodec.write(entityStream, rsObjects, bundle.roots());
+		XmiCodec.write(entityStream, rsObjects, XmiMessageBodyReader.contentTypeOf(mediaType), bundle.roots());
 	}
 }

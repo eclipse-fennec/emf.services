@@ -29,14 +29,13 @@ import org.eclipse.fennec.services.examples.model.ddsrexample.DDSRExampleFactory
 import org.eclipse.fennec.services.examples.model.ddsrexample.Person;
 import org.eclipse.fennec.services.m2t.example.PersonDirectory;
 import org.eclipse.fennec.services.m2t.example.PersonDirectoryRestResource;
+import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
-import org.eclipse.fennec.services.xmi.codec.jakartars.XmiListMessageBodyWriter;
-import org.glassfish.jersey.message.internal.OutboundJaxrsResponse;
+import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.ComponentServiceObjects;
 
-import jakarta.ws.rs.core.GenericEntity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -86,18 +85,16 @@ class GeneratedRestResourceTest {
 			}
 		});
 		Sets sets = new Sets();
-		XmiListMessageBodyWriter writer = new XmiListMessageBodyWriter(sets);
+		XmiBundleMessageBodyWriter writer = new XmiBundleMessageBodyWriter(sets);
 
 		Response answer = resource.list(0, 50);
 
 		assertThat(answer.getStatus()).isEqualTo(200);
-		// What Jakarta REST asks a writer with: the types of the entity.
-		GenericEntity<List<Person>> entity = new GenericEntity<>(persons) { };
-		assertThat(((OutboundJaxrsResponse) answer).getContext().getEntityType()).isEqualTo(entity.getType());
-		assertThat(writer.isWriteable(answer.getEntity().getClass(), entity.getType(), new Annotation[0],
+		XmiBundle document = (XmiBundle) answer.getEntity();
+		assertThat(writer.isWriteable(XmiBundle.class, XmiBundle.class, new Annotation[0],
 				MediaType.APPLICATION_XML_TYPE)).isTrue();
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		writer.writeTo(persons, answer.getEntity().getClass(), entity.getType(), new Annotation[0],
+		writer.writeTo(document, XmiBundle.class, XmiBundle.class, new Annotation[0],
 				MediaType.APPLICATION_XML_TYPE, null, out);
 		List<EObject> read = XmiCodec.readBundle(new ByteArrayInputStream(out.toByteArray()), sets).roots();
 		assertThat(read).hasSize(2);

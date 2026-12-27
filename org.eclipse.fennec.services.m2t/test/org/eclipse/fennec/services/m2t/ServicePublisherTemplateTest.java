@@ -56,21 +56,6 @@ class ServicePublisherTemplateTest {
 	}
 
 	@Test
-	@DisplayName("it announces on activation and withdraws before anything else stops")
-	void theFrP3Order() throws Exception {
-		String source = publisher();
-		int publish = source.indexOf("client.provider().publish(");
-		int withdraw = source.indexOf("registration.withdraw()");
-		assertThat(publish).isPositive();
-		assertThat(withdraw)
-			.as("the withdrawal is in the file, and after the publish — FR-P3 is the point of this template")
-			.isGreaterThan(publish);
-		assertThat(source)
-			.contains("@Deactivate")
-			.contains("Diagnostic withdrawn = registration.withdraw();");
-	}
-
-	@Test
 	@DisplayName("the contract is read from the document, never restated in code")
 	void theContractStaysInTheDocument() throws Exception {
 		String source = publisher();
@@ -78,8 +63,11 @@ class ServicePublisherTemplateTest {
 			.as("one statement of the contract, one fingerprint")
 			.doesNotContain("createServiceInterface()")
 			.doesNotContain("createServiceOperation()");
-		assertThat(source).contains("ServiceProvider provider = (ServiceProvider) document.getContents().get(0);");
-		assertThat(source).contains("\"directory-java-rest\".equals(candidate.getName())");
+		assertThat(source)
+			.as("announcing is the client SDK's, which names the contract by its fingerprint and tries again")
+			.doesNotContain(".publish(")
+			.doesNotContain("/catalog/")
+			.contains("ServedContract.announcementFor(configurations, PID)");
 	}
 
 	@Test
@@ -90,18 +78,12 @@ class ServicePublisherTemplateTest {
 			.contains("String public_url() default \"http://localhost:9095\"")
 			.as("the modelled host is the default, so a document that names a reachable one is runnable as it is")
 			.contains("String replaces_version() default \"\"")
-			.contains("String update_policy() default \"UNSPECIFIED\"");
+			.contains("String update_policy() default \"UNSPECIFIED\"")
+			.as("the name the generated resource has in the whiteboard")
+			.contains("String endpoint_name() default \"directory-rest\"");
 		assertThat(source)
 			.as("the document's location is required rather than guessed")
-			.contains("String model_bundle() default \"\"")
+			.contains("String model_bundle();")
 			.contains("ConfigurationPolicy.REQUIRE");
-	}
-
-	@Test
-	@DisplayName("the announcement references the catalog entry instead of copying the contract")
-	void theContractTravelsAsAReference() throws Exception {
-		assertThat(publisher())
-			.contains("/catalog/")
-			.contains("createResource(org.eclipse.emf.common.util.URI.createURI(entryUrl))");
 	}
 }

@@ -15,7 +15,12 @@ Contributors:
 The provider-side endpoint of a RestFlavor: one JAX-RS resource per flavor,
 one method per operation flavor, every argument read from where the flavor
 says it travels and every declared error answered with the status the flavor
-binds to it.
+binds to it. The rules of the wire are those of the generic distribution
+(RestPlacement, RestArguments, ResultDocument): a caller cannot tell which of
+the two answers.
+
+What a resource cannot carry is refused with a message: a stream, a broadcast
+and a promise. The generic distribution serves those.
 
 Generated is transport, never logic. Each method does one thing — delegate to
 the service interface generated from the contract — so the implementation
@@ -29,27 +34,23 @@ document says what is served where.
 [template public main(binding : JavaBinding, provider : ServiceProvider)]
 [for (implementation : ServiceImplementation | provider.implementations)]
 [for (flavor : RestFlavor | implementation.flavors->select(f | f.oclIsKindOf(RestFlavor)))]
-[file (sourcePath(binding, resourceName(implementation)), false)]
+[for (service : ServiceInterface | implementation.serviceInterfaces->select(s | servesOperationOf(flavor, s)))]
+[for (refused : String | resourceRefusals(binding, flavor, service))]
+[file (refusalFile(refused), false)]
+[/file]
+[/for]
+[if (resourceRefusals(binding, flavor, service)->isEmpty())]
+[file (sourcePath(binding, resourceName(provider, implementation, flavor, service)), false)]
 [for (line : String | preamble(binding))]
 [line/]
 [/for]
 
-import jakarta.ws.rs.Path;
-[for (imported : String | restImports(binding, implementation, flavor))]
+[for (imported : String | restImports(binding, flavor, service))]
 import [imported/];
 [/for]
-import jakarta.ws.rs.core.Response;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.component.annotations.ServiceScope;
-[for (line : String | guardImport(implementation, flavor))]
-[line/]
-[/for]
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
-import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource;
 
 /**
- * REST endpoint of the {@code [contractName(implementation)/]} contract, as the
+ * REST endpoint of the {@code [service.name/]} contract, as the
  * {@code [flavor.name/]} flavor of implementation {@code [implementation.name/]}
  * declares it.
  *
@@ -57,41 +58,43 @@ import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource;
  * delegates to the service and holds no state of its own.
  */
 @JakartarsResource
-@JakartarsName("[flavor.name/]")
-[for (line : String | guardAnnotation(implementation, flavor))]
+@JakartarsName([javaString(whiteboardName(implementation, flavor, service))/])
+[for (line : String | guardAnnotation(service, flavor))]
 [line/]
 [/for]
-@Component(service = [resourceName(implementation)/].class, scope = ServiceScope.PROTOTYPE)
-@Path("[resourcePath(flavor)/]")
-public class [resourceName(implementation)/] {
+@Component(service = [resourceName(provider, implementation, flavor, service)/].class, scope = ServiceScope.PROTOTYPE)
+@Path([javaString(resourcePath(flavor))/])
+public class [resourceName(provider, implementation, flavor, service)/] {
 
 	@Reference
-	private [contractName(implementation)/] service;
-[for (operationFlavor : RestOperationFlavor | flavor.operationFlavors->select(o | o.oclIsKindOf(RestOperationFlavor)))]
+	private [service.name/] service;
+[for (operationFlavor : RestOperationFlavor | restOperations(flavor, service))]
 
 	@[httpMethod(operationFlavor)/]
-[for (line : String | methodAnnotations(implementation, operationFlavor))]
+[for (line : String | methodAnnotations(service, operationFlavor))]
 	[line/]
 [/for]
-	public Response [operationFlavor.operation.name/]([for (parameter : Parameter | operationFlavor.operation.parameters->sortedBy(p | p.index)) separator(', ')][parameterAnnotation(operationFlavor, parameter)/][nullableSlotType(binding, parameter)/] [parameter.name/][/for]) {
+	public Response [operationFlavor.operation.name/]([signature(binding, operationFlavor)/]) {
 [for (line : String | methodBody(binding, operationFlavor))]
 [line/]
 [/for]
 	}
 [/for]
-}
+[for (line : String | argumentHelper(flavor, service)->append('}'))]
+[line/]
+[/for]
 [/file]
+[/if]
+[/for]
 [/for]
 [/for]
 [/template]
 
 [comment]===================== naming =====================[/comment]
 
-[query public contractName(implementation : ServiceImplementation) : String =
-	implementation.serviceInterfaces->first().name /]
-
-[query public resourceName(implementation : ServiceImplementation) : String =
-	contractName(implementation).concat('RestResource') /]
+[query public resourceName(provider : ServiceProvider, implementation : ServiceImplementation, flavor : RestFlavor, service : ServiceInterface) : String =
+	if flavorsServing(provider, service)->size() = 1 then service.name.concat('RestResource')
+	else service.name.concat(camelCase(implementation.name)).concat(camelCase(flavor.name)).concat('RestResource') endif /]
 
 [comment]
 Where the resource is mounted inside its container. RestFlavor.basePath is
@@ -101,8 +104,151 @@ states none leaves the mounting to the deployment, which is the usual case:
 the published basePath is set from configuration when the provider publishes.
 [/comment]
 [query public resourcePath(flavor : RestFlavor) : String =
-	if flavor.basePath.oclIsUndefined() or flavor.basePath.size() = 0 then '/'
-	else flavor.basePath endif /]
+	if flavor.basePath.oclIsUndefined() then '/'
+	else if flavor.basePath.size() = 0 then '/'
+	else flavor.basePath endif endif /]
+
+[comment]
+The operations of one contract this flavor serves. An implementation may serve
+several contracts through one flavor; each has its own interface to call and
+therefore its own resource.
+[/comment]
+[query public restOperations(flavor : RestFlavor, service : ServiceInterface) : Sequence(RestOperationFlavor) =
+	flavor.operationFlavors->select(o | o.oclIsKindOf(RestOperationFlavor))
+		->select(o | service.operations->includes(o.operation))
+		->collect(o | o.oclAsType(RestOperationFlavor))->asSequence() /]
+
+[query public sorted(operationFlavor : RestOperationFlavor) : Sequence(Parameter) =
+	operationFlavor.operation.parameters->sortedBy(p | p.index)->asSequence() /]
+
+[comment]===================== what a resource cannot serve =====================[/comment]
+
+[query public resourceRefusals(binding : JavaBinding, flavor : RestFlavor, service : ServiceInterface) : Sequence(String) =
+	contractRefusals(binding, service)
+		->union(restOperations(flavor, service)->collect(o | placementRefusals(binding, o)
+			->collect(why | service.name.concat('RestResource: ').concat(o.operation.name).concat(' ').concat(why)))->flatten())
+		->asSequence() /]
+
+[query public placementRefusals(binding : JavaBinding, operationFlavor : RestOperationFlavor) : Sequence(String) =
+	(if operationFlavor.operation.returnValue.oclIsUndefined() then Sequence{}
+	else if operationFlavor.operation.returnValue.delivery = Delivery::VALUE then Sequence{}
+	else Sequence{'answers with a '.concat(operationFlavor.operation.returnValue.delivery.toString().toLower())
+		.concat(', which a generated resource cannot carry - serve the contract with the generic REST distribution')} endif endif)
+	->union(operationFlavor.operation.parameters->select(p | p.delivery <> Delivery::VALUE)
+		->collect(p | 'takes the stream '.concat(p.name).concat(' as an argument, which no transport carries')))
+	->union(operationFlavor.operation.parameters
+		->select(p | isModel(p) and placeOf(operationFlavor, p) <> 'BODY')
+		->collect(p | 'takes the model '.concat(p.name).concat(' outside the body - bind it as BODY')))
+	->union(if bodyIsAnInvocation(operationFlavor) then Sequence{}
+		else bodyParameters(operationFlavor)->select(p | p.upperBound <> 1)
+			->collect(p | 'takes several values of '.concat(p.name).concat(' in the body, which has no form for them - bind it as QUERY')) endif)
+	->union(slotsOf(operationFlavor.operation)->select(s | textForm(binding, s) = 'foreign')
+		->collect(s | 'names the data type '.concat(s.eType.name).concat(', whose text form only its own metamodel knows')))
+	->union(operationFlavor.operation.parameters
+		->select(p | p.constraints->exists(c | c.oclIsKindOf(NumericRangeConstraint)) and not isNumber(elementType(binding, p)))
+		->collect(p | 'has a numeric range on '.concat(p.name).concat(', which is no number')))
+	->asSequence() /]
+
+[comment]===================== where an argument travels =====================[/comment]
+
+[comment]
+The place of an argument, as RestPlacement decides it for the caller: what the
+flavor binds, BODY for a binding that names no place. Without a binding it is
+the query - unless it is the only unbound model and nothing claims the body.
+[/comment]
+[query public placeOf(operationFlavor : RestOperationFlavor, parameter : Parameter) : String =
+	if operationFlavor.parameterBindings->exists(b | b.parameter = parameter)
+	then placeOfBinding(operationFlavor.parameterBindings->select(b | b.parameter = parameter)->first())
+	else if isUnboundBody(operationFlavor, parameter) then 'BODY'
+	else 'QUERY' endif endif /]
+
+[query public placeOfBinding(binding : RestParameterBinding) : String =
+	if binding.binding.oclIsUndefined() then 'BODY' else binding.binding.toString() endif /]
+
+[query public isUnboundBody(operationFlavor : RestOperationFlavor, parameter : Parameter) : Boolean =
+	if not isModel(parameter) then false
+	else if operationFlavor.parameterBindings->exists(b | placeOfBinding(b) = 'BODY') then false
+	else operationFlavor.operation.parameters
+		->select(p | isModel(p) and not operationFlavor.parameterBindings->exists(b | b.parameter = p))->size() = 1 endif endif /]
+
+[query public isModel(slot : Parameter) : Boolean =
+	if slot.eType.oclIsUndefined() then false else slot.eType.oclIsKindOf(EClass) endif /]
+
+[query public bodyParameters(operationFlavor : RestOperationFlavor) : Sequence(Parameter) =
+	sorted(operationFlavor)->select(p | placeOf(operationFlavor, p) = 'BODY')->asSequence() /]
+
+[comment]
+A request has one body. Several arguments in it, or one that takes several
+models, are a ServiceInvocation document (#365), as over messaging.
+[/comment]
+[query public bodyIsAnInvocation(operationFlavor : RestOperationFlavor) : Boolean =
+	bodyParameters(operationFlavor)->size() > 1
+		or bodyParameters(operationFlavor)->exists(p | isModel(p) and p.upperBound <> 1) /]
+
+[query public wireName(operationFlavor : RestOperationFlavor, parameter : Parameter) : String =
+	if not operationFlavor.parameterBindings->exists(b | b.parameter = parameter) then parameter.name
+	else wireNameOf(operationFlavor.parameterBindings->select(b | b.parameter = parameter)->first(), parameter) endif /]
+
+[query public wireNameOf(binding : RestParameterBinding, parameter : Parameter) : String =
+	if binding.wireName.oclIsUndefined() then parameter.name
+	else if binding.wireName.trim().size() = 0 then parameter.name
+	else binding.wireName endif endif /]
+
+[comment]===================== how a value is read and written =====================[/comment]
+
+[comment]
+How the text of a value becomes the value and back:
+
+  native    Jakarta REST reads it itself: a string, a number, a class the
+            binding maps a neutral name to
+  enum      an enum of a metamodel, by its literal
+  ecore     a data type of Ecore, by its factory: a date is written as EMF
+            writes it, not as toString() does
+  foreign   a data type of another metamodel: refused, only the factory of
+            that metamodel knows
+  model     no text at all
+[/comment]
+[query public textForm(binding : JavaBinding, slot : Parameter) : String =
+	if slot.eType.oclIsUndefined() then 'native'
+	else if isModel(slot) then 'model'
+	else if slot.eType.oclIsKindOf(EEnum) and slot.eType.instanceClassName.oclIsUndefined() then 'enum'
+	else if isTextOrNumber(slot.eType.instanceClassName) then 'native'
+	else if slot.eType.ePackage.nsURI = 'http://www.eclipse.org/emf/2002/Ecore' then 'ecore'
+	else 'foreign' endif endif endif endif endif /]
+
+[query public isTextOrNumber(name : String) : Boolean =
+	Sequence{'java.lang.String', 'int', 'long', 'short', 'byte', 'float', 'double', 'boolean',
+		'java.lang.Integer', 'java.lang.Long', 'java.lang.Short', 'java.lang.Byte', 'java.lang.Float',
+		'java.lang.Double', 'java.lang.Boolean'}->includes(name) /]
+
+[query public isNumber(javaType : String) : Boolean =
+	isWhole(javaType) or isBigNumber(javaType) or Sequence{'Float', 'Double'}->includes(boxed(javaType)) /]
+
+[query public isBigNumber(javaType : String) : Boolean =
+	Sequence{'BigDecimal', 'BigInteger'}->includes(javaType) /]
+
+[query public isWhole(javaType : String) : Boolean =
+	Sequence{'Integer', 'Long', 'Short', 'Byte'}->includes(boxed(javaType)) /]
+
+[comment]One value out of its text. EMF answers a literal its enum does not have with null.[/comment]
+[query public parsed(binding : JavaBinding, slot : Parameter, text : String) : String =
+	if textForm(binding, slot) = 'enum' then 'Objects.requireNonNull('.concat(elementType(binding, slot)).concat('.get(').concat(text)
+		.concat('), ').concat(javaString(slot.name.concat(' is no ').concat(elementType(binding, slot)))).concat(')')
+	else if textForm(binding, slot) = 'ecore' then '('.concat(boxed(elementType(binding, slot)))
+		.concat(') EcoreUtil.createFromString(').concat(ecoreType(slot)).concat(', ').concat(text).concat(')')
+	else if boxed(elementType(binding, slot)) = 'String' then text
+	else boxed(elementType(binding, slot)).concat('.valueOf(').concat(text).concat(')') endif endif endif /]
+
+[comment]And one value as its text.[/comment]
+[query public written(binding : JavaBinding, slot : Parameter, value : String) : String =
+	if textForm(binding, slot) = 'enum' then value.concat('.getLiteral()')
+	else 'EcoreUtil.convertToString('.concat(ecoreType(slot)).concat(', ').concat(value).concat(')') endif /]
+
+[query public ecoreType(slot : Parameter) : String =
+	'(EDataType) EcorePackage.eINSTANCE.getEClassifier('.concat(javaString(slot.eType.name)).concat(')') /]
+
+[query public readFromText(binding : JavaBinding, slot : Parameter) : Boolean =
+	textForm(binding, slot) = 'enum' or textForm(binding, slot) = 'ecore' /]
 
 [comment]===================== the method =====================[/comment]
 
@@ -111,28 +257,54 @@ the published basePath is set from configuration when the provider publishes.
 	else operationFlavor.method.toString() endif /]
 
 [comment]
-Where an argument is read from is the flavor's statement, the same one the
-consumer reads to decide where to put it. An argument without a binding
-carries no annotation and is therefore the request entity — JAX-RS's own
-default, and the model's.
+A parameter's name inside the resource, where the method has names of its own.
+[/comment]
+[query public local(parameter : Parameter) : String =
+	if Sequence{'service', 'result', 'failure', 'unreadable', 'invocation', 'value'}->includes(parameter.name)
+	then parameter.name.concat('_') else parameterName(parameter) endif /]
+
+[query public textLocal(parameter : Parameter) : String = parameter.name.concat('Text') /]
+
+[comment]
+Whether an argument is converted in the method: it is part of a document, or
+comes as a text Jakarta REST cannot make its type of.
+[/comment]
+[query public isConverted(binding : JavaBinding, operationFlavor : RestOperationFlavor, parameter : Parameter) : Boolean =
+	if placeOf(operationFlavor, parameter) <> 'BODY' then readFromText(binding, parameter)
+	else if bodyIsAnInvocation(operationFlavor) then true
+	else if isModel(parameter) then false
+	else boxed(elementType(binding, parameter)) <> 'String' endif endif endif /]
+
+[query public signature(binding : JavaBinding, operationFlavor : RestOperationFlavor) : String =
+	joined(sorted(operationFlavor)
+		->reject(p | bodyIsAnInvocation(operationFlavor) and placeOf(operationFlavor, p) = 'BODY')
+		->collect(p | formalParameter(binding, operationFlavor, p))
+		->union(if bodyIsAnInvocation(operationFlavor) then Sequence{'ServiceInvocation invocation'} else Sequence{} endif)
+		->asSequence()) /]
+
+[query public joined(parts : Sequence(String)) : String =
+	parts->iterate(part : String; all : String = '' |
+		if all.size() = 0 then part else all.concat(', ').concat(part) endif) /]
+
+[query public formalParameter(binding : JavaBinding, operationFlavor : RestOperationFlavor, parameter : Parameter) : String =
+	parameterAnnotation(operationFlavor, parameter)
+		.concat(if isConverted(binding, operationFlavor, parameter)
+			then (if parameter.upperBound <> 1 then 'List<String> ' else 'String ' endif).concat(textLocal(parameter))
+			else nullableSlotType(binding, parameter).concat(' ').concat(local(parameter)) endif) /]
+
+[comment]
+Where an argument is read from. The body carries no annotation: that is the
+request entity, JAX-RS's own default - and the only argument that may be one.
 [/comment]
 [query public parameterAnnotation(operationFlavor : RestOperationFlavor, parameter : Parameter) : String =
-	(if not operationFlavor.parameterBindings->exists(b | b.parameter = parameter) then ''
-	else annotationFor(operationFlavor.parameterBindings->select(b | b.parameter = parameter)->first(), parameter)
-	endif)
-	.concat(if parameter.defaultValue.oclIsUndefined() then ''
-		else '@DefaultValue("'.concat(parameter.defaultValue).concat('") ') endif) /]
+	if placeOf(operationFlavor, parameter) = 'BODY' then ''
+	else '@'.concat(annotationFor(placeOf(operationFlavor, parameter))).concat('(')
+		.concat(javaString(wireName(operationFlavor, parameter))).concat(') ')
+		.concat(if parameter.defaultValue.oclIsUndefined() then ''
+			else '@DefaultValue('.concat(javaString(parameter.defaultValue)).concat(') ') endif) endif /]
 
-[query public annotationFor(binding : RestParameterBinding, parameter : Parameter) : String =
-	if binding.binding = ParameterBinding::PATH then '@PathParam("'.concat(wireName(binding, parameter)).concat('") ')
-	else if binding.binding = ParameterBinding::QUERY then '@QueryParam("'.concat(wireName(binding, parameter)).concat('") ')
-	else if binding.binding = ParameterBinding::HEADER then '@HeaderParam("'.concat(wireName(binding, parameter)).concat('") ')
-	else '' endif endif endif /]
-
-[query public wireName(binding : RestParameterBinding, parameter : Parameter) : String =
-	if binding.wireName.oclIsUndefined() then parameter.name
-	else if binding.wireName.size() = 0 then parameter.name
-	else binding.wireName endif endif /]
+[query public annotationFor(place : String) : String =
+	if place = 'PATH' then 'PathParam' else if place = 'HEADER' then 'HeaderParam' else 'QueryParam' endif endif /]
 
 [comment]
 The body as finished lines. Every method carries the same HTTP behaviour,
@@ -142,20 +314,76 @@ something anybody should have to model:
   a missing or invalid argument      400, naming what was wrong
   no result, or an empty collection  204
   a declared error                   the status its binding names (500 without one)
-  anything else                      500
+  anything else                      500, with a number; the reason is in the log
 
 so the delegation is the only line that differs between operations.
 [/comment]
 [query public methodBody(binding : JavaBinding, operationFlavor : RestOperationFlavor) : Sequence(String) =
-	validationLines(operationFlavor)
+	conversionLines(binding, operationFlavor)
+		->union(validationLines(binding, operationFlavor))
 		->union(Sequence{'		try {'})
 		->union(answerLines(binding, operationFlavor))
 		->union(operationFlavor.operation.exceptions->sortedBy(e | e.name)
 			->collect(raised | catchBlock(binding, operationFlavor, raised))->flatten())
 		->union(Sequence{
 			'		} catch (RuntimeException failure) {',
-			'			return Response.serverError().entity(failure.getMessage()).build();',
+			'			return Response.serverError().entity(UndeclaredFailures.told('.concat(javaString(operationFlavor.operation.name)).concat(', failure)).build();'),
 			'		}'}) /]
+
+[query public converted(binding : JavaBinding, operationFlavor : RestOperationFlavor) : Sequence(Parameter) =
+	sorted(operationFlavor)->select(p | isConverted(binding, operationFlavor, p))->asSequence() /]
+
+[query public conversionLines(binding : JavaBinding, operationFlavor : RestOperationFlavor) : Sequence(String) =
+	if converted(binding, operationFlavor)->isEmpty() then Sequence{}
+	else converted(binding, operationFlavor)
+		->collect(p | '		'.concat(nullableSlotType(binding, p)).concat(' ').concat(local(p)).concat(';'))->asSequence()
+		->append('		try {')
+		->union(converted(binding, operationFlavor)->collect(p | conversion(binding, operationFlavor, p))->flatten())
+		->union(Sequence{
+			'		} catch (RuntimeException unreadable) {',
+			'			return Response.status(400).entity("an argument is not readable").build();',
+			'		}'}) endif /]
+
+[query public conversion(binding : JavaBinding, operationFlavor : RestOperationFlavor, parameter : Parameter) : Sequence(String) =
+	if placeOf(operationFlavor, parameter) = 'BODY' and bodyIsAnInvocation(operationFlavor)
+	then if readFromText(binding, parameter)
+		then Sequence{'			'.concat(if parameter.upperBound <> 1 then 'List<String> ' else 'String ' endif)
+				.concat(textLocal(parameter)).concat(' = ')
+				.concat(fromInvocation(parameter, if parameter.upperBound <> 1 then 'List<String>' else 'String' endif))}
+			->append(fromText(binding, operationFlavor, parameter))
+		else Sequence{'			'.concat(local(parameter)).concat(' = ')
+			.concat(fromInvocation(parameter, nullableSlotType(binding, parameter)))} endif
+	else Sequence{fromText(binding, operationFlavor, parameter)} endif /]
+
+[query public fromInvocation(parameter : Parameter, type : String) : String =
+	'argument(invocation, '.concat(javaString(parameter.name)).concat(', new GenericType<').concat(type).concat('>() { });') /]
+
+[comment]
+An empty body is no value; an empty query parameter is one, and what its type
+makes of it is an answer to the caller.
+[/comment]
+[query public fromText(binding : JavaBinding, operationFlavor : RestOperationFlavor, parameter : Parameter) : String =
+	'			'.concat(local(parameter)).concat(' = ').concat(textLocal(parameter)).concat(' == null')
+		.concat(if placeOf(operationFlavor, parameter) = 'BODY' and not bodyIsAnInvocation(operationFlavor)
+			then ' || '.concat(textLocal(parameter)).concat('.isEmpty()') else '' endif)
+		.concat(' ? null : ')
+		.concat(if parameter.upperBound = 1 then parsed(binding, parameter, textLocal(parameter))
+			else textLocal(parameter).concat('.stream().map(value -> ')
+				.concat(parsed(binding, parameter, 'value')).concat(').toList()') endif)
+		.concat(';') /]
+
+[comment]
+The method that takes one argument out of a ServiceInvocation, in the form the
+signature asks for - only where an operation reads one.
+[/comment]
+[query public argumentHelper(flavor : RestFlavor, service : ServiceInterface) : Sequence(String) =
+	if not restOperations(flavor, service)->exists(o | bodyIsAnInvocation(o)) then Sequence{}
+	else Sequence{
+		'',
+		'	@SuppressWarnings("unchecked")',
+		'	private static <T> T argument(ServiceInvocation invocation, String name, GenericType<T> type) {',
+		'		return (T) JavaValues.fit(Invocations.argumentsOf(invocation).get(name), type.getType());',
+		'	}'} endif /]
 
 [query public catchBlock(binding : JavaBinding, operationFlavor : RestOperationFlavor, raised : ServiceException) : Sequence(String) =
 	Sequence{
@@ -188,18 +416,22 @@ none. A primitive result cannot be absent, so it is answered directly.
 	endif endif /]
 
 [comment]
-The entity as the message body writers can recognise it: a bare list does
-not say what it holds, and nobody writes it.
+The answer as a document. A model may point at others it needs to be readable,
+and those travel beside it (ResultDocument); several models are one document
+with their context, several values a ServiceInvocationResult. A bare list has
+no writer.
 [/comment]
-[query public entity(binding : JavaBinding, slot : Parameter) : String =
-	if isModelList(slot)
-	then 'new GenericEntity<'.concat(slotType(binding, slot)).concat('>(result) { }')
-	else 'result' endif /]
-
-[query public isModelList(slot : Parameter) : Boolean =
-	if slot.oclIsUndefined() then false
-	else if slot.eType.oclIsUndefined() then false
-	else slot.upperBound <> 1 and slot.eType.oclIsKindOf(EClass) endif endif /]
+[query public entity(binding : JavaBinding, returned : Parameter) : String =
+	if returned.upperBound <> 1 then
+		if isModel(returned) then 'new XmiBundle(ResultDocument.rootsOfAll(result))'
+		else if readFromText(binding, returned)
+			then 'Invocations.result(result.stream().map(value -> '.concat(written(binding, returned, 'value'))
+				.concat(').toList())')
+		else 'Invocations.result(result)' endif endif
+	else if isModel(returned)
+		then 'ResultDocument.needsSiblings(result) ? new XmiBundle(ResultDocument.roots(result)) : result'
+	else if readFromText(binding, returned) then written(binding, returned, 'result')
+	else 'result' endif endif endif /]
 
 [query public emptinessTest(binding : JavaBinding, operationFlavor : RestOperationFlavor) : String =
 	if operationFlavor.operation.returnValue.upperBound = 1 then 'result == null'
@@ -207,9 +439,9 @@ not say what it holds, and nobody writes it.
 
 [comment]The success answer: the first declared return code, 200 where none is declared.[/comment]
 [query public success(operationFlavor : RestOperationFlavor) : String =
-	if operationFlavor.returnCodes->isEmpty() or operationFlavor.returnCodes->first() = 200
-	then 'Response.ok'
-	else 'Response.status('.concat(operationFlavor.returnCodes->first().toString()).concat(').entity') endif /]
+	if operationFlavor.returnCodes->isEmpty() then 'Response.ok'
+	else if operationFlavor.returnCodes->first() = 200 then 'Response.ok'
+	else 'Response.status('.concat(operationFlavor.returnCodes->first().toString()).concat(').entity') endif endif /]
 
 [comment]
 Path and media types, each only where the flavor states one. One loop over
@@ -217,22 +449,18 @@ finished lines: a multi-line block that takes no branch still contributes the
 newline after its tail, and an operation served at the base path would get a
 blank line where its @Path would have been.
 [/comment]
-[query public methodAnnotations(implementation : ServiceImplementation, operationFlavor : RestOperationFlavor) : Sequence(String) =
+[query public methodAnnotations(service : ServiceInterface, operationFlavor : RestOperationFlavor) : Sequence(String) =
 	(if operationFlavor.path.oclIsUndefined() then Sequence{}
-	else Sequence{'@Path("'.concat(operationFlavor.path).concat('")')} endif)
-	->union(mediaAnnotation('Consumes', operationFlavor.consumes))
-	->union(mediaAnnotation('Produces', operationFlavor.produces))
-	->union(securityAnnotation(implementation, operationFlavor.operation)) /]
+	else Sequence{'@Path('.concat(javaString(operationFlavor.path)).concat(')')} endif)
+	->union(mediaAnnotation('Consumes', operationFlavor.consumes->asSequence()))
+	->union(mediaAnnotation('Produces', operationFlavor.produces->asSequence()))
+	->union(securityAnnotation(service, operationFlavor.operation)) /]
 
 [query public mediaAnnotation(annotation : String, mediaTypes : Sequence(String)) : Sequence(String) =
 	if mediaTypes->isEmpty() then Sequence{}
 	else if mediaTypes->size() = 1
-	then Sequence{'@'.concat(annotation).concat('("').concat(mediaTypes->first()).concat('")')}
-	else Sequence{'@'.concat(annotation).concat('({')
-		.concat(mediaTypes->iterate(mediaType : String; joined : String = '' |
-			if joined.size() = 0 then '"'.concat(mediaType).concat('"')
-			else joined.concat(', "').concat(mediaType).concat('"') endif))
-		.concat('})')} endif endif /]
+	then Sequence{'@'.concat(annotation).concat('(').concat(javaString(mediaTypes->first())).concat(')')}
+	else Sequence{'@'.concat(annotation).concat('({').concat(joinedStrings(mediaTypes)).concat('})')} endif endif /]
 
 [comment]===================== who may call =====================[/comment]
 
@@ -250,26 +478,18 @@ two directions agree:
 The annotations are enforced by the roles filter of …services.security.jwt
 on every application that states a bearer mode.
 [/comment]
-[query public securityAnnotation(implementation : ServiceImplementation, operation : ServiceOperation) : Sequence(String) =
+[query public securityAnnotation(service : ServiceInterface, operation : ServiceOperation) : Sequence(String) =
 	if not operation.security.oclIsUndefined() then requirementAnnotation(operation.security)
-	else if not contractOf(implementation).security.oclIsUndefined()
-	then requirementAnnotation(contractOf(implementation).security)
+	else if not service.security.oclIsUndefined()
+	then requirementAnnotation(service.security)
 	else Sequence{} endif endif /]
-
-[comment]The contract served — reached from the implementation, the way contractName reaches it.[/comment]
-[query public contractOf(implementation : ServiceImplementation) : ServiceInterface =
-	implementation.serviceInterfaces->first() /]
 
 [query public requirementAnnotation(requirement : SecurityRequirement) : Sequence(String) =
 	if not requirement.authenticated then Sequence{'@PermitAll'}
 	else if requirement.scopes->isEmpty() then Sequence{'@RolesAllowed("**")'}
 	else if requirement.scopes->size() = 1
-	then Sequence{'@RolesAllowed("'.concat(requirement.scopes->first()).concat('")')}
-	else Sequence{'@RolesAllowed({'
-		.concat(requirement.scopes->iterate(scope : String; joined : String = '' |
-			if joined.size() = 0 then '"'.concat(scope).concat('"')
-			else joined.concat(', "').concat(scope).concat('"') endif))
-		.concat('})')} endif endif endif /]
+	then Sequence{'@RolesAllowed('.concat(javaString(requirement.scopes->first())).concat(')')}
+	else Sequence{'@RolesAllowed({'.concat(joinedStrings(requirement.scopes->asSequence())).concat('})')} endif endif endif /]
 
 [comment]
 A resource whose contract says anything about callers is not served by an
@@ -280,20 +500,15 @@ Who checks the roles is an extension of its own (fennec-roles), so it is
 required as well: until it is there, the resource is not served. Mode none has no roles to
 check, and its filter stands for both.
 [/comment]
-[query public guardedByCallers(implementation : ServiceImplementation, flavor : RestFlavor) : Boolean =
-	restOperations(flavor)->exists(o | securityAnnotation(implementation, o.operation)->notEmpty()) /]
+[query public guardedByCallers(service : ServiceInterface, flavor : RestFlavor) : Boolean =
+	restOperations(flavor, service)->exists(o | securityAnnotation(service, o.operation)->notEmpty()) /]
 
-[query public guardAnnotation(implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =
-	if guardedByCallers(implementation, flavor) then Sequence{'@JakartarsExtensionSelect({"(osgi.jakartars.name=fennec-auth-*)", "(|(osgi.jakartars.name=fennec-roles)(osgi.jakartars.name=fennec-auth-none))"})'}
+[query public guardAnnotation(service : ServiceInterface, flavor : RestFlavor) : Sequence(String) =
+	if guardedByCallers(service, flavor) then Sequence{'@JakartarsExtensionSelect({"(osgi.jakartars.name=fennec-auth-*)", "(|(osgi.jakartars.name=fennec-roles)(osgi.jakartars.name=fennec-auth-none))"})'}
 	else Sequence{} endif /]
 
-[query public guardImport(implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =
-	if guardedByCallers(implementation, flavor)
-	then Sequence{'import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtensionSelect;'}
-	else Sequence{} endif /]
-
-[query public securityImports(implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =
-	restOperations(flavor)->collect(o | securityAnnotation(implementation, o.operation))->flatten()
+[query public securityImports(service : ServiceInterface, flavor : RestFlavor) : Sequence(String) =
+	restOperations(flavor, service)->collect(o | securityAnnotation(service, o.operation))->flatten()
 		->collect(a | if a = '@PermitAll' then 'jakarta.annotation.security.PermitAll'
 			else 'jakarta.annotation.security.RolesAllowed' endif) /]
 
@@ -302,71 +517,94 @@ check, and its filter stands for both.
 [comment]
 What the contract says about an argument, checked before the service sees
 it: a required argument must be there, and every typed constraint it carries
-must hold. An ExpressionConstraint is not rendered — it needs an evaluator at
-runtime, not a generated if.
+must hold, for each value where there are several. An ExpressionConstraint is
+not rendered — it needs an evaluator at runtime, not a generated if.
 [/comment]
-[query public validationLines(operationFlavor : RestOperationFlavor) : Sequence(String) =
-	operationFlavor.operation.parameters->sortedBy(p | p.index)
-		->collect(parameter | checksFor(parameter))->flatten() /]
+[query public validationLines(binding : JavaBinding, operationFlavor : RestOperationFlavor) : Sequence(String) =
+	sorted(operationFlavor)->collect(parameter | checksFor(binding, parameter))->flatten()->asSequence() /]
 
-[query public checksFor(parameter : Parameter) : Sequence(String) =
+[query public checksFor(binding : JavaBinding, parameter : Parameter) : Sequence(String) =
 	(if parameter.optional then Sequence{}
-	else reject(parameter, parameter.name.concat(' is required'), parameter.name.concat(' == null'))
+	else reject(parameter.name.concat(' is required'), local(parameter).concat(' == null'))
 	endif)
-	->union(parameter.constraints->collect(c | constraintCheck(parameter, c))->flatten()) /]
+	->union(parameter.constraints->collect(c | constraintCheck(binding, parameter, c))->flatten())->asSequence() /]
 
-[query public constraintCheck(parameter : Parameter, constraint : ParameterConstraint) : Sequence(String) =
-	if constraint.oclIsKindOf(StringPatternConstraint) then patternCheck(parameter, constraint.oclAsType(StringPatternConstraint))
-	else if constraint.oclIsKindOf(NumericRangeConstraint) then rangeCheck(parameter, constraint.oclAsType(NumericRangeConstraint))
-	else if constraint.oclIsKindOf(EnumerationConstraint) then enumerationCheck(parameter, constraint.oclAsType(EnumerationConstraint))
+[query public constraintCheck(binding : JavaBinding, parameter : Parameter, constraint : ParameterConstraint) : Sequence(String) =
+	if constraint.oclIsKindOf(StringPatternConstraint) then patternCheck(binding, parameter, constraint.oclAsType(StringPatternConstraint))
+	else if constraint.oclIsKindOf(NumericRangeConstraint) then rangeCheck(binding, parameter, constraint.oclAsType(NumericRangeConstraint))
+	else if constraint.oclIsKindOf(EnumerationConstraint) then enumerationCheck(binding, parameter, constraint.oclAsType(EnumerationConstraint))
 	else if constraint.oclIsKindOf(CollectionSizeConstraint) then sizeCheck(parameter, constraint.oclAsType(CollectionSizeConstraint))
 	else Sequence{} endif endif endif endif /]
 
-[query public patternCheck(parameter : Parameter, constraint : StringPatternConstraint) : Sequence(String) =
-	reject(parameter, parameter.name.concat(' does not match ').concat(constraint.pattern),
-			guarded(parameter, '!'.concat(parameter.name).concat('.matches("').concat(constraint.pattern).concat('")')))
-	->union(if constraint.minLength.oclIsUndefined() then Sequence{}
-		else reject(parameter, parameter.name.concat(' is shorter than ').concat(constraint.minLength.toString()),
-			guarded(parameter, parameter.name.concat('.length() < ').concat(constraint.minLength.toString()))) endif)
-	->union(if constraint.maxLength.oclIsUndefined() then Sequence{}
-		else reject(parameter, parameter.name.concat(' is longer than ').concat(constraint.maxLength.toString()),
-			guarded(parameter, parameter.name.concat('.length() > ').concat(constraint.maxLength.toString()))) endif) /]
+[comment]The value a constraint looks at: the argument, or one out of several.[/comment]
+[query public checkedValue(parameter : Parameter) : String =
+	if parameter.upperBound = 1 then local(parameter) else 'value' endif /]
 
-[query public rangeCheck(parameter : Parameter, constraint : NumericRangeConstraint) : Sequence(String) =
+[comment]The same as text: what the contract compares is the value written out.[/comment]
+[query public checkedText(binding : JavaBinding, parameter : Parameter) : String =
+	if elementType(binding, parameter) = 'String' then checkedValue(parameter)
+	else 'String.valueOf('.concat(checkedValue(parameter)).concat(')') endif /]
+
+[query public violated(parameter : Parameter, test : String) : String =
+	guarded(parameter, if parameter.upperBound = 1 then test
+		else local(parameter).concat('.stream().anyMatch(value -> ').concat(test).concat(')') endif) /]
+
+[query public patternCheck(binding : JavaBinding, parameter : Parameter, constraint : StringPatternConstraint) : Sequence(String) =
+	(if constraint.pattern.oclIsUndefined() then Sequence{}
+	else reject(parameter.name.concat(' does not match ').concat(constraint.pattern),
+		violated(parameter, '!'.concat(checkedText(binding, parameter)).concat('.matches(')
+			.concat(javaString(constraint.pattern)).concat(')'))) endif)
+	->union(if constraint.minLength.oclIsUndefined() then Sequence{}
+		else reject(parameter.name.concat(' is shorter than ').concat(constraint.minLength.toString()),
+			violated(parameter, checkedText(binding, parameter).concat('.length() < ').concat(constraint.minLength.toString()))) endif)
+	->union(if constraint.maxLength.oclIsUndefined() then Sequence{}
+		else reject(parameter.name.concat(' is longer than ').concat(constraint.maxLength.toString()),
+			violated(parameter, checkedText(binding, parameter).concat('.length() > ').concat(constraint.maxLength.toString()))) endif)
+	->asSequence() /]
+
+[query public rangeCheck(binding : JavaBinding, parameter : Parameter, constraint : NumericRangeConstraint) : Sequence(String) =
 	(if constraint.min.oclIsUndefined() then Sequence{}
-	else reject(parameter, parameter.name.concat(' is below ').concat(bound(parameter, constraint.min)),
-		guarded(parameter, parameter.name.concat(if constraint.inclusiveMin then ' < ' else ' <= ' endif)
-			.concat(bound(parameter, constraint.min)))) endif)
+	else reject(parameter.name.concat(' is below ').concat(boundText(binding, parameter, constraint.min)),
+		violated(parameter, compared(binding, parameter, if constraint.inclusiveMin then ' < ' else ' <= ' endif, constraint.min))) endif)
 	->union(if constraint.max.oclIsUndefined() then Sequence{}
-	else reject(parameter, parameter.name.concat(' is above ').concat(bound(parameter, constraint.max)),
-		guarded(parameter, parameter.name.concat(if constraint.inclusiveMax then ' > ' else ' >= ' endif)
-			.concat(bound(parameter, constraint.max)))) endif) /]
+	else reject(parameter.name.concat(' is above ').concat(boundText(binding, parameter, constraint.max)),
+		violated(parameter, compared(binding, parameter, if constraint.inclusiveMax then ' > ' else ' >= ' endif, constraint.max))) endif)
+	->asSequence() /]
+
+[query public compared(binding : JavaBinding, parameter : Parameter, operator : String, value : Real) : String =
+	if not isBigNumber(elementType(binding, parameter))
+	then checkedValue(parameter).concat(operator).concat(bound(binding, parameter, value))
+	else 'new BigDecimal(String.valueOf('.concat(checkedValue(parameter)).concat(')).compareTo(new BigDecimal(')
+		.concat(javaString(value.toString())).concat('))').concat(operator).concat('0') endif /]
 
 [comment]
 A bound as the parameter's own type writes it: a whole number against an
-integral argument reads as 200, not as 200.0.
+integral argument reads as 200, not as 200.0 - and with an L where an int
+could not hold it.
 [/comment]
-[query public bound(parameter : Parameter, value : Real) : String =
-	if Sequence{'int', 'long', 'short', 'byte'}->includes(javaType(parameter.type))
-		and value.floor() = value
-	then value.floor().toString()
-	else value.toString() endif /]
+[query public boundText(binding : JavaBinding, parameter : Parameter, value : Real) : String =
+	if not isWhole(elementType(binding, parameter)) then value.toString()
+	else if value.floor() = value then value.floor().toString()
+	else value.toString() endif endif /]
 
-[query public enumerationCheck(parameter : Parameter, constraint : EnumerationConstraint) : Sequence(String) =
-	reject(parameter, parameter.name.concat(' is not one of the allowed values'),
-		guarded(parameter, '!List.of('
-			.concat(constraint.allowedValues->iterate(value : String; joined : String = '' |
-				if joined.size() = 0 then '"'.concat(value).concat('"')
-				else joined.concat(', "').concat(value).concat('"') endif))
-			.concat(').contains(').concat(parameter.name).concat(')'))) /]
+[query public bound(binding : JavaBinding, parameter : Parameter, value : Real) : String =
+	boundText(binding, parameter, value).concat(
+		if isWhole(elementType(binding, parameter)) and value.floor() = value
+			and (value > 2147483647 or value < -2147483648) then 'L' else '' endif) /]
+
+[query public enumerationCheck(binding : JavaBinding, parameter : Parameter, constraint : EnumerationConstraint) : Sequence(String) =
+	reject(parameter.name.concat(' is not one of the allowed values'),
+		violated(parameter, '!List.of('.concat(joinedStrings(constraint.allowedValues->asSequence()))
+			.concat(').contains(').concat(checkedText(binding, parameter)).concat(')'))) /]
 
 [query public sizeCheck(parameter : Parameter, constraint : CollectionSizeConstraint) : Sequence(String) =
-	(if constraint.minSize.oclIsUndefined() then Sequence{}
-	else reject(parameter, parameter.name.concat(' has fewer than ').concat(constraint.minSize.toString()).concat(' entries'),
-		guarded(parameter, parameter.name.concat('.size() < ').concat(constraint.minSize.toString()))) endif)
+	if parameter.upperBound = 1 then Sequence{}
+	else (if constraint.minSize.oclIsUndefined() then Sequence{}
+	else reject(parameter.name.concat(' has fewer than ').concat(constraint.minSize.toString()).concat(' entries'),
+		guarded(parameter, local(parameter).concat('.size() < ').concat(constraint.minSize.toString()))) endif)
 	->union(if constraint.maxSize.oclIsUndefined() then Sequence{}
-	else reject(parameter, parameter.name.concat(' has more than ').concat(constraint.maxSize.toString()).concat(' entries'),
-		guarded(parameter, parameter.name.concat('.size() > ').concat(constraint.maxSize.toString()))) endif) /]
+	else reject(parameter.name.concat(' has more than ').concat(constraint.maxSize.toString()).concat(' entries'),
+		guarded(parameter, local(parameter).concat('.size() > ').concat(constraint.maxSize.toString()))) endif)->asSequence() endif /]
 
 [comment]
 A check on a value that may be absent has to survive its absence: an optional
@@ -375,20 +613,17 @@ lines above if it was missing, so it needs no second guard.
 [/comment]
 [query public guarded(parameter : Parameter, test : String) : String =
 	if not parameter.optional then test
-	else parameter.name.concat(' != null && ').concat(test) endif /]
+	else local(parameter).concat(' != null && ').concat(test) endif /]
 
-[query public reject(parameter : Parameter, reason : String, test : String) : Sequence(String) =
+[query public reject(reason : String, test : String) : Sequence(String) =
 	Sequence{
 		'		if ('.concat(test).concat(') {'),
-		'			return Response.status(400).entity("'.concat(reason).concat('").build();'),
+		'			return Response.status(400).entity('.concat(javaString(reason)).concat(').build();'),
 		'		}'} /]
 
 [query public call(operationFlavor : RestOperationFlavor) : String =
 	operationFlavor.operation.name.concat('(')
-		.concat(operationFlavor.operation.parameters->sortedBy(p | p.index)
-			->iterate(parameter : Parameter; joined : String = '' |
-				if joined.size() = 0 then parameter.name else joined.concat(', ').concat(parameter.name) endif))
-		.concat(')') /]
+		.concat(joined(sorted(operationFlavor)->collect(p | local(p))->asSequence())).concat(')') /]
 
 [comment]
 The status a declared error travels as. Without a binding it is a 500 — the
@@ -401,38 +636,64 @@ error is still the error it is, it just has no status of its own.
 
 [comment]===================== imports =====================[/comment]
 
-[query public restImports(binding : JavaBinding, implementation : ServiceImplementation, flavor : RestFlavor) : Sequence(String) =
-	restOperations(flavor)->collect(o | 'jakarta.ws.rs.'.concat(httpMethod(o)))
-		->union(restOperations(flavor)->collect(o | o.parameterBindings)->flatten()
-			->collect(b | bindingImport(b)))
-		->union(if restOperations(flavor)->exists(o | o.produces->notEmpty())
-			then Sequence{'jakarta.ws.rs.Produces'} else Sequence{} endif)
-		->union(if restOperations(flavor)->exists(o | o.consumes->notEmpty())
-			then Sequence{'jakarta.ws.rs.Consumes'} else Sequence{} endif)
-		->union(if restOperations(flavor)->exists(o | o.operation.parameters
-				->exists(p | not p.defaultValue.oclIsUndefined()))
-			then Sequence{'jakarta.ws.rs.DefaultValue'} else Sequence{} endif)
-		->union(securityImports(implementation, flavor))
-		->union(if restOperations(flavor)->exists(o | isModelList(o.operation.returnValue))
-			then Sequence{'jakarta.ws.rs.core.GenericEntity'} else Sequence{} endif)
-		->union(flavorSlots(flavor)->collect(slot | qualifiedType(binding, slot)))
-		->union(if flavorSlots(flavor)->exists(slot | slot.upperBound <> 1)
-			then Sequence{'java.util.List'} else Sequence{} endif)
-		->select(i | i <> '')->asSet()->sortedBy(i | i) /]
-
-[query public restOperations(flavor : RestFlavor) : Sequence(RestOperationFlavor) =
-	flavor.operationFlavors->select(o | o.oclIsKindOf(RestOperationFlavor))
-		->collect(o | o.oclAsType(RestOperationFlavor))->asSequence() /]
-
 [comment]Every typed slot this resource names: the arguments it takes and the results it answers with.[/comment]
-[query public flavorSlots(flavor : RestFlavor) : Sequence(Parameter) =
-	restOperations(flavor)->collect(o | o.operation.parameters)
-		->union(restOperations(flavor)->collect(o | o.operation.returnValue)
-			->reject(slot | slot.oclIsUndefined()))
-		->asSequence() /]
+[query public flavorSlots(flavor : RestFlavor, service : ServiceInterface) : Sequence(Parameter) =
+	restOperations(flavor, service)->collect(o | slotsOf(o.operation))->flatten()->asSequence() /]
 
-[query public bindingImport(binding : RestParameterBinding) : String =
-	if binding.binding = ParameterBinding::PATH then 'jakarta.ws.rs.PathParam'
-	else if binding.binding = ParameterBinding::QUERY then 'jakarta.ws.rs.QueryParam'
-	else if binding.binding = ParameterBinding::HEADER then 'jakarta.ws.rs.HeaderParam'
-	else '' endif endif endif /]
+[query public flavorArguments(flavor : RestFlavor, service : ServiceInterface) : Sequence(Parameter) =
+	restOperations(flavor, service)->collect(o | o.operation.parameters)->flatten()->asSequence() /]
+
+[query public flavorAnswers(flavor : RestFlavor, service : ServiceInterface) : Sequence(Parameter) =
+	restOperations(flavor, service)->collect(o | o.operation.returnValue)->reject(s | s.oclIsUndefined())->asSequence() /]
+
+[query public places(flavor : RestFlavor, service : ServiceInterface) : Sequence(String) =
+	restOperations(flavor, service)->collect(o | o.operation.parameters->collect(p | placeOf(o, p)))->flatten()->asSequence() /]
+
+[query public importWhen(needed : Boolean, name : String) : Sequence(String) =
+	if needed then Sequence{name} else Sequence{} endif /]
+
+[query public restImports(binding : JavaBinding, flavor : RestFlavor, service : ServiceInterface) : Sequence(String) =
+	Sequence{'jakarta.ws.rs.Path', 'jakarta.ws.rs.core.Response',
+		'org.eclipse.fennec.services.common.UndeclaredFailures',
+		'org.osgi.service.component.annotations.Component',
+		'org.osgi.service.component.annotations.Reference',
+		'org.osgi.service.component.annotations.ServiceScope',
+		'org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName',
+		'org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsResource'}
+		->union(restOperations(flavor, service)->collect(o | 'jakarta.ws.rs.'.concat(httpMethod(o))))
+		->union(places(flavor, service)->reject(place | place = 'BODY')
+			->collect(place | 'jakarta.ws.rs.'.concat(annotationFor(place))))
+		->union(importWhen(restOperations(flavor, service)->exists(o | o.produces->notEmpty()), 'jakarta.ws.rs.Produces'))
+		->union(importWhen(restOperations(flavor, service)->exists(o | o.consumes->notEmpty()), 'jakarta.ws.rs.Consumes'))
+		->union(importWhen(restOperations(flavor, service)->exists(o | o.operation.parameters
+			->exists(p | placeOf(o, p) <> 'BODY' and not p.defaultValue.oclIsUndefined())), 'jakarta.ws.rs.DefaultValue'))
+		->union(importWhen(guardedByCallers(service, flavor),
+			'org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtensionSelect'))
+		->union(securityImports(service, flavor))
+		->union(flavorSlots(flavor, service)->collect(slot | qualifiedType(binding, slot)))
+		->union(restOperations(flavor, service)->collect(o | o.operation.exceptions)->flatten()
+			->collect(e | exceptionType(binding, e)))
+		->union(importWhen(flavorSlots(flavor, service)->exists(slot | slot.upperBound <> 1)
+			or flavorArguments(flavor, service)->exists(p | p.constraints->exists(c | c.oclIsKindOf(EnumerationConstraint))),
+			'java.util.List'))
+		->union(importWhen(restOperations(flavor, service)->exists(o | converted(binding, o)
+			->exists(p | textForm(binding, p) = 'enum')), 'java.util.Objects'))
+		->union(importWhen(flavorArguments(flavor, service)->exists(p | isBigNumber(elementType(binding, p))
+			and p.constraints->exists(c | c.oclIsKindOf(NumericRangeConstraint))), 'java.math.BigDecimal'))
+		->union(documentImports(binding, flavor, service))
+		->select(i | i <> '')->reject(i | isHere(binding, i))->asSet()->sortedBy(i | i)->asSequence() /]
+
+[query public documentImports(binding : JavaBinding, flavor : RestFlavor, service : ServiceInterface) : Sequence(String) =
+	(if not restOperations(flavor, service)->exists(o | bodyIsAnInvocation(o)) then Sequence{}
+		else Sequence{'jakarta.ws.rs.core.GenericType', 'org.eclipse.fennec.services.ServiceInvocation',
+			'org.eclipse.fennec.services.invocation.Invocations',
+			'org.eclipse.fennec.services.invocation.JavaValues'} endif)
+	->union(importWhen(flavorAnswers(flavor, service)->exists(s | s.upperBound <> 1 and not isModel(s)),
+		'org.eclipse.fennec.services.invocation.Invocations'))
+	->union(if not flavorAnswers(flavor, service)->exists(s | isModel(s)) then Sequence{}
+		else Sequence{'org.eclipse.fennec.services.invocation.ResultDocument',
+			'org.eclipse.fennec.services.xmi.codec.XmiBundle'} endif)
+	->union(if not flavorSlots(flavor, service)->exists(s | textForm(binding, s) = 'ecore') then Sequence{}
+		else Sequence{'org.eclipse.emf.ecore.EDataType', 'org.eclipse.emf.ecore.EcorePackage',
+			'org.eclipse.emf.ecore.util.EcoreUtil'} endif)
+	->asSequence() /]

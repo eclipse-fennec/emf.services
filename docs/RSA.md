@@ -253,6 +253,10 @@ admin and the topology manager, in an order that brings them up and
 takes them down safely. Before #109 a deployment wrote those nine by
 hand and had to keep several of their values in agreement.
 
+The REST whiteboard is configured for either implementation,
+osgitech.rest with Jersey or SJRWS. The bundles of the launch decide
+which one runs; the other configuration has no effect.
+
 Two values are worth knowing about:
 
 - **`public.url`** is derived from `http.port` and `context.path`

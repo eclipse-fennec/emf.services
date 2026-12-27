@@ -85,7 +85,30 @@ export async function providerToken(flavor: ServiceFlavor, operation: ServiceOpe
   throw new DdsrClientError(`'${operation.name}' is not called: the provider announces ${announced.join(', ')} as its`
     + ` audience, and this node shows a token of ${brokers.join(', ')} to its own broker. The provider has to name`
     + ' one audience of its own (audiences); a contract served beside the broker is called with the broker\'s token'
-    + ' when its address is under the client\'s brokerUrl');
+    + ' when the path of its address is under the one of the client\'s brokerUrl');
+}
+
+/**
+ * Where a call goes: to the announced address, but for a contract that
+ * asks for the token of this node's own broker, and for no other, to that
+ * broker itself. A broker announces its public address, and a node beside
+ * it may use another one; the token must not follow whatever address a
+ * document names. The twin of the Java `RestTransport.addressOf`.
+ */
+export function atOwnBroker(url: string, flavor: ServiceFlavor, brokerUrl: string,
+  tokens: TokenSupplier | undefined): string {
+  const audiences = toArray<string>(bearerScheme(flavor)?.audiences).map(audience => audience?.trim());
+  const brokers = tokens?.brokerAudiences?.() ?? [];
+  if (audiences.length === 0 || !audiences.every(audience => brokers.includes(audience))) {
+    return url;
+  }
+  try {
+    const announced = new URL(url);
+    const here = new URL(brokerUrl).origin + announced.pathname + announced.search;
+    return isUnderBroker(here, brokerUrl) ? here : url;
+  } catch {
+    return url;
+  }
 }
 
 /**

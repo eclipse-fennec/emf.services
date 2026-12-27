@@ -622,8 +622,11 @@ without a token. A provider therefore needs an audience of its own.
 The contracts served beside the broker (`Tags`, `Conditions`) carry the
 broker's audience. They are called with the broker's token, by address:
 the REST clients send it to what lies under their `broker.url`
-(`brokerUrl`) and to nothing else. So the address the broker announces
-(`DDSR_PUBLIC_URL`) has to be the one its clients are configured with.
+(`brokerUrl`) and to nothing else. The broker may announce them under
+another address (`DDSR_PUBLIC_URL`) than the one a client is configured
+with, say behind a gateway: a call that asks for the broker's token then
+goes to the client's own broker, with the announced path. So the path has
+to be the same at both addresses; host, port and scheme may differ.
 
 **RSA** (§6, now built). `JavaContracts` turns `@RolesAllowed` /
 `@PermitAll` on the interface and its methods into the contract's

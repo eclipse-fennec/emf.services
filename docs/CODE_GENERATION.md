@@ -121,12 +121,12 @@ for the neutral names `promise` and `stream`:
 <typeMappings neutralType="promise" target="org.osgi.util.promise.Promise"/>
 ```
 
-A generated resource answers a list of model objects as a
-`GenericEntity<List<Person>>`. In a launch with
-`org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard` that is one
-document with a root for each value, as the generic distribution writes
-it. A list of values that are no models has no writer there; serve such
-a contract with the generic distribution.
+A generated resource answers a list as the generic distribution does:
+model objects as one document with a root for each, other values as a
+`ServiceInvocationResult`. A launch needs
+`org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard` for that.
+A failure the contract does not declare is a 500 with a number; the reason
+is in the provider's log under that number.
 
 Generated code states the signature; what carries it is the transport.
 A stream that comes back travels over every transport, in both

@@ -427,6 +427,12 @@ replaced, and when a service arrives that was not there before. When the
 contract is no longer served, the receivers are told and their streams
 complete.
 
+Nobody holds back a broadcast, so the messaging broker queues for a
+receiver that reads slowly, and a full queue loses messages without a
+word to either side (Mosquitto: `max_queued_messages`, 1000 by default).
+Where every value counts, raise that limit or make it a `STREAM`, whose
+provider never sends further ahead than the reader has room.
+
 The service behind a contract is taken from the registry once and used
 for all calls until it goes or a higher ranked one comes; a component of
 prototype scope is one instance per contract, not one per call. An

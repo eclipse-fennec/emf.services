@@ -14,12 +14,15 @@
 package org.eclipse.fennec.services.broker.core.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -307,6 +310,78 @@ class EventDeliveryTest {
 				.isEqualTo(EventDelivery.CAPACITY * 10);
 	}
 
+	@Test
+	@DisplayName("an error out of a sink does not end the delivery either")
+	void anErrorDoesNotStopDelivery() {
+		List<ServiceEventType> seen = Collections.synchronizedList(new ArrayList<>());
+		delivery = new EventDelivery(e -> {
+			if (e.getType() == ServiceEventType.MODIFIED) {
+				throw new NoClassDefFoundError("a bundle that is being stopped");
+			}
+			seen.add(e.getType());
+		});
+
+		delivery.submit(event(ServiceEventType.MODIFIED));
+		delivery.submit(event(ServiceEventType.REGISTERED));
+		delivery.awaitIdle();
+
+		assertThat(seen).containsExactly(ServiceEventType.REGISTERED);
+	}
+
+	@Test
+	@DisplayName("a stop ends, however long a subscriber takes")
+	void closingHasALimit() {
+		CountDownLatch never = new CountDownLatch(1);
+		AtomicInteger received = new AtomicInteger();
+		delivery = new EventDelivery(e -> {
+			received.incrementAndGet();
+			await(never);
+		});
+		for (int i = 0; i < 50; i++) {
+			delivery.submit(event(ServiceEventType.REGISTERED));
+		}
+
+		assertTimeoutPreemptively(Duration.ofSeconds(15), () -> delivery.close());
+
+		assertThat(received).as("what waited was given up, not hurried through").hasValue(1);
+	}
+
+	@Test
+	@DisplayName("every sink hears of an event and of a loss, whatever the others do")
+	void sinksAreIsolatedFromEachOther() {
+		EventSinks sinks = new EventSinks();
+		List<String> calls = new ArrayList<>();
+		sinks.add(new EventSink() {
+
+			@Override
+			public void publish(ServiceEvent event) {
+				throw new NoClassDefFoundError("a bundle that is being stopped");
+			}
+
+			@Override
+			public void resyncRequired() {
+				throw new IllegalStateException("not now");
+			}
+		});
+		sinks.add(new EventSink() {
+
+			@Override
+			public void publish(ServiceEvent event) {
+				calls.add("publish");
+			}
+
+			@Override
+			public void resyncRequired() {
+				calls.add("resync");
+			}
+		});
+
+		sinks.publish(event(ServiceEventType.REGISTERED));
+		sinks.resyncRequired();
+
+		assertThat(calls).containsExactly("publish", "resync");
+	}
+
 	// ------------------------------------------------------------------
 	// Saying that something was lost
 	// ------------------------------------------------------------------
@@ -343,8 +418,13 @@ class EventDeliveryTest {
 		}
 		release.countDown();
 		delivery.awaitIdle();
+		delivery.submit(event(ServiceEventType.MODIFIED));
+		delivery.awaitIdle();
 
 		assertThat(calls).contains("resync");
+		assertThat(calls.indexOf("resync"))
+				.as("and AFTER everything that is older than the loss, which would undo what was read")
+				.isEqualTo(EventDelivery.CAPACITY + 1);
 		assertThat(calls.indexOf("resync"))
 				.as("the warning comes BEFORE the next event: re-read, then apply what follows")
 				.isLessThan(calls.lastIndexOf("publish"));
@@ -355,7 +435,7 @@ class EventDeliveryTest {
 	void theSinkIsToldOncePerLoss() throws InterruptedException {
 		CountDownLatch inSink = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
-		java.util.concurrent.atomic.AtomicInteger resyncs = new java.util.concurrent.atomic.AtomicInteger();
+		AtomicInteger resyncs = new AtomicInteger();
 		delivery = new EventDelivery(new EventSink() {
 
 			private boolean first = true;
@@ -389,7 +469,7 @@ class EventDeliveryTest {
 	@Test
 	@DisplayName("nothing lost, nothing said")
 	void aHealthyDeliveryNeverAsksForAResync() {
-		java.util.concurrent.atomic.AtomicInteger resyncs = new java.util.concurrent.atomic.AtomicInteger();
+		AtomicInteger resyncs = new AtomicInteger();
 		delivery = new EventDelivery(new EventSink() {
 
 			@Override

@@ -81,8 +81,8 @@ public final class MqttEventTransport implements EventSink {
 		String broker_url() default "tcp://localhost:1883";
 
 		@AttributeDefinition(name = "Topic prefix",
-				description = "Events are published to <prefix>/<interface>. Given the way MQTT writes "
-						+ "it; on AMQP the same prefix is a routing key, ddsr.events.<interface>.")
+				description = "The one channel all events are published on. Given the way MQTT writes it; "
+						+ "on AMQP it is a routing key, ddsr.events.")
 		String topic_prefix() default "ddsr/events";
 
 		@AttributeDefinition(name = "MQTT version", required = false,
@@ -165,9 +165,9 @@ public final class MqttEventTransport implements EventSink {
 
 	private final BundleContext context;
 
-	private MessagingLink link;
+	private volatile MessagingLink link;
 
-	private MqttEventSink sink;
+	private volatile MqttEventSink sink;
 
 	private ServiceRegistration<EventSink> registration;
 
@@ -209,7 +209,17 @@ public final class MqttEventTransport implements EventSink {
 		// nothing. It stays registered through a later loss — the link
 		// reconnects on its own, and what could not be sent meanwhile is a
 		// resync the sink owes its subscribers.
-		link.onConnected(again -> register(config));
+		MqttEventSink connected = sink;
+		link.onConnected(again -> {
+			register(config);
+			// On a thread of its own: this one brings the connection up, and a
+			// publish waits for it.
+			Thread.ofVirtual().name("ddsr-event-resync").start(again ? connected::sendPendingResync
+					// The broker is new to its subscribers: every reference they
+					// hold is from the run before, and unlike a stream over HTTP
+					// their connection did not break.
+					: connected::resyncRequired);
+		});
 		// Gave up on the broker (#297): the broker no longer counts on this
 		// sink — nobody hears its events — and the runtime service shows
 		// the link as given up.
@@ -299,6 +309,15 @@ public final class MqttEventTransport implements EventSink {
 		MqttEventSink current = sink;
 		if (current != null) {
 			current.publish(event);
+		}
+	}
+
+	/** Lost before it came here, in the broker's own queue. */
+	@Override
+	public void resyncRequired() {
+		MqttEventSink current = sink;
+		if (current != null) {
+			current.resyncRequired();
 		}
 	}
 

@@ -157,8 +157,10 @@ public final class MqttEventSink implements EventSink {
 		sendPendingResync();
 	}
 
-	private void sendPendingResync() {
-		if (!pendingResync.get()) {
+	/** Says it if it is owed; called again when there is a connection again. */
+	void sendPendingResync() {
+		// Taken before the attempt: what is lost meanwhile is owed anew.
+		if (!pendingResync.getAndSet(false)) {
 			return;
 		}
 		String topic = channels.spell(topicPrefix);
@@ -167,11 +169,11 @@ public final class MqttEventSink implements EventSink {
 			// takes a fresh snapshot and goes on listening (#124, #252).
 			publisher.publish(topic, new CloudEventCodec.Message(
 					CloudEvents.newEnvelope(CloudEvents.TYPE_BROADCAST_END, eventSource, null), null));
-			pendingResync.set(false);
 			LOG.info("[DDSR-MQTT] told subscribers on " + topic + " to take a fresh snapshot");
 		} catch (Exception stillFailing) {
+			pendingResync.set(true);
 			LOG.fine(() -> "[DDSR-MQTT] still cannot signal a resync on " + topic
-					+ ", will retry before the next event: " + stillFailing);
+					+ ", will retry before the next event or with the next connection: " + stillFailing);
 		}
 	}
 

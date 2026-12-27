@@ -299,6 +299,28 @@ class MqttEventSinkTest {
 	// ------------------------------------------------------------------
 
 	@Test
+	@DisplayName("a debt is paid with the next connection, whether an event follows or not")
+	void aDebtIsPaidWithTheNextConnection() {
+		AtomicBoolean broken = new AtomicBoolean(true);
+		MqttEventSink sink = new MqttEventSink((topic, payload) -> {
+			if (broken.get()) {
+				throw new IllegalStateException("broker unreachable");
+			}
+			sent.add(new Published(topic, wire(payload)));
+		}, lookup, new ResourceSetObjects(), "ddsr/events", "/test/broker");
+		sink.publish(registered("ref-1", "Payment"));
+		sink.sendPendingResync();
+		assertThat(sink.owesResync()).isTrue();
+
+		broken.set(false);
+		sink.sendPendingResync();
+		sink.sendPendingResync();
+
+		assertThat(sent).hasSize(1);
+		assertThat(sink.owesResync()).isFalse();
+	}
+
+	@Test
 	@DisplayName("a publish that failed is not just logged — the subscribers get told to re-read")
 	void aFailedPublishOwesAResync() {
 		AtomicBoolean broken = new AtomicBoolean(true);

@@ -176,8 +176,10 @@ on the messaging broker — so what was published while it was away is
 gone, and the Java client takes a fresh snapshot each time the
 subscription is in place again, the first time included. The publisher
 keeps its sink registered through a loss of its own: an event it could
-not send is a `broadcast.end` it owes, sent before the next one that
-gets through.
+not send is a `broadcast.end` it owes, sent as soon as the connection is
+back. It sends one with its first connection too: after a restart of the
+broker all reference ids are new, and the subscribers' own connection to
+the messaging broker did not break to tell them.
 
 The subscriber takes `ddsr/events/#` — the whole subtree — because the
 `EventSource` contract carries no interest set. It works, and it moves

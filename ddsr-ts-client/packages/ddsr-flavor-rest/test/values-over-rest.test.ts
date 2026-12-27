@@ -139,6 +139,20 @@ describe('an argument over REST arrives, or the call is refused', () => {
     expect(seen[0].body).toContain('ServiceInvocation');
   });
 
+  it('the only model argument no binding places is the body, one or several', async () => {
+    const names = (them: ServiceProvider | ServiceProvider[], why: string) =>
+      `${[them].flat().map(one => one.name).join()} ${why}`;
+    for (const many of [false, true]) {
+      const parts = serving('/a', [{ name: 'them', model: true, many }, { name: 'why', type: 'string' }],
+        { type: 'string' });
+      const seen: DispatchRequest[] = [];
+      const fetchFn = through(parts.flavor, { ask: many ? names as never : (() => 'one') }, seen);
+      expect(await call(parts, { them: many ? [provider('a'), provider('b')] : provider('a'), why: 'so' }, { fetchFn }))
+        .toBe(many ? 'a,b so' : 'one');
+      expect(String(seen[0].body).includes('ServiceInvocation')).toBe(many);
+    }
+  });
+
   it('one model object bound to the body stays the document it was', async () => {
     const parts = serving('/a', [{ name: 'it', model: true, at: ParameterBinding.BODY }], { type: 'string' });
     const seen: DispatchRequest[] = [];

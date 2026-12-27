@@ -15,7 +15,7 @@ import type { Parameter, RestFlavor, RestOperationFlavor, RestParameterBinding, 
 import { HttpMethod, ParameterBinding } from '@ddsr/model';
 import type { EObject } from '@emfts/core';
 import { DdsrClientError, encodeInvocation, isEObject, literalOf, serializeToXmi, toArray } from '@ddsr/client';
-import { bodyIsAnInvocation, boundParameter, wireNameOf } from './placement.js';
+import { bodyIsAnInvocation, boundParameter, unboundBodyParameter, wireNameOf } from './placement.js';
 
 export interface RestRequest {
   url: string;
@@ -161,7 +161,13 @@ function place(params: Record<string, unknown>, operation: ServiceOperation, opF
   const bindings = toArray<RestParameterBinding>(opFlavor.parameterBindings)
     .map(binding => ({ binding, name: boundParameter(binding, contract)?.name }));
 
+  const unboundBody = unboundBodyParameter(opFlavor, contract)?.name;
+
   for (const [name, value] of Object.entries(params)) {
+    if (name === unboundBody) {
+      placed.body[name] = value;
+      continue;
+    }
     const type = declared.find(p => p.name === name)?.type;
     const binding = bindings.find(b => b.name === name)?.binding;
     if (!binding) {

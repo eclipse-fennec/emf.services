@@ -23,12 +23,10 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
-import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
-import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
@@ -44,7 +42,7 @@ import jakarta.ws.rs.core.Response;
  * the wire as the broker's {@code /consumers} resource has them — one
  * idempotent full replace, the acquisitions as id-only reference roots
  * (ACQUISITION.md §4). A session is the consumer's, not a tag's, so it is
- * handed through unchanged; what the facade asks is the role.
+ * handed through unchanged; the role is asked by {@link TagFacade}.
  */
 final class ScopedSessions {
 
@@ -58,10 +56,6 @@ final class ScopedSessions {
 	}
 
 	Response put(String consumerId, InputStream entity) throws IOException {
-		Response refused = refusal();
-		if (refused != null) {
-			return refused;
-		}
 		XmiBundle bundle;
 		try {
 			bundle = XmiCodec.readBundle(new ByteArrayInputStream(WireBody.readFully(entity)), resourceSets);
@@ -91,10 +85,6 @@ final class ScopedSessions {
 	}
 
 	Response get(String consumerId) {
-		Response refused = refusal();
-		if (refused != null) {
-			return refused;
-		}
 		return sessions.getSession(consumerId).map(snapshot -> {
 			List<EObject> roots = new ArrayList<>();
 			roots.add(snapshot.session());
@@ -108,17 +98,7 @@ final class ScopedSessions {
 	}
 
 	Response delete(String consumerId) {
-		Response refused = refusal();
-		return refused != null ? refused : answer(sessions.deleteSession(consumerId));
-	}
-
-	/** {@code null} when the caller may go on: no principal is mode none, a principal needs the role. */
-	private static Response refusal() {
-		Principal caller = CallPrincipal.current();
-		if (caller == null || caller.getScopes().contains(TagFacade.ROLE)) {
-			return null;
-		}
-		return Response.status(Response.Status.FORBIDDEN).entity("this needs " + TagFacade.ROLE).build();
+		return answer(sessions.deleteSession(consumerId));
 	}
 
 	private static Response answer(Diagnostic diagnostic) {

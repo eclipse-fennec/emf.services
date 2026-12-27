@@ -15,6 +15,7 @@
 package org.eclipse.fennec.tags.ddsr;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -42,6 +43,10 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.broker.core.exception.CatalogEntryNotFound;
+import org.eclipse.fennec.services.fingerprint.ServiceDescriptionFingerprint;
+import org.eclipse.fennec.services.fingerprint.ServiceImplementationFingerprint;
+import org.eclipse.fennec.services.provider.rest.RestDispatcher;
 import org.eclipse.fennec.tags.TagRegistry;
 import org.eclipse.fennec.tags.TagsFactory;
 import org.eclipse.fennec.tags.TagsPackage;
@@ -152,13 +157,18 @@ class FacadeTest {
 	void aTagShowsWhatItsImplementationsOrContractsCarry() {
 		Visibility card = Visibility.under(tags, "payment");
 
-		assertThat(card.implementation("card", "Payment")).isTrue();
-		assertThat(card.implementation("paypal", "Payment")).isFalse();
-		assertThat(card.contract("BrokerLookup")).as("the broker's own consumer contracts are always there").isTrue();
+		assertThat(shown(card, provider("card", "Payment"))).containsExactly("Payment");
+		assertThat(shown(card, provider("paypal", "Payment"))).isEmpty();
+		assertThat(shown(card, provider("ddsr-broker", "BrokerLookup")))
+				.as("the broker's own consumer contracts are always there").containsExactly("BrokerLookup");
 
 		tags.assign("payment", "contract", "Payment");
-		assertThat(Visibility.under(tags, "payment").implementation("paypal", "Payment"))
-				.as("a tagged contract shows every implementation of it").isTrue();
+		assertThat(shown(Visibility.under(tags, "payment"), provider("paypal", "Payment")))
+				.as("a tagged contract shows every implementation of it").containsExactly("Payment");
+	}
+
+	private static Set<String> shown(Visibility visible, ServiceProvider provider) {
+		return ScopedLookup.names(visible.contractsOf(provider.getImplementations().get(0)));
 	}
 
 	@Test
@@ -284,6 +294,11 @@ class FacadeTest {
 		public RemoteServiceRegistry listCatalog() {
 			return registry;
 		}
+
+		public ServiceInterface getCatalogEntry(String name, String fingerprint) {
+			return registry.getCatalog().stream().filter(entry -> name.equals(entry.getName()) && (fingerprint == null
+					|| fingerprint.equals(ServiceDescriptionFingerprint.fingerprint(entry)))).reduce((a, b) -> b).get();
+		}
 	}
 
 	@Test
@@ -365,5 +380,145 @@ class FacadeTest {
 		assertThat(boundOperations(shown)).containsExactly("ofPayment");
 		assertThat(card.getImplementations().get(0).getServiceInterfaces())
 				.as("the event every receiver shares is untouched").hasSize(2);
+	}
+
+	// ------------------------------------------------------------ versions
+
+	/** A provider with two versions of one implementation, the second tagged by itself. */
+	private static ServiceProvider twoVersions() {
+		ServiceProvider provider = provider("shop", "Payment");
+		ServiceImplementation first = provider.getImplementations().get(0);
+		first.setVersion("1.0.0");
+		ServiceImplementation second = F.createServiceImplementation();
+		second.setName(first.getName());
+		second.setVersion("2.0.0");
+		second.getServiceInterfaces().add(first.getServiceInterfaces().get(0));
+		second.getTags().add("open");
+		second.setReplaces(first);
+		provider.getImplementations().add(second);
+		return provider;
+	}
+
+	@Test
+	void aTagOfOneVersionShowsOnlyThatVersion() throws Throwable {
+		tags.putTag(null, "open", null, null, true);
+		ServiceProvider shop = twoVersions();
+		LocalServiceRegistry found = F.createLocalServiceRegistry();
+		found.getProviders().add(shop);
+		for (ServiceImplementation implementation : shop.getImplementations()) {
+			ServiceReference reference = F.createServiceReference();
+			reference.setId("ref-" + implementation.getVersion());
+			reference.setProvider(shop);
+			StringProperty im1 = F.createStringProperty();
+			im1.setName("ddsr.impl.fingerprint");
+			im1.setValue(ServiceImplementationFingerprint.fingerprint(implementation));
+			reference.getProperties().add(im1);
+			found.getReferences().add(reference);
+		}
+
+		LocalServiceRegistry answer = new ScopedLookup(() -> new LookupOf(found), tags, "open",
+				ConcurrentHashMap.newKeySet()).getServiceReferences("Payment", null, null, null, null);
+
+		assertThat(answer.getReferences()).extracting(ServiceReference::getId).containsExactly("ref-2.0.0");
+		assertThat(answer.getProviders().get(0).getImplementations()).extracting(ServiceImplementation::getVersion)
+				.containsExactly("2.0.0");
+	}
+
+	/** Answers one prepared document. */
+	public record LookupOf(LocalServiceRegistry answer) {
+
+		public LocalServiceRegistry getServiceReferences(String interfaceName, String filter, String flavors,
+				String consumerId, String fingerprint) {
+			return answer;
+		}
+	}
+
+	@Test
+	void aVersionThatIsNotShownIsNotReferredTo() throws Throwable {
+		tags.putTag(null, "open", null, null, true);
+		FakeCatalog broker = new FakeCatalog();
+		ServiceProvider shop = twoVersions();
+		broker.registry.getCatalog().add(shop.getImplementations().get(0).getServiceInterfaces().get(0));
+		broker.registry.getProviders().add(shop);
+		broker.registry.getImplementations().addAll(shop.getImplementations());
+
+		RemoteServiceRegistry seen = new ScopedCatalog(() -> broker, tags, "open").listCatalog();
+
+		assertThat(seen.getImplementations()).extracting(ServiceImplementation::getVersion).containsExactly("2.0.0");
+		assertThat(seen.getImplementations().get(0).getReplaces()).as("it is not in this document").isNull();
+		assertThat(shop.getImplementations().get(1).getReplaces()).as("the broker's own is untouched").isNotNull();
+	}
+
+	@Test
+	void aContractIsShownInTheVersionTheTagCovers() throws Throwable {
+		tags.putTag(null, "open", null, null, true);
+		FakeCatalog broker = new FakeCatalog();
+		ServiceInterface closed = F.createServiceInterface();
+		closed.setName("Plan");
+		closed.setVersion("1.0.0");
+		ServiceInterface open = F.createServiceInterface();
+		open.setName("Plan");
+		open.setVersion("2.0.0");
+		open.getTags().add("open");
+		broker.registry.getCatalog().addAll(List.of(open, closed));
+		ScopedCatalog catalog = new ScopedCatalog(() -> broker, tags, "open");
+
+		assertThat(catalog.listCatalog().getCatalog()).extracting(ServiceInterface::getVersion).containsExactly("2.0.0");
+		assertThat(catalog.getCatalogEntry("Plan", null).getVersion()).as("the one that is shown").isEqualTo("2.0.0");
+		assertThatThrownBy(() -> catalog.getCatalogEntry("Plan", ServiceDescriptionFingerprint.fingerprint(closed)))
+				.isInstanceOf(CatalogEntryNotFound.class);
+	}
+
+	// -------------------------------------------------------------- scopes
+
+	private final List<String> built = new ArrayList<>();
+
+	private TagScopes scopes() {
+		TagScopes scopes = new TagScopes(tags, (api, tag, shown) -> {
+			built.add(tag + " " + api);
+			return RestDispatcher.serving(F.createRestFlavor(), new Object(), tag, null, "none");
+		});
+		tags.onChange(scopes::changed);
+		return scopes;
+	}
+
+	@Test
+	void aDispatcherIsKeptOnlyForAPathATagHas() {
+		TagScopes scopes = scopes();
+
+		assertThat(scopes.dispatcher("payment/card", "references")).isSameAs(scopes.dispatcher("/payment/card/", "references"));
+		for (int i = 0; i < 100; i++) {
+			assertThat(scopes.dispatcher("nowhere/" + i, "references")).isNotNull();
+			assertThat(scopes.dispatcher("nowhere/" + i, "events")).isSameAs(scopes.dispatcher("elsewhere", "events"));
+		}
+
+		assertThat(scopes.size()).isEqualTo(1);
+		assertThat(built).filteredOn(one -> one.endsWith("events")).as("one stream for all of them").hasSize(1);
+	}
+
+	@Test
+	void whatIsKeptForATagGoesWithIt() {
+		TagScopes scopes = scopes();
+		RestDispatcher before = scopes.dispatcher("payment/card", "events");
+		scopes.dispatcher("payment", "references");
+
+		tags.moveTag("payment/card", "payment", "cards");
+		assertThat(scopes.dispatcher("payment/card", "events")).as("the former path still names it").isSameAs(before);
+
+		tags.removeTag("payment/cards");
+		assertThat(scopes.size()).isEqualTo(1);
+		assertThat(scopes.dispatcher("payment/card", "events")).isNotSameAs(before);
+	}
+
+	@Test
+	void whoWaitsForATagIsServedAnewWhenItIsMade() {
+		TagScopes scopes = scopes();
+		RestDispatcher waiting = scopes.dispatcher("later", "events");
+
+		tags.putTag(null, "later", null, null, false);
+
+		assertThat(scopes.dispatcher("later", "events")).isNotSameAs(waiting);
+		assertThat(scopes.dispatcher("still/later", "events")).isNotSameAs(waiting);
+		assertThat(scopes.size()).isEqualTo(1);
 	}
 }

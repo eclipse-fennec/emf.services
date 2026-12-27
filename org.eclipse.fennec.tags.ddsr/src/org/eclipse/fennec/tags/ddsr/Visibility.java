@@ -13,15 +13,13 @@
 
 package org.eclipse.fennec.tags.ddsr;
 
-import java.util.HashSet;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServiceProvider;
-import org.eclipse.fennec.tags.MatchMode;
 import org.eclipse.fennec.tags.service.TagService;
+import org.eclipse.fennec.tags.service.TagSubjects.Subject;
 
 /**
  * What a caller of the facade under one tag may see (#279): a
@@ -30,47 +28,46 @@ import org.eclipse.fennec.tags.service.TagService;
  * provider or rule. The broker's own consumer contracts are always
  * visible: they are how the caller reaches the facade at all.
  *
- * <p>Taken once per request: the tags are worked out when a query asks,
- * so this is a snapshot of that moment.
+ * <p>Judged by the document at hand, not by a name: two versions of an
+ * implementation may carry different tags, and each is seen where its own
+ * are.
  */
 final class Visibility {
 
 	/** The broker contracts a consumer needs to find the facade itself. */
 	static final Set<String> INFRASTRUCTURE = Set.of("BrokerLookup", "BrokerEvents", "BrokerCatalog");
 
-	private final Set<String> contracts;
+	private final TagService tags;
 
-	private final Set<String> implementations;
+	private final String tag;
 
-	private Visibility(Set<String> contracts, Set<String> implementations) {
-		this.contracts = contracts;
-		this.implementations = implementations;
+	private Visibility(TagService tags, String tag) {
+		this.tags = tags;
+		this.tag = tag;
 	}
 
 	static Visibility under(TagService tags, String tag) {
-		List<String> path = List.of(tag);
-		return new Visibility(new HashSet<>(tags.find(path, MatchMode.ANY, DdsrTagSubjects.CONTRACT)),
-				new HashSet<>(tags.find(path, MatchMode.ANY, DdsrTagSubjects.IMPLEMENTATION)));
+		return new Visibility(tags, tag);
 	}
 
 	/** Whether a contract, and everything that implements it, is visible. */
-	boolean contract(String name) {
-		return name != null && (INFRASTRUCTURE.contains(name) || contracts.contains(name));
+	boolean contract(ServiceInterface contract) {
+		return contract.getName() != null && (INFRASTRUCTURE.contains(contract.getName())
+				|| tags.carries(tag, DdsrTagSubjects.subject(contract)));
 	}
 
-	/** Whether a provider's implementation of a contract is visible. */
-	boolean implementation(String provider, String contract) {
-		return contract(contract) || implementations.contains(DdsrTagSubjects.keyOf(provider, contract));
-	}
-
-	/** Whether an implementation is visible for any contract it serves. */
-	boolean implementation(ServiceImplementation implementation) {
-		String provider = implementation.eContainer() instanceof ServiceProvider owner ? owner.getName() : null;
+	/**
+	 * The contracts an implementation is visible for, of those it serves;
+	 * empty when it is not visible at all.
+	 */
+	Set<ServiceInterface> contractsOf(ServiceImplementation implementation) {
+		Set<ServiceInterface> visible = new LinkedHashSet<>();
 		for (ServiceInterface contract : implementation.getServiceInterfaces()) {
-			if (provider != null && implementation(provider, contract.getName())) {
-				return true;
+			Subject subject = DdsrTagSubjects.subject(implementation, contract);
+			if (contract(contract) || subject != null && tags.carries(tag, subject)) {
+				visible.add(contract);
 			}
 		}
-		return false;
+		return visible;
 	}
 }

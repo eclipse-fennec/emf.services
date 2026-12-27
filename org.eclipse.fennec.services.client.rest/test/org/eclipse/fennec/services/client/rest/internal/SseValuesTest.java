@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** A stream read from Server-Sent Events, as the subscriber asks for it (#252). */
 class SseValuesTest {
@@ -94,7 +95,11 @@ class SseValuesTest {
 	}
 
 	private static SseValues over(InputStream body, AtomicBoolean closed) {
-		return new SseValues("readings", () -> new SseValues.Opened(body, () -> closed.set(true)), STRINGS);
+		return over(body, closed, new SseValues.Streams());
+	}
+
+	private static SseValues over(InputStream body, AtomicBoolean closed, SseValues.Streams streams) {
+		return new SseValues("readings", streams, 0, () -> new SseValues.Opened(body, () -> closed.set(true)), STRINGS);
 	}
 
 	@Test
@@ -213,15 +218,155 @@ class SseValuesTest {
 
 		recorder.subscription.get().cancel();
 
-		assertThat(closed).isTrue();
+		await(closed);
 		assertThat(recorder.ended).as("a cancelled stream tells its subscriber nothing more").isNotDone();
+	}
+
+	private static void await(AtomicBoolean closed) throws InterruptedException {
+		for (int i = 0; i < 500 && !closed.get(); i++) {
+			Thread.sleep(10);
+		}
+		assertThat(closed).isTrue();
+	}
+
+	/** A body the JDK would close only when the read that waits in it is through. */
+	private static final class Silent extends InputStream {
+
+		final CountDownLatch reading = new CountDownLatch(1);
+
+		final CountDownLatch nextByte = new CountDownLatch(1);
+
+		@Override
+		public int read() throws IOException {
+			reading.countDown();
+			hold();
+			return -1;
+		}
+
+		@Override
+		public void close() throws IOException {
+			hold();
+		}
+
+		private void hold() throws IOException {
+			try {
+				nextByte.await();
+			} catch (InterruptedException interrupted) {
+				throw new IOException(interrupted);
+			}
+		}
+	}
+
+	@Test
+	@Timeout(10)
+	void cancellingDoesNotWaitForTheProvider() throws Exception {
+		Silent body = new Silent();
+		AtomicBoolean closed = new AtomicBoolean();
+		Recorder recorder = new Recorder();
+		over(body, closed).subscribe(recorder);
+		assertThat(body.reading.await(5, TimeUnit.SECONDS)).isTrue();
+
+		recorder.subscription.get().cancel();
+
+		assertThat(closed).as("the caller is back before the connection is closed").isFalse();
+		body.nextByte.countDown();
+		await(closed);
+	}
+
+	@Test
+	void anInvokerThatGoesEndsItsStreams() throws Exception {
+		SseValues.Streams streams = new SseValues.Streams();
+		String values = events(value("1"), value("2"), value("3"));
+		Recorder waiting = new Recorder();
+		over(new ByteArrayInputStream(values.getBytes(UTF_8)), new AtomicBoolean(), streams).subscribe(waiting);
+		waiting.subscription.get().request(1);
+		assertThat(waiting.first.await(5, TimeUnit.SECONDS)).isTrue();
+
+		streams.close();
+
+		assertThat(waiting.ended.get(5, TimeUnit.SECONDS)).isInstanceOf(DdsrException.class)
+				.hasMessageContaining("this node stopped");
+		assertThat(waiting.values).containsExactly("1");
+
+		Recorder late = new Recorder();
+		over(new ByteArrayInputStream(values.getBytes(UTF_8)), new AtomicBoolean(), streams).subscribe(late);
+		assertThat(late.ended.get(5, TimeUnit.SECONDS)).as("asked for afterwards").isInstanceOf(DdsrException.class);
+	}
+
+	@Test
+	void askingForNoValuesIsToldToTheSubscriber() throws Exception {
+		Recorder recorder = new Recorder();
+		over(new ByteArrayInputStream(value("1").getBytes(UTF_8)), new AtomicBoolean()).subscribe(recorder);
+
+		recorder.subscription.get().request(0);
+
+		assertThat(recorder.ended.get(5, TimeUnit.SECONDS)).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void aCallCancelledBeforehandIsNotSent() throws Exception {
+		AtomicBoolean sent = new AtomicBoolean();
+		CountDownLatch gone = new CountDownLatch(1);
+		SseValues.Streams streams = new SseValues.Streams();
+		new SseValues("readings", streams, 0, () -> {
+			sent.set(true);
+			throw new IllegalStateException();
+		}, STRINGS).subscribe(new Flow.Subscriber<>() {
+
+			@Override
+			public void onSubscribe(Flow.Subscription subscription) {
+				subscription.cancel();
+				gone.countDown();
+			}
+
+			@Override
+			public void onNext(Object item) {
+			}
+
+			@Override
+			public void onError(Throwable throwable) {
+			}
+
+			@Override
+			public void onComplete() {
+			}
+		});
+		assertThat(gone.await(5, TimeUnit.SECONDS)).isTrue();
+		for (Thread thread : Thread.getAllStackTraces().keySet()) {
+			if (thread.getName().equals("ddsr-rest-stream-readings")) {
+				thread.join(5000);
+			}
+		}
+
+		assertThat(sent).isFalse();
+	}
+
+	@Test
+	void aValueWithoutEndIsGivenUp() throws Exception {
+		InputStream endless = new InputStream() {
+
+			private final byte[] start = "data: ".getBytes(UTF_8);
+
+			private int at;
+
+			@Override
+			public int read() {
+				return at < start.length ? start[at++] : 'x';
+			}
+		};
+		Recorder recorder = new Recorder();
+		over(endless, new AtomicBoolean()).subscribe(recorder);
+		recorder.subscription.get().request(1);
+
+		assertThat(recorder.ended.get(20, TimeUnit.SECONDS)).isInstanceOf(DdsrException.class)
+				.hasMessageContaining("max.body.bytes");
 	}
 
 	@Test
 	void aRefusedCallFailsTheStreamWithTheRefusal() throws Exception {
 		DdsrException refused = new DdsrException("HTTP 403: not yours");
 		Recorder recorder = new Recorder();
-		new SseValues("readings", () -> {
+		new SseValues("readings", new SseValues.Streams(), 0, () -> {
 			throw refused;
 		}, STRINGS).subscribe(recorder);
 		recorder.subscription.get().request(1);

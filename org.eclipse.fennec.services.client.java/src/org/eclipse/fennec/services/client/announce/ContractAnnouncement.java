@@ -14,9 +14,6 @@
 package org.eclipse.fennec.services.client.announce;
 
 import java.util.OptionalLong;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -96,9 +93,18 @@ public class ContractAnnouncement {
 	/** The shortest wait when the broker asked to come back later; up to half of it is added at random. */
 	long askedWait = 2_000;
 
-	private Registration registration;
-	private ScheduledExecutorService retries;
+	/** How long going down waits for an attempt that is on its way; it is then withdrawn by that attempt. */
+	long patience = 10_000;
+
+	/** Guards the four below. Nothing is asked of the broker under it. */
+	private final Object state = new Object();
 	private boolean closed;
+	/** Going down has not waited any longer: what is published now, the attempt takes back itself. */
+	private boolean abandoned;
+	private Registration registration;
+	private Thread thread;
+
+	/** Used on the thread only. */
 	private boolean deployed;
 	private String entryUrl;
 	private String where;
@@ -106,7 +112,7 @@ public class ContractAnnouncement {
 	private long wait;
 	/** What the broker asked for with its last answer, if anything. */
 	private OptionalLong asked = OptionalLong.empty();
-	private boolean refusalReported;
+	private String reported;
 
 	/**
 	 * Announce the implementation the distribution serves.
@@ -129,48 +135,70 @@ public class ContractAnnouncement {
 	 * the contract is asked again only at the longest interval, since a
 	 * refusal seldom changes by itself. One that cannot answer yet and says
 	 * when to come back is asked again about then (#389).
+	 *
+	 * <p>All of it on a thread of its own: a broker that does not answer
+	 * holds up nobody but this contract.
 	 */
 	@Activate
 	void activate() {
 		wait = firstWait;
-		if (!attempt()) {
-			retries = Executors.newSingleThreadScheduledExecutor(runnable -> {
-				Thread thread = new Thread(runnable, "ddsr-announce-" + contract().getName());
-				thread.setDaemon(true);
-				return thread;
-			});
-			schedule();
+		Thread announcing = new Thread(this::announce, "ddsr-announce-" + contract().getName());
+		announcing.setDaemon(true);
+		synchronized (state) {
+			thread = announcing;
 		}
+		announcing.start();
 	}
 
 	private ServiceInterface contract() {
 		return served.implementation().getServiceInterfaces().get(0);
 	}
 
-	private void schedule() {
-		long next;
-		if (asked.isPresent()) {
-			// The broker is there and only not ready yet: no reason to ask less often.
-			next = asked.getAsLong();
-			wait = firstWait;
-		} else {
-			next = wait;
-			wait = Math.min(wait * 2, longestWait);
+	private void announce() {
+		while (!attempt()) {
+			long next;
+			if (asked.isPresent()) {
+				// The broker is there and only not ready yet: no reason to ask less often.
+				next = asked.getAsLong();
+				wait = firstWait;
+			} else {
+				next = wait;
+				wait = Math.min(wait * 2, longestWait);
+			}
+			if (!pause(next)) {
+				return;
+			}
 		}
-		try {
-			retries.schedule(() -> {
-				if (!attempt()) {
-					schedule();
+	}
+
+	/** @return false when this went down meanwhile */
+	private boolean pause(long millis) {
+		long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+		synchronized (state) {
+			while (!closed) {
+				long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+				if (left <= 0) {
+					return true;
 				}
-			}, next, TimeUnit.MILLISECONDS);
-		} catch (RejectedExecutionException closing) {
-			// deactivated meanwhile
+				try {
+					state.wait(left);
+				} catch (InterruptedException interrupted) {
+					return false;
+				}
+			}
+			return false;
+		}
+	}
+
+	private boolean isClosed() {
+		synchronized (state) {
+			return closed;
 		}
 	}
 
 	/** One try; answers whether there is nothing more to do. */
-	private synchronized boolean attempt() {
-		if (closed) {
+	private boolean attempt() {
+		if (isClosed()) {
 			return true;
 		}
 		attempts++;
@@ -181,7 +209,10 @@ public class ContractAnnouncement {
 			if (!deployed) {
 				Diagnostic added = catalog.addCatalogEntry(contract, served.requestor());
 				if (added.getSeverity() == DiagnosticSeverity.ERROR && added.getCode() != 202) {
-					return refused(contract, added.getMessage());
+					wait = longestWait;
+					report("the broker refused " + contract.getName() + ": " + added.getMessage()
+							+ " — it keeps being served and is asked again every " + longestWait / 1000 + " s", null);
+					return false;
 				}
 
 				// Named exactly, not by name alone: once a contract of that name has
@@ -195,60 +226,83 @@ public class ContractAnnouncement {
 				deployed = true;
 			}
 
-			this.registration = client.provider().publish(
+			if (isClosed()) {
+				return true;
+			}
+			Registration published = client.provider().publish(
 					(ServiceProvider) implementation.eContainer(), implementation);
+			boolean tooLate;
+			synchronized (state) {
+				tooLate = abandoned;
+				registration = tooLate ? null : published;
+			}
+			if (tooLate) {
+				withdraw(published);
+				return true;
+			}
 			LOG.info("[DDSR] published " + contract.getName() + " " + where + " (contract → "
 					+ entryUrl + ")" + (attempts > 1 ? " after " + attempts + " attempts" : ""));
 			return true;
 		} catch (RuntimeException failure) {
 			asked = RetryLaterException.pauseAfter(failure, askedWait, longestWait);
-			if (attempts == 1) {
-				LOG.log(Level.WARNING, "[DDSR] publishing " + contract.getName()
-						+ " failed — it keeps being served and is tried again", failure);
-			} else {
-				LOG.log(Level.FINE, "[DDSR] publishing " + contract.getName() + " failed again (attempt "
-						+ attempts + ")", failure);
-			}
+			report("publishing " + contract.getName() + " failed — it keeps being served and is tried again", failure);
 			return false;
 		}
 	}
 
-	private boolean refused(ServiceInterface contract, String why) {
-		wait = longestWait;
-		if (!refusalReported) {
-			refusalReported = true;
-			LOG.warning("[DDSR] the broker refused " + contract.getName() + ": " + why
-					+ " — it keeps being served and is asked again every " + longestWait / 1000 + " s");
-		}
-		return false;
+	/**
+	 * Says why it did not work: when the reason is a new one, and now and
+	 * then while it stays the same. The first reason is often that the broker
+	 * was not up yet, and hides the one that lasts.
+	 */
+	private void report(String what, RuntimeException failure) {
+		String reason = what + (failure == null ? "" : failure.toString());
+		boolean loud = !reason.equals(reported) || attempts % 20 == 0;
+		reported = reason;
+		LOG.log(loud ? Level.WARNING : Level.FINE, "[DDSR] " + what + " (attempt " + attempts + ")", failure);
 	}
 
 	/** Consumers hear of it while the contract is still served. */
 	@Deactivate
 	void deactivate() {
-		ScheduledExecutorService pending;
-		synchronized (this) {
+		Thread announcing;
+		synchronized (state) {
 			closed = true;
-			pending = retries;
+			state.notifyAll();
+			announcing = thread;
 		}
-		if (pending != null) {
-			pending.shutdownNow();
+		if (announcing != null) {
+			try {
+				announcing.join(patience);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+			}
 		}
-		synchronized (this) {
-			withdraw();
+		Registration published;
+		synchronized (state) {
+			abandoned = true;
+			published = registration;
+			registration = null;
+		}
+		if (published != null) {
+			withdraw(published);
 		}
 	}
 
-	private void withdraw() {
-		if (registration == null) {
-			return;
-		}
+	private void withdraw(Registration published) {
 		try {
-			registration.withdraw();
+			Diagnostic answer = published.withdraw();
+			if (answer != null && (answer.getSeverity() == DiagnosticSeverity.ERROR
+					|| answer.getSeverity() == DiagnosticSeverity.CANCEL)) {
+				LOG.warning("[DDSR] the broker refused to withdraw " + contract().getName() + ": " + answer.getMessage()
+						+ " — it is no longer kept alive there, and tried again while the client lives");
+				return;
+			}
 			LOG.info("[DDSR] withdrew " + contract().getName());
 		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] withdrawing failed", failure);
+			LOG.log(Level.WARNING, "[DDSR] withdrawing " + contract().getName()
+					+ " failed; it is no longer kept alive at the broker, and tried again while the client lives",
+					failure);
 		}
-		registration = null;
 	}
 }

@@ -117,7 +117,22 @@ configuration before it stays in use.
 
 The serving side (`…provider.messaging.connection`) is built anew
 instead: what it serves is withdrawn and announced again. The REST
-transport is too, and the client with it.
+transport takes a change in place.
+
+A **changed configuration of the client** (`…client`) makes another
+client, and with it another `DdsrClient` service: everything bound to the
+old one is taken down while that still works, and comes up again with the
+new one, so listeners and registrations are made anew. The same
+configuration delivered once more changes nothing.
+
+## Announcing takes its own thread
+
+`ContractAnnouncement` talks to the broker on a thread of its own, so a
+broker that does not answer holds up neither the start of the framework nor
+another contract. A failed attempt is repeated. Its reason is logged as a
+WARNING when it is a new one, and every twentieth time while it stays the
+same. On the way down it waits up to ten seconds for an attempt that is on
+its way; one that succeeds after that takes its registration back itself.
 
 ## Why the client waits for invokers
 

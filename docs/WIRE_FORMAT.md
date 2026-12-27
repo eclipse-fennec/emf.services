@@ -469,8 +469,8 @@ A document in a textual encoding is the data as it is, one `data:` line
 per line; any other encoding (Protobuf) is Base64 on one line. A
 connection that closes without `end` broke off. The caller asks with
 `Accept: text/event-stream` and ends a `STREAM` by closing the
-connection; the provider writes the next value when the one before was
-taken, so TCP is the backpressure. For a `BROADCAST` every open
+connection; the provider asks its service for at most 16 values more
+than the connection has taken, so TCP is the backpressure. For a `BROADCAST` every open
 connection is a receiver of one run of the service, with a buffer of
 its own on the provider's side: `DISCARD_OLDEST` drops its oldest
 value, `FAIL` ends it with an `error` event that says it fell behind,

@@ -97,6 +97,9 @@ final class SseValues implements Flow.Publisher<Object> {
 
 		private final AtomicBoolean ended = new AtomicBoolean();
 
+		/** The provider said the stream is over; only the end of the body is still to come. */
+		private boolean over;
+
 		private final Object lock = new Object();
 
 		private long demand;
@@ -139,12 +142,18 @@ final class SseValues implements Flow.Publisher<Object> {
 				}
 				BufferedReader lines = new BufferedReader(new InputStreamReader(opened.body(), UTF_8));
 				SseFrames.pumpEvents(lines, () -> running.get() && !ended.get(), this::onEvent);
-				if (running.get() && !ended.get()) {
+				if (over) {
+					complete();
+				} else if (running.get() && !ended.get()) {
 					fail(new DdsrException("the stream of " + operationName + " broke off: the provider closed it"
 							+ " without saying it was over"));
 				}
 			} catch (Exception broken) {
-				if (running.get() && !ended.get()) {
+				if (over) {
+					// Every value was there, and so was the word that it is
+					// over: how the connection ends changes nothing.
+					complete();
+				} else if (running.get() && !ended.get()) {
 					fail(broken instanceof DdsrException failure ? failure
 							: DdsrException.transport("the stream of " + operationName + " broke off: "
 									+ broken.getMessage(), broken));
@@ -155,6 +164,9 @@ final class SseValues implements Flow.Publisher<Object> {
 		}
 
 		private void onEvent(String event, String data) {
+			if (over) {
+				return;
+			}
 			try {
 				switch (event) {
 				case RestStreams.VALUE -> {
@@ -163,14 +175,10 @@ final class SseValues implements Flow.Publisher<Object> {
 					}
 				}
 				case RestStreams.ERROR -> fail(decoder.failure(data));
-				case RestStreams.END -> {
-					if (ended.compareAndSet(false, true) && running.get()) {
-						// The connection first: a subscriber told the stream
-						// is over finds nothing of it still open.
-						close();
-						subscriber.onComplete();
-					}
-				}
+				// Read on to the end of the body, which follows at once: a
+				// client keeps a connection for its next call only when the
+				// answer before was read completely.
+				case RestStreams.END -> over = true;
 				default -> LOG.fine(() -> "[DDSR-Client] the stream of " + operationName
 						+ " carried an event '" + event + "' that means nothing here");
 				}
@@ -198,6 +206,15 @@ final class SseValues implements Flow.Publisher<Object> {
 				}
 				demand--;
 				return true;
+			}
+		}
+
+		private void complete() {
+			if (ended.compareAndSet(false, true) && running.get()) {
+				// The connection first: a subscriber told the stream is over
+				// finds nothing of it still open.
+				close();
+				subscriber.onComplete();
 			}
 		}
 

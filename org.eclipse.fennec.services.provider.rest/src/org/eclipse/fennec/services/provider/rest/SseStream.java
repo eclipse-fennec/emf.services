@@ -31,11 +31,12 @@ import jakarta.ws.rs.core.StreamingOutput;
 
 /**
  * A stream written as the body of one answer, in Server-Sent Events
- * ({@link RestStreams}): a value is asked for, written and flushed, and
- * only then is the next asked for — the connection sets the pace, so a
- * caller that reads slowly slows the stream down instead of piling it up
- * here. A caller that goes away shows as a failed write, and the stream is
- * cancelled, and with it the service's.
+ * ({@link RestStreams}): at most {@link #AHEAD} values are asked for ahead
+ * of the one being written — the connection sets the pace, so a caller
+ * that reads slowly slows the stream down instead of piling it up here.
+ * Values that are there already go out together, and a value nothing
+ * follows yet goes out at once. A caller that goes away shows as a failed
+ * write, and the stream is cancelled, and with it the service's.
  *
  * <p>Blocks the thread that writes the answer for as long as the stream
  * lasts, which is what an HTTP answer is.
@@ -51,6 +52,13 @@ final class SseStream implements StreamingOutput {
 
 		String failure(Throwable failure) throws Exception;
 	}
+
+	/**
+	 * How many values may wait here to be written. Asked for one by one,
+	 * every value costs a switch between the source's thread and this one
+	 * and a packet of its own.
+	 */
+	static final int AHEAD = 16;
 
 	private static final Object END = new Object();
 
@@ -93,7 +101,7 @@ final class SseStream implements StreamingOutput {
 				if (left.get()) {
 					given.cancel();
 				} else {
-					given.request(1);
+					given.request(AHEAD);
 				}
 			}
 
@@ -130,6 +138,7 @@ final class SseStream implements StreamingOutput {
 			// for a dead one (RestBroadcast does the same).
 			out.write(": connected\n\n".getBytes(UTF_8));
 			out.flush();
+			int written = 0;
 			while (true) {
 				Object signal = signals.poll(RestBroadcast.KEEPALIVE_MILLIS, TimeUnit.MILLISECONDS);
 				if (signal == STOP) {
@@ -143,8 +152,16 @@ final class SseStream implements StreamingOutput {
 					continue;
 				}
 				if (signal instanceof Value value) {
-					send(out, RestStreams.VALUE, encoder.value(value.value()));
-					subscription.get().request(1);
+					write(out, RestStreams.VALUE, encoder.value(value.value()));
+					// Asked for in halves: the source goes on while the
+					// other half is written.
+					if (++written == AHEAD / 2) {
+						subscription.get().request(written);
+						written = 0;
+					}
+					if (signals.isEmpty()) {
+						out.flush();
+					}
 				} else if (signal instanceof Failure failure) {
 					LOG.log(Level.FINE, "[DDSR-REST] a stream ended with a failure", failure.failure());
 					send(out, RestStreams.ERROR, encoder.failure(failure.failure()));
@@ -188,9 +205,13 @@ final class SseStream implements StreamingOutput {
 		}
 	}
 
-	private void send(OutputStream out, String event, String data) throws IOException {
-		out.write(RestStreams.frame(event, data).getBytes(UTF_8));
+	private static void send(OutputStream out, String event, String data) throws IOException {
+		write(out, event, data);
 		out.flush();
+	}
+
+	private static void write(OutputStream out, String event, String data) throws IOException {
+		out.write(RestStreams.frame(event, data).getBytes(UTF_8));
 	}
 
 	private static void cancel(AtomicReference<Flow.Subscription> subscription) {

@@ -15,7 +15,7 @@ form that would move an already computable value is a new tag (`sd2`,
 only when every fingerprint that could be computed before stays
 bit-identical — see [Typed slots and multiplicity](#typed-slots-and-multiplicity--and-why-the-tag-is-still-sd1). The reference
 implementations live in
-`org.eclipse.fennec.services.xmi.codec` (Java,
+`org.eclipse.fennec.services.api` (Java,
 `ServiceDescriptionFingerprint` / `ServiceImplementationFingerprint`)
 and `ddsr-ts-client/packages/ddsr-client/src/fingerprint/` (TypeScript).
 Cross-language golden fixtures under `itest/fixtures/fingerprint/` pin
@@ -74,7 +74,21 @@ Services is `sec`, not a property.
 
 Property tags: `S` string, `i` int, `l` long, `d` double, `f` float,
 `s` short, `b` bool, `SL` string list; an unknown subclass renders `?`
-plus its eClass name (conservative: visible, the hash moves).
+plus its eClass name (conservative: visible, the hash moves). A list and
+a model render what is in them:
+
+- `VL` list of values: `value=<count>:<e1,e2,…>|type=<type>`, then
+  `|eType=<nsURI>#//<Name>` where the list names a data type, and
+  `|nullAt=<count>:<positions>` where a position is `null`.
+- `O` model object and `OL` list of them: the class (`<nsURI>#//<Name>`)
+  of each, **not its content**. Two properties whose objects differ only
+  in their features have the same fingerprint; put a value that has to
+  count into a property of its own.
+
+In every list the comma stands between two elements once there is text
+before it: `["","a"]` is `2:a`. The number `-0.0` renders as `0.0`,
+because EMF does not write it into a document. The golden fixture is
+`property-values.{xmi,canonical.txt,sd1}`.
 
 Operation **order is contract** (it renders in declared order);
 exceptions are sorted by name (a set, not a sequence).
@@ -117,7 +131,8 @@ moves — which is the reason the tag did not have to become `sd2`:
 - `eType=` / `returnEType=` render `<nsURI>#//<Name>`, read from the
   **proxy URI** where the metamodel is not on the classpath — the normal
   case for a broker holding a foreign provider's contract. Resolving is
-  never required, and a resolved classifier renders identically. Absent
+  never required, and a resolved classifier renders identically, by the
+  nsURI of its root package and not by where it was loaded from. Absent
   where no `eType` is set.
 - `lower=`/`upper=` render **as a pair and only for a multi-valued slot**
   (`upperBound ≠ 1`). For a single value the multiplicity is already
@@ -223,6 +238,11 @@ and `ContractAddressingTest`:
 | `ServiceImplementation.updatePolicy`, `replaces`, `cutoverGraceMillis` | input to the broker's update state machine, not "what is registered" |
 | `ServiceImplementation.capabilities`, `ServiceFlavor.capabilities` | feed the lookup resolver; the registration itself is unchanged |
 | `ServiceEvent.reasonCode` | events are not fingerprinted |
+
+A provider that starts again and finds its im1 at the broker does not
+publish again. A change to one of the features above, or to its tags,
+therefore does not reach the broker that way: withdraw the
+implementation and publish it anew.
 
 `RestOperationFlavor.parameterBindings` used to stand in this table: a
 binding nobody read was decoration, and im1 was frozen with its tag.

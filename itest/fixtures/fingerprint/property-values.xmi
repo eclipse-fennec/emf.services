@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<services:ServiceInterface xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" xmlns:services="http://eclipse.org/fennec/services/1.0" name="PropertyValues" version="1.0.0" description="One property of each form a list or a model takes.">
+  <operations name="read">
+    <properties xsi:type="services:StringListProperty" name="a.names">
+      <value></value>
+      <value></value>
+      <value>x,y</value>
+    </properties>
+    <properties xsi:type="services:ValueListProperty" name="b.allowed" type="string">
+      <value>VIEW</value>
+      <value>OPERATE</value>
+    </properties>
+    <properties xsi:type="services:ValueListProperty" name="c.limits" type="long">
+      <value>10003</value>
+      <value></value>
+      <value>10003</value>
+      <nullAt>1</nullAt>
+    </properties>
+    <properties xsi:type="services:ValueListProperty" name="d.days">
+      <eType xsi:type="ecore:EDataType" href="http://www.eclipse.org/emf/2002/Ecore#//EDate"/>
+      <value>2026-12-16T13:00:00.123+0100</value>
+    </properties>
+    <properties xsi:type="services:EObjectProperty" name="e.model">
+      <value xsi:type="services:ServiceProvider" name="p"/>
+    </properties>
+    <properties xsi:type="services:EObjectListProperty" name="f.models">
+      <value xsi:type="services:ServiceProvider" name="p"/>
+      <value xsi:type="services:ServiceInterface" name="i"/>
+    </properties>
+    <properties xsi:type="services:DoubleProperty" name="g.zero" value="-0.0"/>
+  </operations>
+</services:ServiceInterface>

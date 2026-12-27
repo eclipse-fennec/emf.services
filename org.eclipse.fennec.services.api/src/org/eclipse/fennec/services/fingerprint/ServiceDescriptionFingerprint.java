@@ -22,11 +22,14 @@ import java.util.List;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.BoolProperty;
 import org.eclipse.fennec.services.CatalogStatus;
 import org.eclipse.fennec.services.DoubleProperty;
+import org.eclipse.fennec.services.EObjectListProperty;
+import org.eclipse.fennec.services.EObjectProperty;
 import org.eclipse.fennec.services.FloatProperty;
 import org.eclipse.fennec.services.IntProperty;
 import org.eclipse.fennec.services.LongProperty;
@@ -41,6 +44,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ShortProperty;
 import org.eclipse.fennec.services.StringListProperty;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.ValueListProperty;
 
 /**
  * Content-based fingerprint of a {@link ServiceInterface} — scheme tag
@@ -239,14 +243,7 @@ public final class ServiceDescriptionFingerprint {
 	static String sortedList(List<String> values) {
 		List<String> sorted = new ArrayList<>(values);
 		sorted.sort(Comparator.nullsFirst(Comparator.naturalOrder()));
-		StringBuilder joined = new StringBuilder();
-		for (String element : sorted) {
-			if (joined.length() > 0) {
-				joined.append(',');
-			}
-			joined.append(escListElement(element));
-		}
-		return sorted.size() + ":" + joined;
+		return list(sorted);
 	}
 
 	static String parameterExtensions(Parameter parameter) {
@@ -310,7 +307,8 @@ public final class ServiceDescriptionFingerprint {
 	 * {@code <nsURI>#//<Name>} for a referenced classifier, read from the
 	 * PROXY URI where the metamodel is not on the classpath — the normal
 	 * case for a broker holding a foreign provider's contract. Resolving
-	 * is never required, and a resolved classifier renders identically.
+	 * is never required, and a resolved classifier renders identically:
+	 * by the nsURI of its root package, wherever that was loaded from.
 	 */
 	static String eTypeUri(EClassifier eType) {
 		if (eType == null) {
@@ -320,7 +318,12 @@ public final class ServiceDescriptionFingerprint {
 			URI proxyURI = ((InternalEObject) eType).eProxyURI();
 			return proxyURI != null ? proxyURI.toString() : null;
 		}
-		return EcoreUtil.getURI(eType).toString();
+		EPackage root = eType.getEPackage();
+		while (root != null && root.getESuperPackage() != null) {
+			root = root.getESuperPackage();
+		}
+		return root == null || root.getNsURI() == null ? EcoreUtil.getURI(eType).toString()
+				: root.getNsURI() + "#//" + EcoreUtil.getRelativeURIFragmentPath(root, eType);
 	}
 
 	static List<Property> sortedByName(List<Property> properties) {
@@ -334,6 +337,9 @@ public final class ServiceDescriptionFingerprint {
 	 * {@code pr|<tag>|<name>|value=<value>} — the shared property
 	 * rendering. Also used to fold property values into other canonical
 	 * contexts, so the value rules live in exactly one place.
+	 *
+	 * <p>{@code -0.0} renders as {@code 0.0}: EMF takes the two for equal
+	 * and does not write the first, so it does not survive a document.
 	 */
 	static String propertyLine(Property property) {
 		String tag;
@@ -349,10 +355,10 @@ public final class ServiceDescriptionFingerprint {
 			value = Long.toString(p.getValue());
 		} else if (property instanceof DoubleProperty p) {
 			tag = "d";
-			value = "bits:" + String.format("%016x", Double.doubleToLongBits(p.getValue()));
+			value = "bits:" + String.format("%016x", Double.doubleToLongBits(p.getValue() + 0.0));
 		} else if (property instanceof FloatProperty p) {
 			tag = "f";
-			value = "bits:" + String.format("%08x", Float.floatToIntBits(p.getValue()));
+			value = "bits:" + String.format("%08x", Float.floatToIntBits(p.getValue() + 0.0f));
 		} else if (property instanceof ShortProperty p) {
 			tag = "s";
 			value = Short.toString(p.getValue());
@@ -361,14 +367,21 @@ public final class ServiceDescriptionFingerprint {
 			value = Boolean.toString(p.isValue());
 		} else if (property instanceof StringListProperty p) {
 			tag = "SL";
-			StringBuilder joined = new StringBuilder();
-			for (String element : p.getValue()) {
-				if (joined.length() > 0) {
-					joined.append(',');
-				}
-				joined.append(escListElement(element));
-			}
-			value = p.getValue().size() + ":" + joined;
+			value = list(p.getValue());
+		} else if (property instanceof ValueListProperty p) {
+			tag = "VL";
+			String eType = eTypeUri(p.getEType());
+			value = list(p.getValue()) + "|type=" + esc(p.getType())
+					+ (eType != null ? "|eType=" + esc(eType) : "")
+					+ (p.getNullAt().isEmpty() ? "" : "|nullAt=" + list(p.getNullAt()));
+		} else if (property instanceof EObjectProperty p) {
+			// The class and not the content: there is no text for a model of
+			// any kind that both languages would write the same.
+			tag = "O";
+			value = p.getValue() == null ? "" : esc(eTypeUri(p.getValue().eClass()));
+		} else if (property instanceof EObjectListProperty p) {
+			tag = "OL";
+			value = list(p.getValue().stream().map(model -> eTypeUri(model.eClass())).toList());
 		} else {
 			// Unknown subclass — a model extension this scheme predates.
 			// Conservative: make it visible (hash moves) instead of
@@ -377,6 +390,18 @@ public final class ServiceDescriptionFingerprint {
 			value = esc(property.eClass().getName());
 		}
 		return "pr|" + tag + "|" + esc(property.getName()) + "|value=" + value;
+	}
+
+	/** {@code <count>:<e1,e2,…>} in the order given. */
+	static String list(List<?> values) {
+		StringBuilder joined = new StringBuilder();
+		for (Object element : values) {
+			if (joined.length() > 0) {
+				joined.append(',');
+			}
+			joined.append(escListElement(element == null ? "" : element.toString()));
+		}
+		return values.size() + ":" + joined;
 	}
 
 	static String esc(String raw) {

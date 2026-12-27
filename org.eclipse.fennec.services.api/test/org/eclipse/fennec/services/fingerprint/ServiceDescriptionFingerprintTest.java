@@ -23,6 +23,8 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
@@ -102,6 +104,34 @@ class ServiceDescriptionFingerprintTest {
 				.isEqualTo(fixture("secure-payment.canonical.txt"));
 		assertThat(ServiceDescriptionFingerprint.fingerprint(secured))
 				.isEqualTo(fixture("secure-payment.sd1"));
+	}
+
+	@Test
+	void goldenPropertyValues() throws Exception {
+		ServiceInterface contract = loadFixtureInterface("property-values.xmi");
+
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(contract))
+				.as("each kind of list and model says what is in it")
+				.isEqualTo(fixture("property-values.canonical.txt"));
+		assertThat(ServiceDescriptionFingerprint.fingerprint(contract)).isEqualTo(fixture("property-values.sd1"));
+	}
+
+	/** A package may be loaded from a file or a bundle; its nsURI is what both languages know it by. */
+	@Test
+	void aResolvedTypeIsAddressedByItsNsUriWhereverItWasLoadedFrom() {
+		EClass inner = EcoreFactory.eINSTANCE.createEClass();
+		inner.setName("Order");
+		EPackage inline = EcoreFactory.eINSTANCE.createEPackage();
+		inline.setName("inline");
+		inline.setNsURI("urn:shop/inline");
+		inline.getEClassifiers().add(inner);
+		EPackage shop = EcoreFactory.eINSTANCE.createEPackage();
+		shop.setName("shop");
+		shop.setNsURI("urn:shop");
+		shop.getESubpackages().add(inline);
+		new ResourceImpl(URI.createURI("file:/models/shop.ecore")).getContents().add(shop);
+
+		assertThat(ServiceDescriptionFingerprint.eTypeUri(inner)).isEqualTo("urn:shop#//inline/Order");
 	}
 
 	@Test

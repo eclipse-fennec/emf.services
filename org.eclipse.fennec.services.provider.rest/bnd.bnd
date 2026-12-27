@@ -32,11 +32,24 @@ Import-Package: \
 # Plain JUnit 5, no OSGi runtime: the dispatcher decides in model terms
 # and takes its service lookup as a supplier, so nothing here needs a
 # framework. jersey-common supplies the JAX-RS RuntimeDelegate that
-# building a Response needs.
+# building a Response needs; the rest of Jersey runs the dispatcher as
+# the application a distribution registers (RestApplicationTest).
 -testpath: \
 	jakarta.json-api;version=latest,\
 	org.eclipse.parsson.jakarta.json;version=latest,\
 	${junit},\
 	junit-platform-launcher;version=latest,\
 	org.glassfish.jersey.core.jersey-common;version=latest,\
+	jakarta.annotation-api;version=latest,\
+	jakarta.inject.jakarta.inject-api;version=latest,\
+	javassist;version=latest,\
+	jakarta.xml.bind-api;version=latest,\
+	jakarta.validation.jakarta.validation-api;version=latest,\
+	org.glassfish.jersey.core.jersey-server;version=latest,\
+	org.glassfish.jersey.core.jersey-client;version=latest,\
+	org.glassfish.jersey.inject.jersey-hk2;version=latest,\
+	org.glassfish.hk2.locator;version=latest,\
+	org.glassfish.hk2.api;version=latest,\
+	org.glassfish.hk2.utils;version=latest,\
+	org.glassfish.hk2.external.aopalliance-repackaged;version=latest,\
 	osgi.core;version=latest

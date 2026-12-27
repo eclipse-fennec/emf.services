@@ -219,7 +219,7 @@ class RestDispatcherBodyTest {
 
 	private RestDispatcher allowing(long maxBodyBytes) {
 		return new RestDispatcher(contract(false), () -> new OneService(probe), "Store", new ResourceSetObjects(),
-				CallTracer.NONE, false, maxBodyBytes);
+				CallTracer.NONE, false, new Limits(maxBodyBytes, 0, 0, 0));
 	}
 
 	@Test
@@ -489,7 +489,7 @@ class RestDispatcherBodyTest {
 	private Response post(boolean modelTyped, String body, long maxBodyBytes) {
 		RestDispatcher dispatcher = new RestDispatcher(contract(modelTyped),
 				() -> new OneService(probe), "Store", new ResourceSetObjects(), CallTracer.NONE, false,
-				maxBodyBytes);
+				new Limits(maxBodyBytes, 0, 0, 0));
 		return dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null,
 				new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
 	}

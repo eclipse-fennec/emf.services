@@ -30,9 +30,14 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -90,6 +95,7 @@ import org.osgi.service.component.ComponentServiceObjects;
 
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HEAD;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
@@ -149,6 +155,7 @@ public class RestDispatcher {
 	private final CallTracer tracer;
 	private final boolean enforce;
 	private final long maxBodyBytes;
+	private final Limits limits;
 
 	/** The one body beyond the backstop this dispatcher reads at a time. */
 	final Semaphore largeBodies = new Semaphore(1);
@@ -160,7 +167,7 @@ public class RestDispatcher {
 	static final int RETRY_AFTER_SECONDS = 5;
 	private final Map<String, RestBroadcast> broadcasts = new ConcurrentHashMap<>();
 
-	private final OpenStreams streams = new OpenStreams();
+	private final OpenStreams streams;
 
 	/**
 	 * What an application serving a dispatcher tells Jersey: buffer
@@ -206,26 +213,25 @@ public class RestDispatcher {
 	 */
 	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, boolean enforce) {
-		this(flavor, implementations, contract, resourceSets, tracer, enforce, WireBody.MAX_BYTES);
+		this(flavor, implementations, contract, resourceSets, tracer, enforce, Limits.DEFAULT);
 	}
 
 	/**
-	 * @param maxBodyBytes how much of a request body is read before the
-	 *        call is refused with 413 (#219). A deployment's statement:
-	 *        the codec's megabyte is the default and stays it for zero or
-	 *        less, a deployment that moves larger models says so where it
-	 *        configures the distribution.
+	 * @param limits what this contract spends on its callers: a deployment's
+	 *        statement, where it configures the distribution
 	 */
 	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, boolean enforce,
-			long maxBodyBytes) {
-		long requested = WireBody.effective(maxBodyBytes);
+			Limits limits) {
+		long requested = WireBody.effective(limits.maxBodyBytes());
 		if (requested > CEILING) {
 			LOG.warning("[DDSR] max.body.bytes for " + contract + " asks for " + requested
 					+ " bytes, more than the ceiling of " + CEILING + "; a body is read up to " + CEILING);
 			requested = CEILING;
 		}
 		this.maxBodyBytes = requested;
+		this.limits = limits;
+		this.streams = new OpenStreams(limits.maxStreams());
 		this.flavor = flavor;
 		this.implementations = implementations;
 		this.contract = contract;
@@ -294,28 +300,72 @@ public class RestDispatcher {
 	@Path("{path:.*}")
 	public void get(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response) {
-		StreamAnswers.send(dispatch("GET", path, query(uriInfo), headers::getHeaderString, null), response);
+		answer("GET", path, uriInfo, headers, null, response);
 	}
 
 	@POST
 	@Path("{path:.*}")
 	public void post(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
-		StreamAnswers.send(dispatch("POST", path, query(uriInfo), headers::getHeaderString, entity), response);
+		answer("POST", path, uriInfo, headers, entity, response);
 	}
 
 	@PUT
 	@Path("{path:.*}")
 	public void put(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
-		StreamAnswers.send(dispatch("PUT", path, query(uriInfo), headers::getHeaderString, entity), response);
+		answer("PUT", path, uriInfo, headers, entity, response);
 	}
 
 	@DELETE
 	@Path("{path:.*}")
 	public void delete(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
-		StreamAnswers.send(dispatch("DELETE", path, query(uriInfo), headers::getHeaderString, entity), response);
+		answer("DELETE", path, uriInfo, headers, entity, response);
+	}
+
+	/**
+	 * Whether a reading operation answers, and as what — never the answer of
+	 * one that streams: without a body nobody would ever read it to its end.
+	 * Said here, because Jakarta REST otherwise calls the {@code GET} method
+	 * and throws its body away.
+	 */
+	@HEAD
+	@Path("{path:.*}")
+	public void head(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+			@Suspended AsyncResponse response) {
+		answer("HEAD", path, uriInfo, headers, null, response);
+	}
+
+	/**
+	 * Answers a request, on this thread where the answer is there and on
+	 * another where the service gives it later or it is a stream. Either way
+	 * the thread goes back to the server as soon as it has nothing to do.
+	 */
+	private void answer(String httpMethod, String path, UriInfo uriInfo, HttpHeaders headers, InputStream entity,
+			AsyncResponse response) {
+		CompletableFuture<Response> answer = call(httpMethod, path, query(uriInfo), headers::getHeaderString, entity);
+		if (answer.isDone()) {
+			StreamAnswers.send(answer.join(), response);
+			return;
+		}
+		answer.thenAccept(late -> {
+			try {
+				StreamAnswers.send(late, response);
+			} catch (RuntimeException lost) {
+				// The whiteboard reloads every application whenever one
+				// comes or goes, and Jersey answers nothing through one
+				// that was replaced. The request thread could prevent it
+				// only by holding up that reload, and with it every other
+				// caller.
+				LOG.log(Level.WARNING, "[DDSR] the late answer to " + httpMethod + " " + path + " of " + contract
+						+ " is lost: the application was reloaded in the meantime", lost);
+			}
+		});
+		// The response filters run where the answer is written. What they
+		// clear there is still bound here, on a thread of the server's pool.
+		CallPrincipal.clear();
+		CallOrigin.clear();
 	}
 
 	/**
@@ -323,6 +373,11 @@ public class RestDispatcher {
 	 * a contract under paths of its own ({@link #serving}). An answer that
 	 * may be a stream is sent with {@link StreamAnswers}.
 	 */
+	public Response head(String path, UriInfo uriInfo, HttpHeaders headers) {
+		return dispatch("HEAD", path, query(uriInfo), headers::getHeaderString, null);
+	}
+
+	/** As {@link #head(String, UriInfo, HttpHeaders)}, with the answer itself. */
 	public Response get(String path, UriInfo uriInfo, HttpHeaders headers) {
 		return dispatch("GET", path, query(uriInfo), headers::getHeaderString, null);
 	}
@@ -359,14 +414,22 @@ public class RestDispatcher {
 		}
 	}
 
+	/** The answer of {@link #call}, waited for. */
+	Response dispatch(String httpMethod, String path, Function<String, List<String>> queryValues,
+			Function<String, String> headerValue, InputStream entity) {
+		return call(httpMethod, path, queryValues, headerValue, entity).join();
+	}
+
 	/**
 	 * The whole decision, in the terms the model is written in rather
 	 * than in Jakarta REST's: which operation, which arguments, what to
 	 * answer. The annotated methods above only translate a request into
 	 * these terms.
+	 *
+	 * @return never fails; done already unless the service answers later
 	 */
-	Response dispatch(String httpMethod, String path, Function<String, List<String>> queryValues,
-			Function<String, String> headerValue, InputStream entity) {
+	private CompletableFuture<Response> call(String httpMethod, String path,
+			Function<String, List<String>> queryValues, Function<String, String> headerValue, InputStream entity) {
 		// Where this call came from, bound for the length of it (#125).
 		// Here rather than in a whiteboard filter, and that was a lesson:
 		// this component registers ONE named JAX-RS application per served
@@ -384,7 +447,8 @@ public class RestDispatcher {
 		// already in hand. A request that carries no context begins a
 		// trace here, which is the right answer for a caller nobody
 		// instrumented.
-		try (CallSpan span = tracer.serving(spanName(httpMethod, path),
+		Optional<RestRoute> route = RestRoute.match(flavor, HEAD.equals(httpMethod) ? "GET" : httpMethod, path);
+		try (CallSpan span = tracer.serving(spanName(route, httpMethod),
 				TraceCarrier.reading(headerValue::apply))) {
 			span.attribute("rpc.system", "fennec.services")
 					.attribute("rpc.service", contract)
@@ -396,30 +460,43 @@ public class RestDispatcher {
 					// saying who asked answers half the question.
 					.attribute(ClientOrigin.ATTRIBUTE,
 							caller == null ? ClientOrigin.ANONYMOUS : caller.token());
-			CloudEvent request = CloudEventCodec.fromHeaders(headerValue::apply,
-					headerValue.apply(HttpHeaders.CONTENT_TYPE));
-			Response answer = withReplyEnvelope(
-					dispatchBound(httpMethod, path, queryValues, headerValue, entity), request);
-			span.attribute("http.response.status_code", String.valueOf(answer.getStatus()));
+			CloudEvent request;
+			try {
+				request = CloudEventCodec.fromHeaders(headerValue::apply, headerValue.apply(HttpHeaders.CONTENT_TYPE));
+			} catch (RuntimeException malformed) {
+				span.attribute(STATUS, "400");
+				return CompletableFuture.completedFuture(
+						refused(400, "the ce- headers are no CloudEvent: " + malformed.getMessage()));
+			}
+			CompletableFuture<Response> answer = dispatchBound(route, httpMethod, path, queryValues, headerValue,
+					entity).thenApply(plain -> withReplyEnvelope(plain, request));
+			// A span ends on the thread it began on, and that is this one: a
+			// call answered later ends it with the dispatch, as over
+			// messaging.
+			if (answer.isDone()) {
+				span.attribute(STATUS, String.valueOf(answer.join().getStatus()));
+			}
 			return answer;
 		} finally {
 			CallOrigin.clear();
 		}
 	}
 
+	private static final String HEAD = "HEAD";
+
+	private static final String STATUS = "http.response.status_code";
+
+	private static Response refused(int status, String reason) {
+		return Response.status(status).entity(reason).type(TEXT).build();
+	}
+
 	/**
-	 * What to call this call in a trace.
-	 *
-	 * <p>The contract and the operation, which is what a reader wants to
-	 * group by — never the path, whose variables would make every call a
-	 * name of its own. The route is matched again inside; matching is a
-	 * pure function of the flavor and costs a walk over the operation
-	 * flavors, and paying it twice is better than threading a name
-	 * through the dispatch.
+	 * What to call this call in a trace: the contract and the operation,
+	 * which is what a reader wants to group by — never the path, whose
+	 * variables would make every call a name of its own.
 	 */
-	private String spanName(String httpMethod, String path) {
-		return RestRoute.match(flavor, httpMethod, path)
-				.map(route -> route.operationFlavor().getOperation())
+	private String spanName(Optional<RestRoute> route, String httpMethod) {
+		return route.map(matched -> matched.operationFlavor().getOperation())
 				.filter(operation -> operation != null && operation.getName() != null)
 				.map(operation -> contract + "/" + operation.getName())
 				.orElse(contract + " " + httpMethod);
@@ -462,16 +539,11 @@ public class RestDispatcher {
 		return builder.build();
 	}
 
-	private Response dispatchBound(String httpMethod, String path, Function<String, List<String>> queryValues,
-			Function<String, String> headerValue, InputStream entity) {
-		// The path arrives without its leading slash from the annotated
-		// methods and with one from anywhere else; the route rule
-		// normalises either, so neither caller has to.
-		Optional<RestRoute> route = RestRoute.match(flavor, httpMethod, path);
+	private CompletableFuture<Response> dispatchBound(Optional<RestRoute> route, String httpMethod, String path,
+			Function<String, List<String>> queryValues, Function<String, String> headerValue, InputStream entity) {
 		if (route.isEmpty()) {
-			return Response.status(404)
-					.entity("no operation of this contract answers " + httpMethod + " " + path)
-					.type(TEXT).build();
+			return CompletableFuture.completedFuture(
+					refused(404, "no operation of this contract answers " + httpMethod + " " + path));
 		}
 		RestOperationFlavor operationFlavor = route.get().operationFlavor();
 		ServiceOperation operation = operationFlavor.getOperation();
@@ -480,50 +552,44 @@ public class RestDispatcher {
 		// learns nothing about what it would have accepted.
 		Response refused = enforce ? refusal(operation) : null;
 		if (refused != null) {
-			return refused;
+			return CompletableFuture.completedFuture(refused);
+		}
+		if (HEAD.equals(httpMethod) && RestStreams.streams(operation)) {
+			return CompletableFuture.completedFuture(Response.ok().type(RestStreams.MEDIA_TYPE).build());
 		}
 
 		// The one body beyond the backstop this dispatcher reads at a time
 		// (#333, #355): held until the call is answered, because that is
 		// how long the bytes are held.
 		LargeBody large = new LargeBody();
+		CompletableFuture<Response> answer = null;
 		try {
-			return dispatchRouted(route.get(), operationFlavor, operation, queryValues, headerValue, entity, large);
+			answer = dispatchRouted(route.get(), operationFlavor, operation, queryValues, headerValue, entity, large);
+			return answer.whenComplete((answered, never) -> large.release());
 		} finally {
-			large.release();
+			if (answer == null) {
+				large.release();
+			}
 		}
 	}
 
-	private Response dispatchRouted(RestRoute route, RestOperationFlavor operationFlavor, ServiceOperation operation,
-			Function<String, List<String>> queryValues, Function<String, String> headerValue, InputStream entity,
-			LargeBody large) {
-		Object body;
+	private CompletableFuture<Response> dispatchRouted(RestRoute route, RestOperationFlavor operationFlavor,
+			ServiceOperation operation, Function<String, List<String>> queryValues,
+			Function<String, String> headerValue, InputStream entity, LargeBody large) {
+		Map<String, Object> arguments;
 		try {
-			body = body(operationFlavor, entity, large);
-		} catch (BodyBusy busy) {
-			return Response.status(503).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
-					.entity("another large request body is being read; try again").type(TEXT).build();
-		} catch (WebApplicationException refusal) {
-			// The codec's own word on its refusal — 413 for a body over
-			// the limit, 400 for one it cannot read. Caught here, before
-			// the catch below would call both unreadable: too large is
-			// something a caller can act on, and only if it is told.
-			return Response.status(refusal.getResponse().getStatus()).entity(refusal.getMessage()).type(TEXT).build();
-		} catch (IOException | RuntimeException undecodable) {
-			return Response.status(400)
-					.entity("the request body is not readable as what the contract declares: "
-							+ undecodable.getMessage())
-					.type(TEXT).build();
+			arguments = argumentsOf(route, operationFlavor, queryValues, headerValue, entity, large);
+		} catch (Refused refused) {
+			return CompletableFuture.completedFuture(refused.answer);
 		}
 
-		Map<String, Object> arguments = RestArguments.of(operationFlavor, route.pathVariables(),
-				queryValues, headerValue, body);
-
-		Optional<String> missing = missingRequired(operation, arguments);
-		if (missing.isPresent()) {
-			return Response.status(400).entity(missing.get() + " is required").type(TEXT).build();
+		if (RestStreams.streams(operation) && streams.full()) {
+			LOG.warning("[DDSR] " + limits.maxStreams() + " streams of " + contract
+					+ " are open; the next is refused (max.streams)");
+			return CompletableFuture.completedFuture(Response.status(503)
+					.header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+					.entity("too many open streams; try again").type(TEXT).build());
 		}
-
 		if (operation.getReturnValue() != null && operation.getReturnValue().getDelivery() == Delivery.BROADCAST) {
 			// The receiver's own parameters, beside the contract: what it
 			// says about itself, for a service that wants to know.
@@ -532,46 +598,141 @@ public class RestDispatcher {
 			// The answer is written on another thread, and who receives it is
 			// known on this one.
 			Principal caller = CallPrincipal.current();
-			return Response.ok(broadcastOf(operationFlavor, operation).receiver(
+			return CompletableFuture.completedFuture(Response.ok(broadcastOf(operationFlavor, operation).receiver(
 					() -> toReceivers(caller, receivers -> receivers.joined(operation.getName(), receiver)),
 					() -> toReceivers(caller, receivers -> receivers.left(operation.getName(), receiver))),
-					RestStreams.MEDIA_TYPE).build();
+					RestStreams.MEDIA_TYPE).build());
 		}
 		ServiceObjects<Object> serviceObjects = implementations.get();
-		if (serviceObjects == null) {
-			return Response.status(503).entity("no service implements " + contract + " here").type(TEXT).build();
-		}
-		Object service = serviceObjects.getService();
+		Object service = serviceObjects == null ? null : serviceObjects.getService();
 		if (service == null) {
-			// Found and gone again before it could be taken: the same
-			// answer as not being there, which is what it is.
-			return Response.status(503).entity("no service implements " + contract + " here").type(TEXT).build();
+			// Not there, or found and gone again before it could be taken,
+			// which is the same to a caller.
+			return CompletableFuture.completedFuture(refused(503, "no service implements " + contract + " here"));
 		}
 		if (RestStreams.streams(operation)) {
-			return stream(operationFlavor, operation, arguments, serviceObjects, service);
+			return CompletableFuture
+					.completedFuture(stream(operationFlavor, operation, arguments, serviceObjects, service));
 		}
+		CompletableFuture<Response> later = null;
 		try {
-			// A service that answers later (osgi.async) is waited for here:
-			// an HTTP request is answered once, on the thread that took it.
-			// Its failure comes out as a throw would, so a declared error
-			// is the same error either way.
-			Object result = AsyncReturns.settled(invoke(service, operation, arguments));
-			return answer(operationFlavor, result);
+			Object returned = invoke(service, operation, arguments);
+			if (answersLater(returned)) {
+				later = later(operationFlavor, operation, returned, serviceObjects, service);
+				return later;
+			}
+			// A failure comes out as a throw would, so a declared error is
+			// the same error either way.
+			return CompletableFuture.completedFuture(answer(operationFlavor, AsyncReturns.settled(returned)));
 		} catch (InvocationTargetException failure) {
-			return failed(operationFlavor, operation, failure.getCause());
+			return CompletableFuture.completedFuture(failed(operationFlavor, failure.getCause()));
 		} catch (ReflectiveOperationException | RuntimeException failure) {
-			return undeclared(operation, failure);
+			return CompletableFuture.completedFuture(undeclared(operation, failure));
 		} finally {
-			try {
-				serviceObjects.ungetService(service);
-			} catch (IllegalArgumentException | IllegalStateException notCounted) {
-				// The framework no longer counts this use — the service or
-				// this bundle is on its way out. The call was made and its
-				// answer stands; failing it now would report a problem the
-				// caller did not have.
-				LOG.fine(() -> "[DDSR] the implementation of " + contract + " was gone before it was returned");
+			if (later == null) {
+				release(serviceObjects, service);
 			}
 		}
+	}
+
+	/** A holder of an answer (osgi.async) that has none yet. */
+	private static boolean answersLater(Object returned) {
+		return AsyncReturns.isPending(returned) && !(returned instanceof Future<?> future && future.isDone());
+	}
+
+	/** How a call that is answered later turned out. */
+	private record Outcome(Object value, Throwable failure) {
+	}
+
+	/** Where an answer that came later is written: the thread that settled it is the service's. */
+	private static final Executor LATER = answer -> Thread.ofVirtual().name("fennec-rest-late").start(answer);
+
+	/**
+	 * The answer of a service that gives it later: the request thread does
+	 * not wait for it. The service is held until the answer is there, or
+	 * until nobody waits for it any more.
+	 */
+	private CompletableFuture<Response> later(RestOperationFlavor operationFlavor, ServiceOperation operation,
+			Object returned, ServiceObjects<Object> serviceObjects, Object service) {
+		CompletableFuture<Outcome> outcome = new CompletableFuture<>();
+		Runnable wait = () -> AsyncReturns.whenDone(returned,
+				(value, failure) -> outcome.complete(new Outcome(value, failure)));
+		Thread waiting = null;
+		if (returned instanceof Future<?> && !(returned instanceof CompletionStage<?>)) {
+			// A plain Future tells nobody when it is done: somebody waits.
+			waiting = Thread.ofVirtual().name("fennec-rest-future").start(wait);
+		} else {
+			wait.run();
+		}
+		if (limits.answerSeconds() > 0) {
+			outcome.orTimeout(limits.answerSeconds(), TimeUnit.SECONDS);
+		}
+		Thread waited = waiting;
+		return outcome.handleAsync((settled, late) -> {
+			try {
+				if (late != null) {
+					if (waited != null) {
+						waited.interrupt();
+					}
+					LOG.warning("[DDSR] " + contract + "/" + operation.getName() + " has not answered within "
+							+ limits.answerSeconds() + " s; the caller is told 504 (answer.timeout.seconds)");
+					return refused(504, operation.getName() + " did not answer in time");
+				}
+				return settled.failure() != null ? failed(operationFlavor, settled.failure())
+						: answer(operationFlavor, settled.value());
+			} catch (RuntimeException unanswerable) {
+				return failed(operationFlavor, unanswerable);
+			} finally {
+				release(serviceObjects, service);
+			}
+		}, LATER);
+	}
+
+	/** A request the contract cannot take, with the answer that says why. */
+	private static final class Refused extends Exception {
+
+		private static final long serialVersionUID = 1L;
+
+		private final transient Response answer;
+
+		Refused(Response answer) {
+			super(null, null, false, false);
+			this.answer = answer;
+		}
+	}
+
+	private Map<String, Object> argumentsOf(RestRoute route, RestOperationFlavor operationFlavor,
+			Function<String, List<String>> queryValues, Function<String, String> headerValue, InputStream entity,
+			LargeBody large) throws Refused {
+		Object body;
+		try {
+			body = body(operationFlavor, TimedBody.of(entity, limits.bodySeconds(), System::nanoTime), large);
+		} catch (BodyBusy busy) {
+			throw new Refused(Response.status(503).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+					.entity("another large request body is being read; try again").type(TEXT).build());
+		} catch (TimedBody.Late late) {
+			throw new Refused(refused(408, late.getMessage()));
+		} catch (WebApplicationException refusal) {
+			// The codec's own word on its refusal — 413 for a body over
+			// the limit, 400 for one it cannot read. Caught here, before
+			// the catch below would call both unreadable: too large is
+			// something a caller can act on, and only if it is told.
+			throw new Refused(refused(refusal.getResponse().getStatus(), refusal.getMessage()));
+		} catch (IOException | RuntimeException undecodable) {
+			throw new Refused(refused(400, "the request body is not readable as what the contract declares: "
+					+ undecodable.getMessage()));
+		}
+		Map<String, Object> arguments;
+		try {
+			arguments = RestArguments.of(operationFlavor, route.pathVariables(), queryValues, headerValue, body);
+		} catch (IllegalArgumentException unreadable) {
+			throw new Refused(refused(400, unreadable.getMessage()));
+		}
+		Optional<String> missing = missingRequired(operationFlavor.getOperation(), arguments);
+		if (missing.isPresent()) {
+			throw new Refused(refused(400, missing.get() + " is required"));
+		}
+		return arguments;
 	}
 
 	/**
@@ -595,7 +756,7 @@ public class RestDispatcher {
 		} catch (ReflectiveOperationException | RuntimeException failure) {
 			values = Flows.failed(failure);
 		}
-		values = implementations.whileThere(serviceObjects.getServiceReference(), values,
+		values = implementations.whileThere(serviceObjects.getServiceReference(), reported(operation, values),
 				"the stream of " + contract + "/" + operation.getName());
 		SseStream body = new SseStream(values, encoderFor(operationFlavor, operation, CloudEvents.TYPE_INVOKE_REPLY),
 				() -> release(serviceObjects, service), streams);
@@ -687,8 +848,19 @@ public class RestDispatcher {
 			values = Flows.failed(failure);
 		}
 		return implementations.whileThere(serviceObjects.getServiceReference(),
-				Flows.whenOver(values, () -> release(serviceObjects, service)),
+				Flows.whenOver(reported(operation, values), () -> release(serviceObjects, service)),
 				"the broadcast of " + contract + "/" + operation.getName());
+	}
+
+	/** The same stream; a failure its contract does not declare is said here once, not only to who receives it. */
+	private Flow.Publisher<Object> reported(ServiceOperation operation, Flow.Publisher<Object> values) {
+		return Flows.mapFailure(values, failure -> {
+			if (DeclaredErrors.raisedBy(operation, failure).isEmpty()) {
+				LOG.log(Level.WARNING, "[DDSR] the stream of " + contract + "/" + operation.getName()
+						+ " failed with an error its contract does not declare", failure);
+			}
+			return failure;
+		});
 	}
 
 	private byte[] document(EObject root, String contentType) throws IOException {
@@ -973,18 +1145,27 @@ public class RestDispatcher {
 	 * the contract does not declare is a 500 — the provider failed, and
 	 * the reason is for its log ({@link UndeclaredFailures}).
 	 */
-	private static Response failed(RestOperationFlavor operationFlavor, ServiceOperation operation,
-			Throwable failure) {
+	private static Response failed(RestOperationFlavor operationFlavor, Throwable failure) {
 		for (RestExceptionBinding binding : operationFlavor.getExceptionBindings()) {
 			ServiceException declared = binding.getException();
 			if (DeclaredErrors.raises(failure, declared)) {
-				return Response.status(binding.getStatus()).entity(String.valueOf(failure.getMessage())).type(TEXT).build();
+				return refused(binding.getStatus(),
+						failure.getMessage() == null ? declared.getName() : failure.getMessage());
 			}
 		}
-		return undeclared(operation, failure);
+		if (DeclaredErrors.raisedBy(operationFlavor.getOperation(), failure).isPresent()) {
+			// Declared, and only without a status of its own: it keeps its message.
+			return refused(500, messageOf(failure));
+		}
+		return undeclared(operationFlavor.getOperation(), failure);
 	}
 
 	private static Response undeclared(ServiceOperation operation, Throwable failure) {
-		return Response.serverError().entity(UndeclaredFailures.told(operation.getName(), failure)).type(TEXT).build();
+		return refused(500, UndeclaredFailures.told(operation.getName(), failure));
+	}
+
+	/** What a failure says, and its kind where it says nothing. */
+	private static String messageOf(Throwable failure) {
+		return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
 	}
 }

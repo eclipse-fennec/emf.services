@@ -37,7 +37,26 @@ final class OpenStreams {
 	/** The open streams of one served contract, which end when it is withdrawn. */
 	private final Set<Runnable> mine = ConcurrentHashMap.newKeySet();
 
+	private final int limit;
+
 	private boolean closed;
+
+	OpenStreams() {
+		this(-1);
+	}
+
+	/** @param limit how many of this contract may be open; negative for any number */
+	OpenStreams(int limit) {
+		this.limit = limit;
+	}
+
+	/**
+	 * Whether no more should be opened. Asked before a stream is answered;
+	 * several that ask at once may go a little over the limit.
+	 */
+	boolean full() {
+		return limit >= 0 && mine.size() >= limit;
+	}
 
 	/**
 	 * A stream is open until the returned handle is closed. One that comes

@@ -30,6 +30,8 @@ import org.eclipse.emf.ecore.xmi.XMLLoad;
 import org.eclipse.emf.ecore.xmi.XMLParserPool;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXNotRecognizedException;
+import org.xml.sax.SAXNotSupportedException;
 import org.xml.sax.XMLReader;
 
 /**
@@ -69,6 +71,13 @@ final class WireParsers {
 			// JAXP's own processing limits as a second line of defence
 			"http://javax.xml.XMLConstants/feature/secure-processing", Boolean.TRUE);
 
+	/**
+	 * The parser of the JDK has a limit of its own for nesting: none up to
+	 * Java 23, 100 since. A broker that stored a document on one could not
+	 * read it on the other. {@link GuardedResource} counts, on every one.
+	 */
+	private static final String ELEMENT_DEPTH = "http://www.oracle.com/xml/jaxp/properties/maxElementDepth";
+
 	private static final WireParsers SHARED = new WireParsers();
 
 	private record Used(SAXParser parser, long bytes) {
@@ -86,13 +95,58 @@ final class WireParsers {
 		return idle.size();
 	}
 
+	/** Parsers for documents this process wrote itself: made for one document and not kept. */
+	static XMLParserPool unshared() {
+		return new Handlers() {
+
+			@Override
+			public SAXParser get(Map<String, Boolean> features, Map<String, ?> properties, boolean useLexicalHandler)
+					throws ParserConfigurationException, SAXException {
+				return newParser();
+			}
+
+			@Override
+			public void release(SAXParser parser, Map<String, Boolean> features, Map<String, ?> properties,
+					boolean useLexicalHandler) {
+				// not used again
+			}
+		};
+	}
+
+	private static SAXParser newParser() throws ParserConfigurationException, SAXException {
+		SAXParser parser = SAXParserFactory.newInstance().newSAXParser();
+		for (Map.Entry<String, Boolean> feature : FEATURES.entrySet()) {
+			parser.getXMLReader().setFeature(feature.getKey(), feature.getValue());
+		}
+		try {
+			parser.setProperty(ELEMENT_DEPTH, "0");
+		} catch (SAXNotRecognizedException | SAXNotSupportedException otherParser) {
+			// Not the parser of the JDK; it has no such limit.
+		}
+		return parser;
+	}
+
 	/** For one document, read from the stream this returns with {@link OneRead#in()}. */
 	OneRead reading(InputStream in) {
 		return new OneRead(in);
 	}
 
+	private abstract static class Handlers implements XMLParserPool {
+
+		@Override
+		public XMLDefaultHandler getDefaultHandler(XMLResource resource, XMLLoad load, XMLHelper helper,
+				Map<?, ?> options) {
+			return load.createDefaultHandler();
+		}
+
+		@Override
+		public void releaseDefaultHandler(XMLDefaultHandler handler, Map<?, ?> options) {
+			// made anew for each document: it is cheap, and holds the model
+		}
+	}
+
 	/** The pool as one load sees it: it knows how much that load read. */
-	final class OneRead implements XMLParserPool {
+	final class OneRead extends Handlers {
 
 		private final Counted counted;
 
@@ -114,11 +168,7 @@ final class WireParsers {
 				before = used.bytes();
 				return used.parser();
 			}
-			SAXParser parser = SAXParserFactory.newInstance().newSAXParser();
-			for (Map.Entry<String, Boolean> feature : FEATURES.entrySet()) {
-				parser.getXMLReader().setFeature(feature.getKey(), feature.getValue());
-			}
-			return parser;
+			return newParser();
 		}
 
 		@Override
@@ -145,16 +195,6 @@ final class WireParsers {
 			}
 		}
 
-		@Override
-		public XMLDefaultHandler getDefaultHandler(XMLResource resource, XMLLoad load, XMLHelper helper,
-				Map<?, ?> options) {
-			return load.createDefaultHandler();
-		}
-
-		@Override
-		public void releaseDefaultHandler(XMLDefaultHandler handler, Map<?, ?> options) {
-			// made anew for each document: it is cheap, and holds the model
-		}
 	}
 
 	private static final class Counted extends FilterInputStream {

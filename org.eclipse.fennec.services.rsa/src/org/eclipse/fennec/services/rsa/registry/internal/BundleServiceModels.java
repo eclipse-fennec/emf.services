@@ -14,8 +14,12 @@
 package org.eclipse.fennec.services.rsa.registry.internal;
 
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -28,6 +32,7 @@ import org.eclipse.fennec.emf.osgi.eobject.registry.EObjectProvider;
 import org.eclipse.fennec.emf.osgi.eobject.registry.EObjectRegistryWriter;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.rsa.registry.ServiceModelCapability;
+import org.eclipse.fennec.services.rsa.upkeep.InOrder;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.BundleEvent;
@@ -55,7 +60,7 @@ import org.osgi.util.tracker.BundleTrackerCustomizer;
  * start, and pretending otherwise would make deployment order matter.
  */
 @Component(service = EObjectProvider.class, property = "emf.eobject.provider.name=ddsr.bundle.models")
-public class BundleServiceModels implements EObjectProvider, BundleTrackerCustomizer<Bundle> {
+public class BundleServiceModels implements EObjectProvider, BundleTrackerCustomizer<List<String>> {
 
 	private static final Logger LOG = Logger.getLogger(BundleServiceModels.class.getName());
 
@@ -67,7 +72,7 @@ public class BundleServiceModels implements EObjectProvider, BundleTrackerCustom
 
 	private BundleContext context;
 	private volatile EObjectRegistryWriter writer;
-	private BundleTracker<Bundle> tracker;
+	private BundleTracker<List<String>> tracker;
 
 	@Activate
 	void activate(BundleContext context) {
@@ -92,30 +97,54 @@ public class BundleServiceModels implements EObjectProvider, BundleTrackerCustom
 		return CompletableFuture.completedFuture(null);
 	}
 
+	/** @return the names of the contracts read, which is what has to go when the bundle goes */
 	@Override
-	public Bundle addingBundle(Bundle bundle, BundleEvent event) {
-		boolean carriedSomething = false;
+	public List<String> addingBundle(Bundle bundle, BundleEvent event) {
+		List<String> names = new ArrayList<>();
 		for (BundleCapability capability : capabilities(bundle)) {
-			carriedSomething |= read(bundle, capability);
+			read(bundle, capability).ifPresent(names::add);
 		}
-		return carriedSomething ? bundle : null;
+		return names.isEmpty() ? null : names;
 	}
 
 	@Override
-	public void modifiedBundle(Bundle bundle, BundleEvent event, Bundle tracked) {
+	public void modifiedBundle(Bundle bundle, BundleEvent event, List<String> names) {
 		// Nothing to do: a model is what the bundle contains, and that
 		// does not change while it is installed.
 	}
 
 	@Override
-	public void removedBundle(Bundle bundle, BundleEvent event, Bundle tracked) {
-		for (BundleCapability capability : capabilities(bundle)) {
-			String name = name(capability);
-			if (name != null && writer != null) {
-				writer.remove(SOURCE, name);
-				LOG.fine(() -> "[DDSR] " + name + " left with " + bundle.getSymbolicName());
+	public void removedBundle(Bundle bundle, BundleEvent event, List<String> names) {
+		// Not read again from the bundle: once uninstalled it has nothing
+		// left to say.
+		for (String name : names) {
+			synchronized (news) {
+				Map<Bundle, Brought> bringers = brought.getOrDefault(name, Map.of());
+				bringers.remove(bundle);
+				if (bringers.isEmpty()) {
+					brought.remove(name);
+					news.add(() -> writer.remove(SOURCE, name));
+				} else {
+					// Another bundle brings a contract of this name too.
+					put(name, bringers.values().iterator().next());
+				}
 			}
+			news.run();
+			LOG.fine(() -> "[DDSR] " + name + " left with " + bundle.getSymbolicName());
 		}
+	}
+
+	private record Brought(ServiceInterface contract, Map<String, Object> origin) {
+	}
+
+	/** Who brings a contract of which name, in the order they came. Guarded by {@link #news}. */
+	private final Map<String, Map<Bundle, Brought>> brought = new HashMap<>();
+
+	/** The registry tells its listeners about every change, so it is not called under a lock. */
+	private final InOrder news = new InOrder();
+
+	private void put(String name, Brought one) {
+		news.add(() -> writer.put(SOURCE, name, one.contract(), one.origin()));
 	}
 
 	private Iterable<BundleCapability> capabilities(Bundle bundle) {
@@ -128,19 +157,19 @@ public class BundleServiceModels implements EObjectProvider, BundleTrackerCustom
 		return stated == null ? null : stated.toString();
 	}
 
-	/** @return whether the bundle actually yielded a contract */
-	private boolean read(Bundle bundle, BundleCapability capability) {
+	/** @return the contract's name, if the bundle actually yielded one */
+	private Optional<String> read(Bundle bundle, BundleCapability capability) {
 		String name = name(capability);
 		Object path = capability.getAttributes().get(ServiceModelCapability.PATH);
 		if (name == null || path == null) {
 			LOG.warning("[DDSR] " + bundle.getSymbolicName() + " declares a service model without "
 					+ (name == null ? "a name" : "a path") + " — ignored");
-			return false;
+			return Optional.empty();
 		}
 		URL entry = bundle.getEntry(path.toString());
 		if (entry == null) {
 			LOG.warning("[DDSR] " + bundle.getSymbolicName() + " points at " + path + ", which it does not contain");
-			return false;
+			return Optional.empty();
 		}
 
 		ResourceSet resourceSet = resourceSets.getService();
@@ -149,18 +178,23 @@ public class BundleServiceModels implements EObjectProvider, BundleTrackerCustom
 					URI.createURI(entry.toString()), true);
 			for (EObject root : document.getContents()) {
 				if (root instanceof ServiceInterface contract && name.equals(contract.getName())) {
-					writer.put(SOURCE, name, contract,
-							Map.of("bundle", bundle.getSymbolicName(), "path", path.toString()));
+					synchronized (news) {
+						Brought one = new Brought(contract,
+								Map.of("bundle", bundle.getSymbolicName(), "path", path.toString()));
+						brought.computeIfAbsent(name, first -> new LinkedHashMap<>()).put(bundle, one);
+						put(name, one);
+					}
+					news.run();
 					LOG.info("[DDSR] " + name + " read from " + bundle.getSymbolicName() + "/" + path);
-					return true;
+					return Optional.of(name);
 				}
 			}
 			LOG.warning("[DDSR] " + bundle.getSymbolicName() + "/" + path
 					+ " holds no ServiceInterface named " + name);
-			return false;
+			return Optional.empty();
 		} catch (RuntimeException unreadable) {
 			LOG.log(Level.WARNING, "[DDSR] could not read " + bundle.getSymbolicName() + "/" + path, unreadable);
-			return false;
+			return Optional.empty();
 		} finally {
 			resourceSets.ungetService(resourceSet);
 		}

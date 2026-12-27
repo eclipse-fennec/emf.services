@@ -18,9 +18,11 @@
  *
  * Deliberately without a dependency: RS256 is pinned and checked with
  * WebCrypto, which Node and every browser carry, and the issuer's keys
- * are fetched from its JWKS and kept by `kid`. A token that names a key
- * this verifier has not seen triggers one fresh fetch — a key rotation is
- * followed, a forged `kid` costs one request and nothing else.
+ * are fetched from its JWKS and kept for five minutes, as a set: a key the
+ * issuer withdrew is gone with the next one. A token that names a key this
+ * verifier has not seen triggers a fresh fetch, so a key rotation is
+ * followed — at the pace of the Java `PacedKeySource`, because anybody can
+ * write such a token.
  */
 
 /** Who is calling, as the verifier established it. */
@@ -42,12 +44,34 @@ export interface JwtVerifierOptions {
   scopeClaim?: string;
   /** Which claim names the caller: `sub`, or `azp` for Keycloak client credentials. Default `sub`. */
   subjectClaim?: string;
-  /** Tolerance on `exp`, `nbf` and `iat`, in seconds. Default 30. */
+  /** Tolerance on `exp` and `nbf`, in seconds. Default 30. */
   clockSkewSeconds?: number;
   /** Injectable transport seam (tests). */
   fetchFn?: typeof fetch;
   /** Injectable clock in milliseconds (tests). */
   now?: () => number;
+  /**
+   * Injectable elapsed time in milliseconds (tests), which paces the
+   * fetches: a clock may jump, on a device without a battery for it say.
+   */
+  elapsed?: () => number;
+}
+
+/** How long a key set is used before it is fetched again. */
+export const KEYS_KEPT_MILLIS = 5 * 60_000;
+/** Successful fetches allowed in a window: the first, and one for a key it did not have. */
+const FETCHES = 2;
+const WINDOW_MILLIS = 30_000;
+/** A failed fetch only makes the next one wait this long. */
+const PAUSE_AFTER_FAILURE_MILLIS = 1_000;
+const FETCH_TIMEOUT_MILLIS = 5_000;
+
+/** The `typ` values of an access token: RFC 7519's, and RFC 9068's in both spellings. */
+const TOKEN_TYPES = ['jwt', 'at+jwt', 'application/at+jwt'];
+
+interface SigningKey {
+  readonly kid: string | undefined;
+  readonly key: CryptoKey;
 }
 
 /** A token that does not verify; the reason is for the log, never for the caller. */
@@ -84,42 +108,82 @@ export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
   const scopePath = (options.scopeClaim ?? 'scope').split('.');
   const subjectClaim = options.subjectClaim ?? 'sub';
   const audiences = new Set(options.audiences.filter(a => a));
-  const keys = new Map<string, Promise<CryptoKey>>();
-  let refreshed: Promise<void> | undefined;
+  const elapsed = options.elapsed ?? (() => performance.now());
+  let held: { keys: SigningKey[]; at: number } | undefined;
+  let asking: Promise<SigningKey[]> | undefined;
+  let failed: { message: string; at: number } | undefined;
+  let windowStart = 0;
+  let fetched = 0;
 
-  async function loadKeys(): Promise<void> {
+  async function loadKeys(): Promise<SigningKey[]> {
     let set: { keys?: (JsonWebKey & { kid?: string; use?: string; alg?: string })[] };
     try {
-      const response = await fetchFn(options.jwksUri, { headers: { Accept: 'application/json' } });
+      const response = await fetchFn(options.jwksUri,
+        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MILLIS) });
       if (!response.ok) {
         throw new Error(`status ${response.status}`);
       }
       set = await response.json() as typeof set;
-    } catch (failed) {
-      throw new KeysUnavailableError(`the issuer's signing keys are not available: ${reasonOf(failed)}`);
+      if (!Array.isArray(set?.keys)) {
+        throw new Error('no key set');
+      }
+    } catch (reason) {
+      failed = { message: `the issuer's signing keys are not available: ${reasonOf(reason)}`, at: elapsed() };
+      throw new KeysUnavailableError(failed.message);
     }
+    failed = undefined;
+    if (fetched === 0 || elapsed() - windowStart >= WINDOW_MILLIS) {
+      windowStart = elapsed();
+      fetched = 0;
+    }
+    fetched++;
+    const keys: SigningKey[] = [];
     for (const jwk of set.keys ?? []) {
-      if (jwk.kty !== 'RSA' || !jwk.kid || (jwk.use && jwk.use !== 'sig') || (jwk.alg && jwk.alg !== 'RS256')) {
+      if (jwk?.kty !== 'RSA' || (jwk.use && jwk.use !== 'sig') || (jwk.alg && jwk.alg !== 'RS256')) {
         continue;
       }
       const { kid, ...material } = jwk;
-      keys.set(kid, crypto.subtle.importKey('jwk', { ...material, alg: 'RS256', ext: true },
-        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+      try {
+        keys.push({ kid, key: await crypto.subtle.importKey('jwk', { ...material, alg: 'RS256', ext: true },
+          { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']) });
+      } catch {
+        // A key that cannot be read verifies nothing; the others do.
+      }
     }
+    // The whole set, never added to the last one: a key that is no longer
+    // in it was withdrawn.
+    held = { keys, at: elapsed() };
+    return keys;
   }
 
-  async function keyFor(kid: string): Promise<CryptoKey> {
-    if (!keys.has(kid)) {
-      refreshed ??= loadKeys().finally(() => {
-        refreshed = undefined;
-      });
-      await refreshed;
+  /** The issuer's keys, asked for now: callers share one request, and nobody makes it ask faster than its pace. */
+  function askIssuer(): Promise<SigningKey[]> {
+    if (asking) {
+      return asking;
     }
-    const key = keys.get(kid);
-    if (!key) {
-      throw new TokenRejectedError(`no signing key '${kid}' at the issuer`);
+    if (failed && elapsed() - failed.at < PAUSE_AFTER_FAILURE_MILLIS) {
+      return Promise.reject(new KeysUnavailableError(failed.message));
     }
-    return key;
+    if (fetched >= FETCHES && elapsed() - windowStart < WINDOW_MILLIS) {
+      return Promise.reject(new TokenRejectedError('the token names a signing key the issuer did not have a moment ago'));
+    }
+    asking = loadKeys().finally(() => {
+      asking = undefined;
+    });
+    return asking;
+  }
+
+  /** The keys the token may be signed with: the one it names, or without a name (RFC 7515: optional) any. */
+  async function keysFor(kid: string | undefined): Promise<SigningKey[]> {
+    const matching = (keys: SigningKey[]) => keys.filter(each => kid === undefined || each.kid === kid);
+    let found = held && elapsed() - held.at < KEYS_KEPT_MILLIS ? matching(held.keys) : [];
+    if (found.length === 0) {
+      found = matching(await askIssuer());
+    }
+    if (found.length === 0) {
+      throw new TokenRejectedError(kid === undefined ? 'the issuer has no signing key' : `no signing key '${kid}' at the issuer`);
+    }
+    return found;
   }
 
   return {
@@ -128,16 +192,28 @@ export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
       if (parts.length !== 3) {
         throw new TokenRejectedError('not a JWT');
       }
-      const header = decodeJson(parts[0]) as { alg?: string; kid?: string };
+      const header = decodeJson(parts[0]) as { alg?: unknown; kid?: unknown; typ?: unknown; crit?: unknown };
       // Pinned: `none` and HMAC fail here, before any key is looked at.
       if (header.alg !== 'RS256') {
         throw new TokenRejectedError(`algorithm ${String(header.alg)} is not accepted`);
       }
-      if (!header.kid) {
+      if (header.typ !== undefined && !TOKEN_TYPES.includes(String(header.typ).toLowerCase())) {
+        throw new TokenRejectedError(`type ${String(header.typ)} is no access token`);
+      }
+      // What a token calls critical has to be understood, and this
+      // verifier understands no extension (RFC 7515 §4.1.11).
+      if (header.crit !== undefined) {
+        throw new TokenRejectedError('the token names a critical extension this verifier does not know');
+      }
+      if (header.kid !== undefined && typeof header.kid !== 'string') {
         throw new TokenRejectedError('the token names no key');
       }
-      const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', await keyFor(header.kid),
-        base64url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+      const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+      const signature = signatureOf(parts[2]!);
+      let valid = false;
+      for (const { key } of await keysFor(header.kid)) {
+        valid ||= await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, signed);
+      }
       if (!valid) {
         throw new TokenRejectedError('the signature does not verify');
       }
@@ -156,8 +232,10 @@ export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
       if (typeof claims.nbf === 'number' && claims.nbf - skew > seconds) {
         throw new TokenRejectedError('the token is not valid yet');
       }
-      if (typeof claims.iat !== 'number' || claims.iat - skew > seconds) {
-        throw new TokenRejectedError('the token was issued in the future');
+      // There, as for the Java verifier; when it was issued is no reason to
+      // refuse it (RFC 7519 §4.1.6), nbf says from when it counts.
+      if (typeof claims.iat !== 'number') {
+        throw new TokenRejectedError('the token does not say when it was issued');
       }
       const subject = claims[subjectClaim];
       if (typeof subject !== 'string' || subject === '') {
@@ -187,7 +265,7 @@ function scopesOf(claims: Record<string, unknown>, path: string[]): string[] {
   return typeof node === 'string' ? node.trim().split(/\s+/).filter(s => s) : [];
 }
 
-function base64url(segment: string): Uint8Array {
+function base64url(segment: string): Uint8Array<ArrayBuffer> {
   const padded = segment.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(segment.length / 4) * 4, '=');
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
@@ -197,10 +275,22 @@ function base64url(segment: string): Uint8Array {
   return bytes;
 }
 
-function decodeJson(segment: string): unknown {
+function signatureOf(segment: string): Uint8Array<ArrayBuffer> {
   try {
-    return JSON.parse(new TextDecoder().decode(base64url(segment)));
+    return base64url(segment);
   } catch {
     throw new TokenRejectedError('not a JWT');
   }
+}
+
+function decodeJson(segment: string): unknown {
+  try {
+    const read: unknown = JSON.parse(new TextDecoder().decode(base64url(segment)));
+    if (read && typeof read === 'object') {
+      return read;
+    }
+  } catch {
+    // said below
+  }
+  throw new TokenRejectedError('not a JWT');
 }

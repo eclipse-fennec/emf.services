@@ -12,7 +12,7 @@
  ********************************************************************/
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { KeysUnavailableError, TokenRejectedError, createJwtVerifier } from '../src/internal/jwt-verifier';
+import { KEYS_KEPT_MILLIS, KeysUnavailableError, TokenRejectedError, createJwtVerifier } from '../src/internal/jwt-verifier';
 
 /**
  * The TypeScript verifier, held to what the Java NimbusJwtVerifierTest
@@ -30,8 +30,8 @@ let jwks: unknown;
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const json = (value: unknown) => b64(new TextEncoder().encode(JSON.stringify(value)));
 
-async function token(claims: Record<string, unknown>, options: { key?: CryptoKey; alg?: string; kid?: string } = {}) {
-  const head = json({ alg: options.alg ?? 'RS256', kid: options.kid ?? 'k1', typ: 'JWT' });
+async function token(claims: Record<string, unknown>, options: { key?: CryptoKey; alg?: string; kid?: string; header?: Record<string, unknown> } = {}) {
+  const head = json({ alg: options.alg ?? 'RS256', kid: options.kid ?? 'k1', typ: 'JWT', ...options.header });
   const body = json(claims);
   const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', options.key ?? signer.privateKey,
     new TextEncoder().encode(`${head}.${body}`)));
@@ -114,15 +114,90 @@ describe('createJwtVerifier', () => {
     let answer: () => Promise<Response> = async () => {
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
     };
-    const v = verifier({ fetchFn: (async () => answer()) as unknown as typeof fetch });
+    let time = 0;
+    const v = verifier({ fetchFn: (async () => answer()) as unknown as typeof fetch, elapsed: () => time });
     const good = await token(claims());
 
     await expect(v.verify(good)).rejects.toThrow(KeysUnavailableError);
     await expect(v.verify(good)).rejects.toThrow(/not available: fetch failed \(ECONNREFUSED\)/);
     answer = async () => new Response('starting', { status: 502 });
+    time += 1000;
     await expect(v.verify(good)).rejects.toThrow(/status 502/);
     answer = async () => new Response(JSON.stringify(jwks), { status: 200 });
+    await expect(v.verify(good)).rejects.toThrow(/status 502/);
+    time += 1000;
     expect((await v.verify(good)).subject).toBe('rsa-example-consumer');
+  });
+
+  // The same cases, with the same answers, as in the Java NimbusJwtVerifierTest.
+  it.each<[string, Record<string, unknown>, number, boolean]>([
+    ['no typ', { typ: undefined }, 0, true],
+    ['typ JWT', { typ: 'JWT' }, 0, true],
+    ['typ at+jwt', { typ: 'at+jwt' }, 0, true],
+    ['the long at+jwt', { typ: 'application/at+jwt' }, 0, true],
+    ['the case aside', { typ: 'AT+JWT' }, 0, true],
+    ['another type', { typ: 'logout+jwt' }, 0, false],
+    ['no kid', { kid: undefined }, 0, true],
+    ['an unknown kid', { kid: 'k9' }, 0, false],
+    ['issued in an hour', {}, 3600, true],
+    ['an unknown critical header', { crit: ['bound'], bound: 'to-something' }, 0, false],
+  ])('judges a token by the rules both languages share: %s', async (_what, header, issuedIn, accepted) => {
+    const issued = claims({ iat: Math.floor(Date.now() / 1000) + issuedIn });
+    const outcome = verifier().verify(await token(issued, { header }));
+
+    if (accepted) {
+      expect((await outcome).subject).toBe('rsa-example-consumer');
+    } else {
+      await expect(outcome).rejects.toThrow(TokenRejectedError);
+    }
+  });
+
+  it('forgets a key the issuer withdrew', async () => {
+    let served: unknown = jwks;
+    let time = 0;
+    const v = verifier({ elapsed: () => time,
+      fetchFn: (async () => new Response(JSON.stringify(served))) as unknown as typeof fetch });
+    const good = await token(claims());
+
+    await v.verify(good);
+    const { keys: [key] } = jwks as { keys: object[] };
+    served = { keys: [{ ...key, kid: 'k2' }] };
+    time += KEYS_KEPT_MILLIS - 1;
+    await v.verify(good);
+    time += 1;
+    await expect(v.verify(good)).rejects.toThrow(/no signing key 'k1'/);
+
+    // And at once, when a token brings the new set in before that.
+    served = jwks;
+    time += KEYS_KEPT_MILLIS;
+    await v.verify(good);
+    served = { keys: [{ ...key, kid: 'k2' }] };
+    await v.verify(await token(claims(), { kid: 'k2' }));
+    await expect(v.verify(good)).rejects.toThrow(TokenRejectedError);
+  });
+
+  it('asks the issuer twice in half a minute, however many keys are made up', async () => {
+    fetched = 0;
+    let time = 0;
+    const v = verifier({ elapsed: () => time });
+    for (let i = 0; i < 20; i++) {
+      await expect(v.verify(await token(claims(), { kid: `made-up-${i}` }))).rejects.toThrow(TokenRejectedError);
+    }
+    expect(fetched).toBe(2);
+    expect((await v.verify(await token(claims()))).subject).toBe('rsa-example-consumer');
+
+    time += 30_000;
+    await expect(v.verify(await token(claims(), { kid: 'made-up' }))).rejects.toThrow(/no signing key/);
+    expect(fetched).toBe(3);
+  });
+
+  it('passes over a key it cannot read, and uses the others', async () => {
+    const { keys } = jwks as { keys: object[] };
+    const served = { keys: [{ kty: 'RSA', kid: 'broken', use: 'sig' }, null, ...keys] };
+    const v = verifier({ fetchFn: (async () => new Response(JSON.stringify(served))) as unknown as typeof fetch });
+
+    expect((await v.verify(await token(claims()))).subject).toBe('rsa-example-consumer');
+    await expect(v.verify(await token(claims(), { kid: 'broken' }))).rejects.toThrow(/no signing key/);
   });
 
   it('refuses to be built without an audience', () => {

@@ -15,9 +15,12 @@ package org.eclipse.fennec.services.security.mtls.internal;
 import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,6 +29,7 @@ import javax.naming.ldap.LdapName;
 import javax.naming.ldap.Rdn;
 import javax.security.auth.x500.X500Principal;
 
+import org.eclipse.fennec.services.common.TlsContexts;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 
 /**
@@ -33,14 +37,16 @@ import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
  * it (SECURITY.md §7d).
  *
  * <ul>
- * <li>the <b>subject</b> is the certificate's CN — readable and stable,
- * what a consumer id and the owner of a registration are held against,
+ * <li>the <b>subject</b> is the certificate's most specific CN
+ * ({@link TlsContexts#commonName(X500Principal)}) — readable and stable, what a consumer id and the owner of a registration are held against,
  * the twin of a token's {@code azp};</li>
  * <li>the <b>issuer</b> is the issuing authority's DN, so the same CN
  * from another authority is somebody else;</li>
  * <li>the <b>roles</b> are this node's mapping of subjects: a
  * certificate carries none, and putting them in one would make the
- * authority decide what a node lets a caller do.</li>
+ * authority decide what a node lets a caller do. The mapping names the CN
+ * alone, so with several trusted issuers the namesakes of one subject hold
+ * the same roles.</li>
  * </ul>
  *
  * <p>Trusted issuers narrow what the trust store already admitted: with
@@ -55,9 +61,12 @@ final class CertificatePrincipals {
 		this.trustedIssuers = new LinkedHashSet<>();
 		for (String issuer : trustedIssuers == null ? new String[0] : trustedIssuers) {
 			if (issuer != null && !issuer.isBlank()) {
-				// X500Principal compares canonically: spacing and case of
-				// attribute names do not make two DNs different.
-				this.trustedIssuers.add(new X500Principal(issuer.strip()));
+				// X500Principal compares part by part and canonically: spacing
+				// and case do not make two DNs different. Which end it is
+				// written from does not either.
+				X500Principal trusted = new X500Principal(issuer.strip());
+				this.trustedIssuers.add(trusted);
+				this.trustedIssuers.add(reversed(trusted));
 			}
 		}
 		this.roles = rolesOf(roles == null ? new String[0] : roles);
@@ -83,25 +92,25 @@ final class CertificatePrincipals {
 		if (!trustedIssuers.isEmpty() && !trustedIssuers.contains(issuer)) {
 			throw new CertificateRejectedException("issuer " + issuer.getName() + " is not trusted");
 		}
-		String subject = commonName(certificate.getSubjectX500Principal());
+		String subject = TlsContexts.commonName(certificate.getSubjectX500Principal());
 		if (subject == null || subject.isBlank()) {
-			throw new CertificateRejectedException("the certificate names no CN: "
+			throw new CertificateRejectedException("the certificate names no one CN: "
 					+ certificate.getSubjectX500Principal().getName());
 		}
 		return new VerifiedPrincipal(subject, issuer.getName(), roles.getOrDefault(subject, Set.of()));
 	}
 
-	/** The CN of a distinguished name, or {@code null} when it has none. */
-	static String commonName(X500Principal name) {
+	/**
+	 * The same name written from the other end: {@code openssl} prints a DN
+	 * from the root, RFC 2253 writes it from the entry.
+	 */
+	private static X500Principal reversed(X500Principal name) {
 		try {
-			for (Rdn rdn : new LdapName(name.getName()).getRdns()) {
-				if ("CN".equalsIgnoreCase(rdn.getType())) {
-					return String.valueOf(rdn.getValue());
-				}
-			}
-			return null;
+			List<Rdn> parts = new ArrayList<>(new LdapName(name.getName()).getRdns());
+			Collections.reverse(parts);
+			return new X500Principal(new LdapName(parts).toString());
 		} catch (InvalidNameException e) {
-			return null;
+			return name;
 		}
 	}
 

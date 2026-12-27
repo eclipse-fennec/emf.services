@@ -20,8 +20,10 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.util.Enumeration;
+import java.util.List;
 
-import javax.naming.InvalidNameException;
+import javax.naming.NamingException;
+import javax.naming.directory.Attribute;
 import javax.naming.ldap.LdapName;
 import javax.naming.ldap.Rdn;
 import javax.net.ssl.KeyManager;
@@ -29,6 +31,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.security.auth.x500.X500Principal;
 
 /**
  * The TLS side of a node's client (SECURITY.md §7d): the certificate it
@@ -106,18 +109,38 @@ public final class TlsContexts {
 			for (Enumeration<String> aliases = store.aliases(); aliases.hasMoreElements();) {
 				String alias = aliases.nextElement();
 				if (store.isKeyEntry(alias) && store.getCertificate(alias) instanceof X509Certificate certificate) {
-					for (Rdn rdn : new LdapName(certificate.getSubjectX500Principal().getName()).getRdns()) {
-						if ("CN".equalsIgnoreCase(rdn.getType())) {
-							return String.valueOf(rdn.getValue());
-						}
-					}
-					return null;
+					return commonName(certificate.getSubjectX500Principal());
 				}
 			}
 			return null;
-		} catch (GeneralSecurityException | IOException | InvalidNameException e) {
+		} catch (GeneralSecurityException | IOException e) {
 			throw new IllegalStateException("cannot read the certificate in key store " + keyStore + ": "
 					+ e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Who a distinguished name is of: its most specific CN. A directory
+	 * writes the containers of an entry as CNs too
+	 * ({@code CN=alice,CN=Users,DC=example}), and those everybody in them
+	 * shares.
+	 *
+	 * @return the CN, or {@code null} when the name carries none, or two in
+	 *         one place, which leaves open which is meant
+	 */
+	public static String commonName(X500Principal name) {
+		try {
+			// From the root to the entry, so the last one is the holder's own.
+			List<Rdn> parts = new LdapName(name.getName()).getRdns();
+			for (int i = parts.size() - 1; i >= 0; i--) {
+				Attribute names = parts.get(i).toAttributes().get("CN");
+				if (names != null) {
+					return names.size() == 1 && names.get() instanceof String one ? one : null;
+				}
+			}
+			return null;
+		} catch (NamingException e) {
+			return null;
 		}
 	}
 

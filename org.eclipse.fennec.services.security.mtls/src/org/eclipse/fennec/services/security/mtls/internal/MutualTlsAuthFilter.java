@@ -15,7 +15,9 @@ package org.eclipse.fennec.services.security.mtls.internal;
 import java.security.Principal;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
@@ -98,8 +100,8 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 		String[] trusted_issuers() default {};
 
 		@AttributeDefinition(name = "Roles", required = false,
-				description = "subject=role,role per entry: the roles a certificate's CN holds here. A "
-						+ "certificate carries none of its own.")
+				description = "subject=role,role per entry: the roles a certificate's CN holds here, "
+						+ "whichever trusted issuer it is from. A certificate carries none of its own.")
 		String[] roles() default {};
 
 		@AttributeDefinition(name = "Gateway header", required = false,
@@ -127,6 +129,9 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 	private volatile String gatewayHeader = "";
 	private volatile Set<String> gatewayAddresses = Set.of();
 
+	/** Whether it was said already that a connection's certificate hides the one in the header. */
+	private final AtomicBoolean hiding = new AtomicBoolean();
+
 	@Activate
 	void activate(Config config) {
 		modified(config);
@@ -136,10 +141,25 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 	void modified(Config config) {
 		this.principals = new CertificatePrincipals(config.trusted_issuers(), config.roles());
 		this.gatewayHeader = config.gateway_header() == null ? "" : config.gateway_header().strip();
-		this.gatewayAddresses = Set.of(config.gateway_addresses());
+		this.gatewayAddresses = named(config.gateway_addresses());
 		LOG.info("[DDSR] client certificates: " + config.trusted_issuers().length + " trusted issuer(s), "
 				+ config.roles().length + " role mapping(s)"
 				+ (gatewayHeader.isEmpty() ? "" : ", gateway header " + gatewayHeader + " from " + gatewayAddresses));
+		if (!named(config.roles()).isEmpty() && named(config.trusted_issuers()).size() > 1) {
+			LOG.warning("[DDSR] client certificates: roles are mapped by CN alone, and several issuers are trusted — "
+					+ "the same CN from another of them holds the same roles. Name one trusted issuer, or make sure "
+					+ "no two of them issue the same CN");
+		}
+	}
+
+	private static Set<String> named(String[] values) {
+		Set<String> named = new LinkedHashSet<>();
+		for (String value : values) {
+			if (!value.isBlank()) {
+				named.add(value.strip());
+			}
+		}
+		return named;
 	}
 
 	@Override
@@ -179,6 +199,12 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 	/** The holder's certificate: from the TLS session, else from a trusted gateway, else none. */
 	X509Certificate presented(ContainerRequestContext request) throws CertificateException {
 		if (request.getProperty(CERTIFICATE_ATTRIBUTE) instanceof X509Certificate[] chain && chain.length > 0) {
+			if (!gatewayHeader.isEmpty() && request.getHeaderString(gatewayHeader) != null
+					&& hiding.compareAndSet(false, true)) {
+				LOG.warning("[DDSR] a call carries a client certificate of its own and " + gatewayHeader + "; the "
+						+ "connection's counts. If that is the gateway's certificate, everybody behind the gateway is "
+						+ "the gateway here: let it connect without one");
+			}
 			return chain[0];
 		}
 		if (gatewayHeader.isEmpty()) {

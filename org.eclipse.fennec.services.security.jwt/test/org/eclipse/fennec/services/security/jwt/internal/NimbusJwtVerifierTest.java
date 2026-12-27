@@ -33,9 +33,17 @@ import org.eclipse.fennec.services.security.jwt.TestTokens;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.osgi.framework.BundleContext;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 
 class NimbusJwtVerifierTest {
 
@@ -131,6 +139,49 @@ class NimbusJwtVerifierTest {
 	void garbageAndAlgNoneAreRejectedNotThrown() {
 		assertThatThrownBy(() -> verifier.verify("not.a.jwt")).isInstanceOf(TokenRejectedException.class);
 		assertThatThrownBy(() -> verifier.verify("eyJhbGciOiJub25lIn0.e30.")).isInstanceOf(TokenRejectedException.class);
+	}
+
+	/** The same cases, with the same answers, as in the TypeScript verifier's test (jwt-verifier.test.ts). */
+	@ParameterizedTest(name = "{0}: {4}")
+	@CsvSource(nullValues = "-", textBlock = """
+			no typ,             -,                   k1, 0,    true
+			typ JWT,            JWT,                 k1, 0,    true
+			typ at+jwt,         at+jwt,              k1, 0,    true
+			the long at+jwt,    application/at+jwt,  k1, 0,    true
+			the case aside,     AT+JWT,              k1, 0,    true
+			another type,       logout+jwt,          k1, 0,    false
+			no kid,             JWT,                 -,  0,    true
+			an unknown kid,     JWT,                 k9, 0,    false
+			issued in an hour,  JWT,                 k1, 3600, true
+			""")
+	void aTokenIsJudgedByTheRulesBothLanguagesShare(String what, String type, String kid, long issuedIn,
+			boolean accepted) throws Exception {
+		JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(kid)
+				.type(type == null ? null : new JOSEObjectType(type)).build();
+
+		if (accepted) {
+			assertThat(verifier.verify(signed(header, issuedIn)).subject()).isEqualTo("node");
+		} else {
+			String token = signed(header, issuedIn);
+			assertThatThrownBy(() -> verifier.verify(token)).isInstanceOf(TokenRejectedException.class);
+		}
+	}
+
+	@Test
+	void anUnknownCriticalHeaderIsRefused() throws Exception {
+		String token = signed(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1")
+				.criticalParams(Set.of("bound")).customParam("bound", "to-something").build(), 0);
+
+		assertThatThrownBy(() -> verifier.verify(token)).isInstanceOf(TokenRejectedException.class);
+	}
+
+	private String signed(JWSHeader header, long issuedIn) throws JOSEException {
+		Date now = new Date();
+		SignedJWT token = new SignedJWT(header, new JWTClaimsSet.Builder().issuer(TestTokens.ISSUER).subject("node")
+				.audience(TestTokens.AUDIENCE).issueTime(new Date(now.getTime() + issuedIn * 1000))
+				.expirationTime(new Date(now.getTime() + 300_000)).build());
+		token.sign(new RSASSASigner(tokens.key));
+		return token.serialize();
 	}
 
 	@Test

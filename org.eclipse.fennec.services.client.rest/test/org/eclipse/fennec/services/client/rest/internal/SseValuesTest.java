@@ -17,10 +17,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.io.SequenceInputStream;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -106,6 +108,56 @@ class SseValuesTest {
 		assertThat(recorder.ended.get(5, TimeUnit.SECONDS)).isNull();
 		assertThat(recorder.values).containsExactly("1", "two\nlines");
 		assertThat(closed).isTrue();
+	}
+
+	/** A client keeps a connection only when the answer was read to its end. */
+	@Test
+	void theBodyIsReadToItsEndBeforeTheConnectionCloses() throws Exception {
+		AtomicBoolean endSeen = new AtomicBoolean();
+		AtomicBoolean endSeenAtClose = new AtomicBoolean();
+		InputStream body = new FilterInputStream(new ByteArrayInputStream(
+				events(value("1"), RestStreams.frame(RestStreams.END, null)).getBytes(UTF_8))) {
+
+			@Override
+			public int read(byte[] bytes, int offset, int length) throws IOException {
+				int read = super.read(bytes, offset, length);
+				if (read < 0) {
+					endSeen.set(true);
+				}
+				return read;
+			}
+
+			@Override
+			public void close() throws IOException {
+				endSeenAtClose.set(endSeen.get());
+				super.close();
+			}
+		};
+		Recorder recorder = new Recorder();
+		over(body, new AtomicBoolean()).subscribe(recorder);
+		recorder.subscription.get().request(Long.MAX_VALUE);
+
+		assertThat(recorder.ended.get(5, TimeUnit.SECONDS)).isNull();
+		assertThat(endSeenAtClose).isTrue();
+	}
+
+	@Test
+	void aConnectionThatBreaksAfterEndChangesNothing() throws Exception {
+		InputStream broken = new InputStream() {
+
+			@Override
+			public int read() throws IOException {
+				throw new IOException("reset");
+			}
+		};
+		InputStream body = new SequenceInputStream(new ByteArrayInputStream(
+				events(value("1"), RestStreams.frame(RestStreams.END, null)).getBytes(UTF_8)), broken);
+		Recorder recorder = new Recorder();
+		over(body, new AtomicBoolean()).subscribe(recorder);
+		recorder.subscription.get().request(Long.MAX_VALUE);
+
+		assertThat(recorder.ended.get(5, TimeUnit.SECONDS)).isNull();
+		assertThat(recorder.values).containsExactly("1");
 	}
 
 	@Test

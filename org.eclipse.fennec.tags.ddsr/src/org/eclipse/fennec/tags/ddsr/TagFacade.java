@@ -187,18 +187,20 @@ public class TagFacade {
 
 	@GET
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
-	public void get(@PathParam("tag") String tag, @PathParam("api") String api, @Encoded @PathParam("rest") String rest,
-			@Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
+	public void get(@PathParam("tag") String tag, @PathParam("api") String api,
+			@Encoded @PathParam("rest") String rest, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
 		Response refused = refusal();
-		StreamAnswers.send(refused != null ? refused : scopes.dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
+		StreamAnswers.send(refused != null ? refused
+				: scopes.dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
 	}
 
 	/** Answered without opening a stream nobody would read. */
 	@HEAD
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
-	public Response head(@PathParam("tag") String tag, @PathParam("api") String api, @Encoded @PathParam("rest") String rest,
-			@Context UriInfo uriInfo, @Context HttpHeaders headers) {
-		return dispatcher(tag, api).head(rest == null ? "" : rest, uriInfo, headers);
+	public Response head(@PathParam("tag") String tag, @PathParam("api") String api,
+			@Encoded @PathParam("rest") String rest, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+		Response refused = refusal();
+		return refused != null ? refused : scopes.dispatcher(tag, api).head(rest == null ? "" : rest, uriInfo, headers);
 	}
 
 	@PUT

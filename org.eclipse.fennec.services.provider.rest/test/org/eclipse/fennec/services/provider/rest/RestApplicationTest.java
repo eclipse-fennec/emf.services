@@ -273,7 +273,8 @@ class RestApplicationTest {
 
 		ContainerResponse failed = answer.get(10, TimeUnit.SECONDS);
 		assertThat(failed.getStatus()).isEqualTo(500);
-		assertThat(failed.getEntity()).as("a failure without a message is not 'null'").isEqualTo("IllegalStateException");
+		assertThat(failed.getEntity()).asString().as("the reason is in the provider's log")
+				.contains("later failed at the provider").doesNotContain("IllegalStateException");
 	}
 
 	/**

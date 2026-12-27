@@ -33,11 +33,13 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -343,14 +345,14 @@ public class RestDispatcher {
 	}
 
 	/**
-	 * Answers a request, on this thread where the answer is there and on
-	 * another where the service gives it later or it is a stream. Either way
+	 * Answers a request, on this thread where the answer is there soon and on
+	 * another where the service gives it much later or it is a stream. Either way
 	 * the thread goes back to the server as soon as it has nothing to do.
 	 */
 	private void answer(String httpMethod, String path, UriInfo uriInfo, HttpHeaders headers, InputStream entity,
 			AsyncResponse response) {
 		CompletableFuture<Response> answer = call(httpMethod, path, query(uriInfo), headers::getHeaderString, entity);
-		if (answer.isDone()) {
+		if (soon(answer)) {
 			StreamAnswers.send(answer.join(), response);
 			return;
 		}
@@ -360,9 +362,9 @@ public class RestDispatcher {
 			} catch (RuntimeException lost) {
 				// The whiteboard reloads every application whenever one
 				// comes or goes, and Jersey answers nothing through one
-				// that was replaced. The request thread could prevent it
-				// only by holding up that reload, and with it every other
-				// caller.
+				// that was replaced. The request thread waited for the answer
+				// as long as it may hold up that reload, and with it every
+				// other caller.
 				LOG.log(Level.WARNING, "[DDSR] the late answer to " + httpMethod + " " + path + " of " + contract
 						+ " is lost: the application was reloaded in the meantime", lost);
 			}
@@ -382,6 +384,24 @@ public class RestDispatcher {
 	 */
 	public Response head(String path, UriInfo uriInfo, HttpHeaders headers) {
 		return dispatch("HEAD", path, query(uriInfo), headers::getHeaderString, null);
+	}
+
+	/**
+	 * How long a request waits for a service that answers later. Most do so
+	 * at once, and while the request lasts no reload can lose their answer;
+	 * a reload is held up for no longer than this.
+	 */
+	static final long SOON_MILLIS = 2_000;
+
+	private static boolean soon(CompletableFuture<Response> answer) {
+		try {
+			answer.get(SOON_MILLIS, TimeUnit.MILLISECONDS);
+		} catch (TimeoutException | ExecutionException notYet) {
+			return answer.isDone();
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+		}
+		return answer.isDone();
 	}
 
 	/**

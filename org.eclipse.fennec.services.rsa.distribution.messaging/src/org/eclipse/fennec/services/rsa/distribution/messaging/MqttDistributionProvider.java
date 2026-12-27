@@ -28,6 +28,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.provider.messaging.BearerSchemes;
 import org.eclipse.fennec.services.provider.messaging.MessagingDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
@@ -144,7 +145,7 @@ public class MqttDistributionProvider implements FlavorDistribution {
 
 	private String node;
 
-	private Config config;
+	private volatile Config config;
 
 	/** This framework's short name in identities nobody named themselves. */
 	private String frameworkTag;
@@ -170,17 +171,33 @@ public class MqttDistributionProvider implements FlavorDistribution {
 				cause -> withdraw(broker, cause));
 	}
 
-	private synchronized void offer(BundleContext context, String broker) {
-		if (!active || registration != null) {
-			return;
+	/** Registered without the lock: an admin that waits for this exports on the same thread. */
+	private void offer(BundleContext context, String broker) {
+		synchronized (this) {
+			if (!active || registration != null) {
+				return;
+			}
 		}
 		Hashtable<String, Object> properties = new Hashtable<>();
 		properties.put(FLAVOR_PROPERTY, CONFIG_TYPE);
 		if (node != null) {
 			properties.put(FennecNode.PROPERTY, node);
 		}
-		registration = context.registerService(FlavorDistribution.class, this, properties);
-		LOG.info("[DDSR] MQTT distribution ready — exports answer on " + broker
+		ServiceRegistration<FlavorDistribution> offered = context.registerService(FlavorDistribution.class, this,
+				properties);
+		boolean late;
+		synchronized (this) {
+			late = !active;
+			if (!late) {
+				registration = offered;
+			}
+		}
+		if (late) {
+			// Deactivated meanwhile, and that found nothing to take back.
+			unregister(offered);
+			return;
+		}
+		LOG.info("[DDSR] MQTT distribution ready — exports answer on " + LinkSettings.address(broker)
 				+ " under " + topicPrefix());
 	}
 
@@ -197,12 +214,16 @@ public class MqttDistributionProvider implements FlavorDistribution {
 			registration = null;
 		}
 		if (offered != null) {
-			LOG.severe("[DDSR] MQTT distribution withdrawn: its connection gave up on " + broker + " (" + cause + ")");
-			try {
-				offered.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// The framework got there first.
-			}
+			LOG.severe("[DDSR] MQTT distribution withdrawn: its connection gave up on " + LinkSettings.address(broker) + " (" + cause + ")");
+			unregister(offered);
+		}
+	}
+
+	private static void unregister(ServiceRegistration<FlavorDistribution> offered) {
+		try {
+			offered.unregister();
+		} catch (IllegalStateException alreadyGone) {
+			// The framework got there first.
 		}
 	}
 
@@ -215,11 +236,7 @@ public class MqttDistributionProvider implements FlavorDistribution {
 			registration = null;
 		}
 		if (offered != null) {
-			try {
-				offered.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// The framework got there first.
-			}
+			unregister(offered);
 		}
 		if (connection != null) {
 			try {
@@ -244,7 +261,7 @@ public class MqttDistributionProvider implements FlavorDistribution {
 	void modified(Config config) {
 		if (!config.broker_url().equals(this.config.broker_url())
 				|| !config.topic_prefix().equals(this.config.topic_prefix())) {
-			LOG.info("[DDSR] MQTT distribution now says " + config.broker_url() + " / "
+			LOG.info("[DDSR] MQTT distribution now says " + LinkSettings.address(config.broker_url()) + " / "
 					+ config.topic_prefix() + "; what is already served keeps its topics");
 		}
 		this.config = config;
@@ -283,7 +300,8 @@ public class MqttDistributionProvider implements FlavorDistribution {
 		// exporting the same interface in one framework are two
 		// endpoints, and two subscriptions on one topic would be both of
 		// them answering every call.
-		String where = provider + "/" + contract.getName().toLowerCase(Locale.ROOT);
+		// A name with a wildcard in it would listen to the calls of others.
+		String where = provider.replaceAll("[+#]", "_") + "/" + contract.getName().toLowerCase(Locale.ROOT);
 		// Requests and answers in SEPARATE trees, not one under the
 		// other. A broker ACL is written per subtree, and the two
 		// directions are not the same permission: everyone may ask a
@@ -307,7 +325,8 @@ public class MqttDistributionProvider implements FlavorDistribution {
 				provider + ":" + contract.getName());
 
 		ServiceImplementation implementation = implementationOf(contract, flavor, provider);
-		LOG.info("[DDSR] exported " + contract.getName() + " over MQTT on " + flavor.getBrokers().get(0)
+		LOG.info("[DDSR] exported " + contract.getName() + " over MQTT on "
+				+ LinkSettings.address(flavor.getBrokers().get(0))
 				+ " under " + requestTopic);
 		return new MqttEndpoint(contract, implementation, served, requestTopic);
 	}

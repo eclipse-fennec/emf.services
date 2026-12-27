@@ -28,6 +28,7 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.FennecNode;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.messaging.LinkSettings;
 import org.eclipse.fennec.services.provider.messaging.BearerSchemes;
 import org.eclipse.fennec.services.provider.messaging.MessagingDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
@@ -170,17 +171,33 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 				cause -> withdraw(broker, cause));
 	}
 
-	private synchronized void offer(BundleContext context, String broker) {
-		if (!active || registration != null) {
-			return;
+	/** Registered without the lock: an admin that waits for this exports on the same thread. */
+	private void offer(BundleContext context, String broker) {
+		synchronized (this) {
+			if (!active || registration != null) {
+				return;
+			}
 		}
 		Hashtable<String, Object> properties = new Hashtable<>();
 		properties.put(FLAVOR_PROPERTY, CONFIG_TYPE);
 		if (node != null) {
 			properties.put(FennecNode.PROPERTY, node);
 		}
-		registration = context.registerService(FlavorDistribution.class, this, properties);
-		LOG.info("[DDSR] AMQP distribution ready — exports answer on " + broker + " (" + exchange()
+		ServiceRegistration<FlavorDistribution> offered = context.registerService(FlavorDistribution.class, this,
+				properties);
+		boolean late;
+		synchronized (this) {
+			late = !active;
+			if (!late) {
+				registration = offered;
+			}
+		}
+		if (late) {
+			// Deactivated meanwhile, and that found nothing to take back.
+			unregister(offered);
+			return;
+		}
+		LOG.info("[DDSR] AMQP distribution ready — exports answer on " + LinkSettings.address(broker) + " (" + exchange()
 				+ ") under " + routingPrefix());
 	}
 
@@ -207,12 +224,16 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 			registration = null;
 		}
 		if (offered != null) {
-			LOG.severe("[DDSR] AMQP distribution withdrawn: its connection gave up on " + broker + " (" + cause + ")");
-			try {
-				offered.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// The framework got there first.
-			}
+			LOG.severe("[DDSR] AMQP distribution withdrawn: its connection gave up on " + LinkSettings.address(broker) + " (" + cause + ")");
+			unregister(offered);
+		}
+	}
+
+	private static void unregister(ServiceRegistration<FlavorDistribution> offered) {
+		try {
+			offered.unregister();
+		} catch (IllegalStateException alreadyGone) {
+			// The framework got there first.
 		}
 	}
 
@@ -225,11 +246,7 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 			registration = null;
 		}
 		if (offered != null) {
-			try {
-				offered.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// The framework got there first.
-			}
+			unregister(offered);
 		}
 		if (connection != null) {
 			try {
@@ -292,7 +309,7 @@ public class AmqpDistributionProvider implements FlavorDistribution {
 				provider + ":" + contract.getName());
 
 		ServiceImplementation implementation = implementationOf(contract, flavor, provider);
-		LOG.info("[DDSR] exported " + contract.getName() + " over AMQP on " + config.broker_url()
+		LOG.info("[DDSR] exported " + contract.getName() + " over AMQP on " + LinkSettings.address(config.broker_url())
 				+ " under " + routingKey
 				+ (config.content_type().isBlank() ? "" : ", encoded as " + config.content_type().strip()));
 		return new AmqpEndpoint(contract, implementation, served, routingKey);

@@ -205,13 +205,14 @@ in the gap reaches nobody.
 ## What you are guaranteed
 
 - **An event is emitted only after the change behind it was saved.** A
-  mutation that could not be persisted is rolled back and never
-  announced. The one exception is the cold-cache sweep, which is
-  degraded-but-recoverable by design and announces anyway.
+  mutation that could not be persisted is taken back and never
+  announced. That includes what the broker does on its own: a silent
+  provider, a replaced version or an idle registration stays listed
+  until its removal can be saved, and the next sweep tries again.
 - **Events for one service arrive in the order the changes happened.**
-  The broker emits while it still holds its write lock, which is also
-  why a subscriber must not block: foreign code is running under that
-  lock.
+  The broker puts an event in a queue while it still holds its write
+  lock, and one thread hands them on; a subscriber that blocks holds up
+  the events after it.
 - **You are told before the endpoint goes.** A provider shutting down
   blocks on the broker's acknowledgement before it stops serving. This
   is FR-P3, and it is what makes a withdrawal something you hear about

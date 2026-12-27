@@ -17,13 +17,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceEventType;
-import org.eclipse.fennec.services.ServiceImplementation;
-import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
@@ -183,45 +183,43 @@ final class Liveness {
 		state.writeLock().lock();
 		try {
 			providerLeases.keySet().retainAll(new HashSet<>(state.registrations()));
-			int retired = 0;
-			for (Map.Entry<ServiceRegistration, ProviderLease> entry : new ArrayList<>(providerLeases.entrySet())) {
+			List<ServiceRegistration> lost = new ArrayList<>();
+			for (Map.Entry<ServiceRegistration, ProviderLease> entry : providerLeases.entrySet()) {
 				ServiceRegistration registration = entry.getKey();
-				if (registration.isUnregistered() || now.isBefore(entry.getValue().lostAt())) {
-					continue;
+				if (!registration.isUnregistered() && !now.isBefore(entry.getValue().lostAt())) {
+					lost.add(registration);
 				}
-				ServiceProvider provider = registration.getProvider();
-				ServiceImplementation impl = registration.getImplementation();
-				if (provider == null || impl == null) {
-					providerLeases.remove(registration);
-					continue;
-				}
-				// Event material before the detach, as in the withdraw path.
-				ServiceReference eventReference = Announcements.selfContained(provider, impl, registration.getReference());
-				ServiceReference retiredRef = retirement.retire(provider, impl);
-				// A successor's `replaces` would dangle in the snapshot.
-				for (ServiceRegistration other : state.registrations()) {
-					ServiceImplementation otherImpl = other.getImplementation();
-					if (otherImpl != null && otherImpl.getReplaces() == impl) {
-						otherImpl.setReplaces(null);
-					}
-				}
-				Diagnostic d = state.persist();
-				if (DdsrDiagnostics.isError(d)) {
-					LOG.warning("[DDSR] persist after retiring lost provider " + BrokerState.identityOf(registration)
-							+ " failed: " + d.getMessage());
-				}
-				ServiceReference announced = eventReference != null ? eventReference : retiredRef;
-				announcements.emit(ServiceEventType.UNREGISTERING, announced, ServiceEventReasons.PROVIDER_LOST);
-				announcements.emit(ServiceEventType.RETIRED, announced, ServiceEventReasons.PROVIDER_LOST);
-				LOG.warning("[DDSR] retired " + BrokerState.identityOf(registration) + " — provider silent since "
-						+ entry.getValue().lastHeartbeat() + " (PROVIDER_LOST)");
-				retired++;
 			}
+			int retired = lost.isEmpty() ? 0 : retire(lost);
 			// With every sweep, for what was withdrawn or replaced since.
 			keepSupervised();
 			return retired;
 		} finally {
 			state.writeLock().unlock();
+		}
+	}
+
+	/** One save for all of them: a node that goes takes everything it registered with it. */
+	private int retire(List<ServiceRegistration> lost) {
+		try (Change change = state.change()) {
+			Map<ServiceReference, String> announced = new LinkedHashMap<>();
+			for (ServiceRegistration registration : lost) {
+				String silent = BrokerState.identityOf(registration) + " — provider silent since "
+						+ providerLeases.get(registration).lastHeartbeat();
+				announced.put(retirement.retire(registration.getProvider(), registration.getImplementation(), change),
+						silent);
+			}
+			if (DdsrDiagnostics.isError(change.save())) {
+				LOG.warning("[DDSR] " + lost.size()
+						+ " registration(s) of silent providers stay listed until their removal can be saved");
+				return 0;
+			}
+			announced.forEach((reference, silent) -> {
+				announcements.emit(ServiceEventType.UNREGISTERING, reference, ServiceEventReasons.PROVIDER_LOST);
+				announcements.emit(ServiceEventType.RETIRED, reference, ServiceEventReasons.PROVIDER_LOST);
+				LOG.warning("[DDSR] retired " + silent + " (PROVIDER_LOST)");
+			});
+			return lost.size();
 		}
 	}
 	/**
@@ -252,20 +250,14 @@ final class Liveness {
 	}
 
 	/**
-	 * Drops the lease of a registration that is going away, handing it
-	 * back so a failed save can put it there again.
-	 *
-	 * <p>A withdrawn registration must never keep a lease: the sweeper
-	 * would otherwise retire something that is already gone.
+	 * Drops the lease of a registration that is going away. A withdrawn
+	 * registration must never keep one: the sweeper would otherwise retire
+	 * something that is already gone.
 	 */
-	ProviderLease forget(ServiceRegistration registration) {
-		return registration == null ? null : providerLeases.remove(registration);
-	}
-
-	/** Puts back what {@link #forget} took, after a mutation did not survive being saved. */
-	void restore(ServiceRegistration registration, ProviderLease lease) {
-		if (registration != null && lease != null) {
-			providerLeases.put(registration, lease);
+	void forget(ServiceRegistration registration, Change change) {
+		ProviderLease lease = providerLeases.remove(registration);
+		if (lease != null) {
+			change.undo(() -> providerLeases.put(registration, lease));
 		}
 	}
 }

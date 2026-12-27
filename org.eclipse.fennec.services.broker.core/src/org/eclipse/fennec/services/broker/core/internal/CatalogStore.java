@@ -111,20 +111,27 @@ final class CatalogStore {
 				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID,
 						"catalog entry names payload models the broker cannot resolve: " + unresolved.get());
 			}
+			Diagnostic refused = placeSuccessor(serviceInterface);
+			if (refused != null) {
+				return refused;
+			}
+			Optional<String> unstorable = Storable.problem(List.of(serviceInterface));
+			if (unstorable.isPresent()) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID,
+						"the catalog entry cannot be stored: " + unstorable.get());
+			}
 			// Who put it there (#125). Set after the fingerprint
 			// comparison above, though sd1 excludes it either way — the
 			// canonical form names its fields rather than walking
 			// attributes, which is why an audit field cannot move a
 			// catalog address.
 			serviceInterface.setAddedBy(CallOrigin.requestor(requestor));
-			state.registry().getCatalog().add(serviceInterface);
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				// Roll back so a failed save does not leave the in-memory
-				// catalog ahead of the snapshot — see the note on
-				// rollbackOnPersistFailure.
-				state.registry().getCatalog().remove(serviceInterface);
-				return d;
+			try (Change change = state.change()) {
+				change.add(state.registry().getCatalog(), serviceInterface);
+				Diagnostic d = change.save();
+				if (DdsrDiagnostics.isError(d)) {
+					return d;
+				}
 			}
 			// Hand the broker's fingerprint of the accepted entry back to
 			// the publisher, so producer and broker can compare views
@@ -137,6 +144,26 @@ final class CatalogStore {
 			state.writeLock().unlock();
 		}
 	}
+
+	/**
+	 * Points {@code replacedBy} of a contract that is about to enter at the
+	 * live entry it names; a refusal when it carries a contract the catalog
+	 * does not have.
+	 */
+	private Diagnostic placeSuccessor(ServiceInterface entering) {
+		ServiceInterface named = entering.getReplacedBy();
+		if (named == null) {
+			return null;
+		}
+		CatalogResolution resolution = resolveCatalogEntry(named, catalogNameOf(named),
+				DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID);
+		if (resolution.entry() != null) {
+			entering.setReplacedBy(resolution.entry());
+			return null;
+		}
+		return named.eIsProxy() ? null : resolution.refusal();
+	}
+
 	Diagnostic deprecateCatalogEntry(ServiceInterface serviceInterface, String requestor) {
 		return deprecateCatalogEntry(serviceInterface, serviceInterface == null ? null
 				: serviceInterface.getDeprecationReason(),
@@ -157,28 +184,42 @@ final class CatalogStore {
 				return resolution.refusal();
 			}
 			ServiceInterface inCatalog = resolution.entry();
+			ServiceInterface successor = replacedBy;
+			if (replacedBy != null) {
+				CatalogResolution named = resolveCatalogEntry(replacedBy, catalogNameOf(replacedBy),
+						DdsrDiagnostics.CODE_CATALOG_ENTRY_NOT_FOUND);
+				if (named.entry() != null) {
+					successor = named.entry();
+				} else if (!replacedBy.eIsProxy()) {
+					return named.refusal();
+				}
+			}
+			if (reason != null && !Storable.isXmlText(reason)) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID,
+						"the deprecation reason cannot be stored: it holds a character that XML 1.0 cannot carry");
+			}
 			CatalogStatus previousStatus = inCatalog.getStatus();
 			String previousReason = inCatalog.getDeprecationReason();
 			ServiceInterface previousReplacedBy = inCatalog.getReplacedBy();
 			String previousDeprecatedBy = inCatalog.getDeprecatedBy();
 
-			inCatalog.setStatus(CatalogStatus.DEPRECATED);
-			inCatalog.setDeprecatedBy(CallOrigin.requestor(requestor));
-			if (reason != null) {
-				inCatalog.setDeprecationReason(reason);
+			try (Change change = state.change()) {
+				change.undo(() -> {
+					inCatalog.setStatus(previousStatus);
+					inCatalog.setDeprecationReason(previousReason);
+					inCatalog.setReplacedBy(previousReplacedBy);
+					inCatalog.setDeprecatedBy(previousDeprecatedBy);
+				});
+				inCatalog.setStatus(CatalogStatus.DEPRECATED);
+				inCatalog.setDeprecatedBy(CallOrigin.requestor(requestor));
+				if (reason != null) {
+					inCatalog.setDeprecationReason(reason);
+				}
+				if (successor != null) {
+					inCatalog.setReplacedBy(successor);
+				}
+				return change.save();
 			}
-			if (replacedBy != null) {
-				inCatalog.setReplacedBy(replacedBy);
-			}
-
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				inCatalog.setStatus(previousStatus);
-				inCatalog.setDeprecationReason(previousReason);
-				inCatalog.setReplacedBy(previousReplacedBy);
-				inCatalog.setDeprecatedBy(previousDeprecatedBy);
-			}
-			return d;
 		} finally {
 			state.writeLock().unlock();
 		}
@@ -219,15 +260,20 @@ final class CatalogStore {
 						"cannot remove catalog entry '" + inCatalog.getName()
 								+ "': cold implementation '" + parked + "' still references it");
 			}
-			// Keep the position so a rollback restores the catalog exactly,
-			// not just its contents — cross-refs into the catalog use
-			// positional URI fragments (//@catalog.N), so order matters.
-			int previousIndex = state.registry().getCatalog().indexOf(inCatalog);
-			state.registry().getCatalog().remove(inCatalog);
-			Diagnostic d = state.persist();
-			if (DdsrDiagnostics.isError(d)) {
-				state.registry().getCatalog().add(previousIndex, inCatalog);
-				return d;
+			Diagnostic d;
+			try (Change change = state.change()) {
+				change.remove(state.registry().getCatalog(), inCatalog);
+				for (ServiceInterface other : state.registry().getCatalog()) {
+					if (other.getReplacedBy() == inCatalog) {
+						// It would dangle in the snapshot.
+						other.setReplacedBy(null);
+						change.undo(() -> other.setReplacedBy(inCatalog));
+					}
+				}
+				d = change.save();
+				if (DdsrDiagnostics.isError(d)) {
+					return d;
+				}
 			}
 			// The one audit record a removal can leave. There is no
 			// removedBy field and there cannot be one: the object that
@@ -513,6 +559,10 @@ final class CatalogStore {
 		List<EObject> elements = new ArrayList<>();
 		elements.add(implementation);
 		implementation.eAllContents().forEachRemaining(elements::add);
+		if (implementation.getComponentDescription() != null) {
+			// Beside the implementation in its provider, and it names contracts too.
+			elements.add(implementation.getComponentDescription());
+		}
 		for (EObject element : elements) {
 			for (EReference reference : element.eClass().getEAllReferences()) {
 				if (reference.isContainment() || reference.isDerived() || !element.eIsSet(reference)) {

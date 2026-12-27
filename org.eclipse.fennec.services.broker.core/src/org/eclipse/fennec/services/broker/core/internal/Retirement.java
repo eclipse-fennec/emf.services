@@ -31,15 +31,17 @@ import org.eclipse.fennec.services.ServiceReference;
  *
  * <p>Called with the broker's write lock held, and it neither saves nor
  * announces: the caller does both, because only the caller knows what
- * to say and whether the change survived being saved.
+ * to say. It is a step of the caller's {@link Change}: if that is not
+ * saved, the registration is back with everything that belonged to it.
  */
 interface Retirement {
 
 	/**
 	 * Removes the implementation from the live registry.
 	 *
-	 * @return the reference that stops being valid, or {@code null} when
-	 *         there was no registration for it
+	 * @return what is to be announced: a copy of the reference that stops
+	 *         being valid, with its provider, implementation and contracts;
+	 *         {@code null} when there was no registration for it
 	 */
-	ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation);
+	ServiceReference retire(ServiceProvider provider, ServiceImplementation implementation, Change change);
 }

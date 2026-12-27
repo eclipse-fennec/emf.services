@@ -13,11 +13,14 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,19 +28,19 @@ import java.util.Objects;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.RegistryKind;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
-import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
@@ -64,8 +67,6 @@ final class BrokerState {
 
 	private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
-	private final ResourceSet resourceSet;
-
 	private final Resource resource;
 
 	private final Path snapshotPath;
@@ -88,6 +89,9 @@ final class BrokerState {
 	 */
 	private final List<ServiceRegistration> registrations = new ArrayList<>();
 
+	/** The same by reference id, which every heartbeat and every lookup asks for. */
+	private final Map<String, ServiceRegistration> registrationsById = new HashMap<>();
+
 	/** Whether a snapshot was read, so the caller knows to rebuild the index. */
 	private final boolean rehydrated;
 
@@ -106,39 +110,58 @@ final class BrokerState {
 
 		// EMF setup: register the DDSR package. This has to work both in
 		// OSGi (where emf.osgi may have registered already) and in plain
-		// Java tests. The set opens the snapshot and nothing else: what it
-		// holds came from providers, and so did every reference in it.
+		// Java tests. The snapshot is read in a set that opens nothing
+		// else: what it holds came from providers, and so did every
+		// reference in it.
 		ServicesPackage.eINSTANCE.eClass();
-		URI uri = URI.createFileURI(this.snapshotPath.toAbsolutePath().toString());
-		this.resourceSet = new ConfinedResourceSet(uri);
+		RemoteServiceRegistry kept = null;
 		Resource loaded = null;
 		if (Files.isRegularFile(this.snapshotPath)) {
 			try {
-				loaded = resourceSet.getResource(uri, true);
-			} catch (Exception ex) {
-				// Corrupt snapshot: treat as an empty start, and say so
-				// loudly. A snapshot written by an older model version
-				// fails here too, and silently starting empty would look
-				// like the registry simply lost everything.
-				LOG.warning("[DDSR] snapshot " + this.snapshotPath
-						+ " could not be read, starting with an empty registry: " + ex);
-				loaded = null;
+				loaded = emptyResourceSet().getResource(uri(), true);
+				kept = loaded.getContents().isEmpty() ? null
+						: (RemoteServiceRegistry) loaded.getContents().get(0);
+			} catch (RuntimeException unreadable) {
+				keepUnreadable(unreadable);
 			}
 		}
-		if (loaded != null && !loaded.getContents().isEmpty()) {
+		if (kept != null) {
 			this.resource = loaded;
-			EObject root = loaded.getContents().get(0);
-			this.registry = (root instanceof RemoteServiceRegistry) ? (RemoteServiceRegistry) root : freshRegistry();
-			if (root != this.registry) {
-				resource.getContents().clear();
-				resource.getContents().add(this.registry);
-			}
+			this.registry = kept;
 			this.rehydrated = true;
 		} else {
-			this.resource = resourceSet.createResource(uri);
+			this.resource = emptyResourceSet().createResource(uri());
 			this.registry = freshRegistry();
 			this.resource.getContents().add(this.registry);
 			this.rehydrated = false;
+		}
+	}
+
+	private URI uri() {
+		return URI.createFileURI(snapshotPath.toAbsolutePath().toString());
+	}
+
+	/** It opens the snapshot and nothing else. */
+	private ResourceSet emptyResourceSet() {
+		return new ConfinedResourceSet(uri());
+	}
+
+	/**
+	 * The broker starts empty then, and its first change writes a new
+	 * snapshot, so the old one gets another name first. A broker that cannot
+	 * even do that does not start: it would destroy the only copy.
+	 */
+	private void keepUnreadable(RuntimeException unreadable) {
+		try {
+			Path aside = KeptFile.setAside(snapshotPath);
+			LOG.log(Level.SEVERE, "[DDSR] the snapshot " + snapshotPath.toAbsolutePath()
+					+ " cannot be read. It is kept as " + aside
+					+ ", and the broker starts with an EMPTY registry: providers have to register again", unreadable);
+		} catch (IOException stuck) {
+			stuck.addSuppressed(unreadable);
+			throw new UncheckedIOException("the snapshot " + snapshotPath.toAbsolutePath()
+					+ " cannot be read and cannot be kept under another name; the broker does not start,"
+					+ " because its first change would overwrite it", stuck);
 		}
 	}
 
@@ -158,8 +181,33 @@ final class BrokerState {
 		return registry;
 	}
 
+	/** Every live registration, in the order they came; changed with {@link #register} and {@link #unregister} only. */
 	List<ServiceRegistration> registrations() {
-		return registrations;
+		return Collections.unmodifiableList(registrations);
+	}
+
+	void register(ServiceRegistration registration) {
+		register(registrations.size(), registration);
+	}
+
+	private void register(int index, ServiceRegistration registration) {
+		registrations.add(index, registration);
+		registrationsById.put(registration.getReference().getId(), registration);
+	}
+
+	/** Drops a registration; taken back, it is at its place again. */
+	void unregister(ServiceRegistration registration, Change change) {
+		int index = registrations.indexOf(registration);
+		if (index < 0) {
+			return;
+		}
+		drop(registration);
+		change.undo(() -> register(index, registration));
+	}
+
+	void drop(ServiceRegistration registration) {
+		registrations.remove(registration);
+		registrationsById.remove(registration.getReference().getId());
 	}
 
 	Resource resource() {
@@ -198,20 +246,29 @@ final class BrokerState {
 		}
 	}
 
+	/** Starts a change; to be made with the write lock held. */
+	Change change() {
+		return new Change(this);
+	}
+
 	/**
-	 * Writes the registry to its file.
+	 * Writes the registry to its file, completely or not at all.
 	 *
 	 * <p>Every acknowledged mutation is saved before it is announced, so
 	 * a subscriber never hears about a change that a restart would undo.
+	 * A mutation goes through {@link #change()}, which takes it back when
+	 * this fails.
 	 */
 	Diagnostic persist() {
 		synchronized (persistMonitor) {
 			try {
-				Map<Object, Object> options = new HashMap<>();
-				options.put(org.eclipse.emf.ecore.xmi.XMIResource.OPTION_ENCODING, "UTF-8");
-				resource.save(options);
+				ByteArrayOutputStream document = new ByteArrayOutputStream();
+				resource.save(document, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
+				KeptFile.write(snapshotPath, document.toByteArray());
 				return DdsrDiagnostics.ok();
-			} catch (IOException failure) {
+			} catch (IOException | RuntimeException failure) {
+				// EMF throws a RuntimeException for what XML cannot carry.
+				LOG.log(Level.WARNING, "[DDSR] the registry could not be saved to " + snapshotPath, failure);
 				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_PERSISTENCE_FAILED,
 						"failed to persist registry snapshot: " + failure.getMessage());
 			}
@@ -240,16 +297,7 @@ final class BrokerState {
 	}
 
 	ServiceRegistration registrationWithReferenceId(String referenceId) {
-		if (referenceId == null || referenceId.isBlank()) {
-			return null;
-		}
-		for (ServiceRegistration registration : registrations) {
-			ServiceReference reference = registration.getReference();
-			if (reference != null && referenceId.equals(reference.getId())) {
-				return registration;
-			}
-		}
-		return null;
+		return referenceId == null ? null : registrationsById.get(referenceId);
 	}
 
 	/** The implementation with this (name, version) among the given ones. */
@@ -290,15 +338,10 @@ final class BrokerState {
 	 * which gave the references a target in memory and left them as
 	 * hrefs into a document nobody was sent (#174).
 	 */
-	/** The domain this broker serves; {@code null} is the default domain. */
-	String domain() {
-		return domain;
-	}
-
 	RemoteServiceRegistry getRegistry() {
 		lock.readLock().lock();
 		try {
-			EcoreUtil.Copier copier = new EcoreUtil.Copier();
+			EcoreUtil.Copier copier = new EcoreUtil.Copier(false);
 			RemoteServiceRegistry registryCopy = (RemoteServiceRegistry) copier.copy(registry);
 			copier.copyAll(new ArrayList<>(registry.getProviders()));
 			copier.copyReferences();
@@ -307,6 +350,12 @@ final class BrokerState {
 			lock.readLock().unlock();
 		}
 	}
+
+	/** The domain this broker serves; {@code null} is the default domain. */
+	String domain() {
+		return domain;
+	}
+
 	Diagnostic snapshot() {
 		lock.readLock().lock();
 		try {

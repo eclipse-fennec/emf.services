@@ -128,7 +128,7 @@ final class Announcements {
 		if (reference == null) {
 			return null;
 		}
-		EcoreUtil.Copier copier = new EcoreUtil.Copier(true, false);
+		EcoreUtil.Copier copier = new EcoreUtil.Copier(false, false);
 		Collection<EObject> originals = new ArrayList<>();
 		originals.add(reference);
 		originals.add(provider);

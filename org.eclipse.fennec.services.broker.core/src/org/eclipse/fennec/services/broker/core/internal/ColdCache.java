@@ -13,6 +13,7 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,7 +21,6 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -33,6 +33,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceEventType;
@@ -93,8 +94,11 @@ final class ColdCache {
 	}
 
 	/** Forgets a registration that is going away for good. */
-	void forget(ServiceRegistration registration) {
-		registrationSince.remove(registration);
+	void forget(ServiceRegistration registration, Change change) {
+		Instant since = registrationSince.remove(registration);
+		if (since != null) {
+			change.undo(() -> registrationSince.put(registration, since));
+		}
 	}
 
 	/**
@@ -103,13 +107,8 @@ final class ColdCache {
 	 */
 	void dropTwin(String providerName, String implementationName, String implementationVersion) {
 		ColdEntry twin = coldEntries.remove(coldKey(providerName, implementationName, implementationVersion));
-		if (twin == null) {
-			return;
-		}
-		try {
-			Files.deleteIfExists(twin.file());
-		} catch (IOException cleanupFailure) {
-			LOG.warning("[DDSR] could not delete superseded cold file " + twin.file());
+		if (twin != null) {
+			delete(twin.file());
 		}
 	}
 
@@ -232,7 +231,7 @@ final class ColdCache {
 
 		List<String> names = new ArrayList<>();
 		List<String> fingerprints = new ArrayList<>();
-		EcoreUtil.Copier copier = new EcoreUtil.Copier();
+		EcoreUtil.Copier copier = new EcoreUtil.Copier(false);
 		ServiceImplementation implCopy = (ServiceImplementation) copier.copy(impl);
 		List<ServiceInterface> contractCopies = new ArrayList<>();
 		for (ServiceInterface si : impl.getServiceInterfaces()) {
@@ -241,6 +240,11 @@ final class ColdCache {
 			fingerprints.add(ContractAddressing.fingerprint(si));
 		}
 		copier.copyReferences();
+		// They would point back into the registry: a file of its own holds
+		// the implementation and its contracts, nothing else.
+		implCopy.setReplaces(null);
+		implCopy.setComponentDescription(null);
+		contractCopies.forEach(contract -> contract.setReplacedBy(null));
 
 		ServiceProvider providerStub = ServicesFactory.eINSTANCE.createServiceProvider();
 		providerStub.setName(provider.getName());
@@ -249,37 +253,39 @@ final class ColdCache {
 
 		Path file = coldDir().resolve(coldFileName(key));
 		try {
-			Files.createDirectories(coldDir());
 			Resource coldResource = new XMIResourceImpl(URI.createFileURI(file.toAbsolutePath().toString()));
 			coldResource.getContents().add(providerStub);
 			coldResource.getContents().addAll(contractCopies);
-			Map<Object, Object> opts = new HashMap<>();
-			opts.put(org.eclipse.emf.ecore.xmi.XMIResource.OPTION_ENCODING, "UTF-8");
-			coldResource.save(opts);
-		} catch (IOException writeFailure) {
+			ByteArrayOutputStream document = new ByteArrayOutputStream();
+			coldResource.save(document, Map.of(XMLResource.OPTION_ENCODING, "UTF-8"));
+			KeptFile.write(file, document.toByteArray());
+		} catch (IOException | RuntimeException writeFailure) {
 			LOG.warning("[DDSR] cold-cache write failed for " + key + ", entry stays hot: " + writeFailure);
 			return false;
 		}
 
-		// Event material before the detach (like withdraw and the policy
-		// retire): after retireImplementation the lookup no longer resolves
-		// the implementation, and a bare reference would send the event to
-		// MQTT's _unknown topic / SSE's deliver-to-all fallback (#54 matrix).
-		ServiceReference eventReference = Announcements.selfContained(provider, impl, reg.getReference());
-		ServiceReference retiredRef = retirement.retire(provider, impl);
-		registrationSince.remove(reg);
-		coldEntries.put(key, new ColdEntry(key, names, fingerprints,
-				impl.getImplementationId(), provider.getName(), file));
-		Diagnostic d = state.persist();
-		if (DdsrDiagnostics.isError(d)) {
-			// Degraded but recoverable: the entry is discoverable through
-			// its stub, and rehydration republishes it.
-			LOG.warning("[DDSR] persist after coldify failed for " + key + ": " + d.getMessage());
+		try (Change change = state.change()) {
+			ServiceReference announced = retirement.retire(provider, impl, change);
+			if (DdsrDiagnostics.isError(change.save())) {
+				LOG.warning("[DDSR] " + key + " stays hot: the registry could not be saved without it");
+				delete(file);
+				return false;
+			}
+			coldEntries.put(key, new ColdEntry(key, names, fingerprints,
+					impl.getImplementationId(), provider.getName(), file));
+			announcements.emit(ServiceEventType.UNREGISTERING, announced, ServiceEventReasons.COLDIFIED);
 		}
-		announcements.emit(ServiceEventType.UNREGISTERING, eventReference != null ? eventReference : retiredRef,
-				ServiceEventReasons.COLDIFIED);
 		LOG.fine(() -> "[DDSR] coldified " + key + " -> " + file);
 		return true;
+	}
+
+	/** A file that stays although its entry is hot again is dropped with the next start. */
+	private static void delete(Path file) {
+		try {
+			Files.deleteIfExists(file);
+		} catch (IOException stuck) {
+			LOG.warning("[DDSR] could not delete the cold file " + file + ": " + stuck);
+		}
 	}
 	/**
 	 * Rehydrate every cold entry serving the given interface name —
@@ -307,37 +313,51 @@ final class ColdCache {
 					continue;
 				}
 				coldEntries.remove(entry.key());
-				Diagnostic d = rehydrate(entry);
-				if (DdsrDiagnostics.isError(d)) {
+				ServiceProvider provider = readParked(entry.file());
+				if (provider == null) {
+					continue;
+				}
+				Diagnostic d = republication.republish(provider, provider.getImplementations().get(0));
+				if (!DdsrDiagnostics.isError(d)) {
+					delete(entry.file());
+				} else if (d.getCode() == DdsrDiagnostics.CODE_PERSISTENCE_FAILED) {
+					// Nothing is wrong with the entry: the next lookup tries again.
+					coldEntries.put(entry.key(), entry);
+				} else {
 					LOG.warning("[DDSR] cold entry " + entry.key() + " failed to rehydrate and was dropped: "
 							+ d.getMessage());
-				} else {
-					try {
-						Files.deleteIfExists(entry.file());
-					} catch (IOException cleanupFailure) {
-						LOG.warning("[DDSR] rehydrated but could not delete cold file " + entry.file());
-					}
 				}
 			}
 		} finally {
 			state.writeLock().unlock();
 		}
 	}
-	Diagnostic rehydrate(ColdEntry entry) {
+
+	/**
+	 * The provider document in a cold file, or {@code null}: a file that
+	 * cannot be read is kept under another name, for whoever looks after it.
+	 */
+	private static ServiceProvider readParked(Path file) {
+		String problem = "it holds no provider with an implementation";
 		try {
-			Resource coldResource = open(entry.file());
+			Resource coldResource = open(file);
 			for (EObject root : coldResource.getContents()) {
 				if (root instanceof ServiceProvider provider && !provider.getImplementations().isEmpty()) {
-					return republication.republish(provider, provider.getImplementations().get(0));
+					return provider;
 				}
 			}
-			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_PERSISTENCE_FAILED,
-					"cold file carries no provider root: " + entry.file());
-		} catch (RuntimeException loadFailure) {
-			return DdsrDiagnostics.error(DdsrDiagnostics.CODE_PERSISTENCE_FAILED,
-					"cold file unreadable: " + entry.file() + " — " + loadFailure);
+		} catch (RuntimeException unreadable) {
+			problem = unreadable.toString();
 		}
+		try {
+			LOG.severe("[DDSR] the cold file " + file + " cannot be read, its registration is lost until its"
+					+ " provider publishes again; kept as " + KeptFile.setAside(file) + ": " + problem);
+		} catch (IOException stuck) {
+			LOG.severe("[DDSR] the cold file " + file + " cannot be read: " + problem);
+		}
+		return null;
 	}
+
 	/** Rebuild the stub index from the cold directory (broker restart). */
 	void loadColdStubs() {
 		Path dir = coldDir();
@@ -345,34 +365,35 @@ final class ColdCache {
 			return;
 		}
 		try (var files = Files.list(dir)) {
-			files.filter(f -> f.getFileName().toString().endsWith(".xmi")).forEach(this::loadColdStub);
+			files.filter(f -> f.getFileName().toString().endsWith(".xmi")).toList().forEach(this::loadColdStub);
 		} catch (IOException scanFailure) {
 			LOG.warning("[DDSR] cold directory unreadable, cold entries stay parked: " + scanFailure);
 		}
 	}
 	void loadColdStub(Path file) {
-		try {
-			Resource coldResource = open(file);
-			for (EObject root : coldResource.getContents()) {
-				if (!(root instanceof ServiceProvider provider) || provider.getImplementations().isEmpty()) {
-					continue;
-				}
-				ServiceImplementation impl = provider.getImplementations().get(0);
-				List<String> names = new ArrayList<>();
-				List<String> fingerprints = new ArrayList<>();
-				for (ServiceInterface si : impl.getServiceInterfaces()) {
-					names.add(si.getName());
-					fingerprints.add(ContractAddressing.fingerprint(si));
-				}
-				String key = coldKey(provider.getName(), impl.getName(), impl.getVersion());
-				coldEntries.put(key, new ColdEntry(key, names, fingerprints,
-						impl.getImplementationId(), provider.getName(), file));
-				return;
-			}
-			LOG.warning("[DDSR] cold file without provider root ignored: " + file);
-		} catch (RuntimeException parseFailure) {
-			LOG.warning("[DDSR] unreadable cold file ignored: " + file + " — " + parseFailure);
+		ServiceProvider provider = readParked(file);
+		if (provider == null) {
+			return;
 		}
+		ServiceImplementation impl = provider.getImplementations().get(0);
+		String key = coldKey(provider.getName(), impl.getName(), impl.getVersion());
+		ServiceProvider live = state.providerNamed(provider.getName(), provider.getVersion());
+		if (live != null && BrokerState.implementationNamed(live.getImplementations(),
+				impl.getName(), impl.getVersion()) != null) {
+			// The broker stopped between the two files of one move. What is
+			// in the registry is the newer of the two, or the same.
+			LOG.info("[DDSR] cold file " + file + " dropped, " + key + " is in the registry");
+			delete(file);
+			return;
+		}
+		List<String> names = new ArrayList<>();
+		List<String> fingerprints = new ArrayList<>();
+		for (ServiceInterface si : impl.getServiceInterfaces()) {
+			names.add(si.getName());
+			fingerprints.add(ContractAddressing.fingerprint(si));
+		}
+		coldEntries.put(key, new ColdEntry(key, names, fingerprints,
+				impl.getImplementationId(), provider.getName(), file));
 	}
 	/** One cold file and nothing it refers to. */
 	private static Resource open(Path file) {

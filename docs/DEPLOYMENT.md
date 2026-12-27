@@ -193,6 +193,10 @@ every acknowledged mutation, to `broker-state.xmi` in its working
 directory — which in the image **is** the volume mount point
 `/opt/services/data`. On start it restores the snapshot if one is there,
 so a restart keeps catalog, providers and implementations.
+A file is written beside its target (`….tmp`), forced to the disk and
+then renamed, so a broker that is killed while it saves finds the
+document before the change or the one after it. That needs the
+directory: mount the directory, not a single file.
 The tags beside the broker ([Tags](TAGS.md)) are kept in a file of their
 own on the same volume, `broker-tags.xmi` (`DDSR_TAGS_FILE` names
 another); a registry snapshot that cannot be read any more does not take
@@ -229,10 +233,14 @@ provider's payloads.
 A snapshot is only readable by the model version that wrote it. EMF
 rejects a document carrying a feature the current model no longer has —
 `ServiceOperation.returnType` became `returnValue` with issue #41, for
-example — and the broker then logs a WARNING and **starts with an empty
+example — and the broker then logs a SEVERE message, renames the file to
+`broker-state.xmi.unreadable-<timestamp>` and **starts with an empty
 registry**. Upgrading across such a model change therefore means the
-providers re-publish; delete the stale `broker-state.xmi` so the warning
-does not repeat on every start.
+providers re-publish. Files of the cold cache, payload models and
+`broker-state-liveness.properties` are kept in the same way when they
+cannot be read. The broker never deletes such a file; delete it when you
+no longer need it. If the snapshot cannot be renamed, the broker does
+not start, because its first change would overwrite it.
 
 The mount has to be writable by uid 65532. A named volume inherits the
 image's ownership and just works; a **bind-mounted host directory does

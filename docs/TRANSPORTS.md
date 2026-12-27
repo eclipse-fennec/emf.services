@@ -29,6 +29,12 @@ binding. A `RestParameterBinding` says where an argument travels —
 `RestExceptionBinding` says which HTTP status a declared error
 travels as.
 
+A `PATH` value fills one segment, whatever it contains: it travels
+encoded, a slash as `%2F` (which an HTTP server or gateway may refuse —
+bind such a value as `QUERY`). It cannot be empty, `.` or `..`: the
+caller is told before the call is sent, and a request without the value
+is a `404` instead of the operation of the shorter path.
+
 A request has one body. When a flavor binds **more than one** argument
 to `BODY` (#365), the body is one `ServiceInvocation` document with an
 `Argument` per value: the shape a call has over messaging, so models

@@ -61,6 +61,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.Encoded;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HEAD;
 import jakarta.ws.rs.PUT;
@@ -186,7 +187,7 @@ public class TagFacade {
 
 	@GET
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
-	public void get(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
+	public void get(@PathParam("tag") String tag, @PathParam("api") String api, @Encoded @PathParam("rest") String rest,
 			@Context UriInfo uriInfo, @Context HttpHeaders headers, @Suspended AsyncResponse response) {
 		Response refused = refusal();
 		StreamAnswers.send(refused != null ? refused : scopes.dispatcher(tag, api).get(rest == null ? "" : rest, uriInfo, headers), response);
@@ -195,7 +196,7 @@ public class TagFacade {
 	/** Answered without opening a stream nobody would read. */
 	@HEAD
 	@Path("{tag: .+?}/{api: references|events|catalog}{rest: (/.*)?}")
-	public Response head(@PathParam("tag") String tag, @PathParam("api") String api, @PathParam("rest") String rest,
+	public Response head(@PathParam("tag") String tag, @PathParam("api") String api, @Encoded @PathParam("rest") String rest,
 			@Context UriInfo uriInfo, @Context HttpHeaders headers) {
 		return dispatcher(tag, api).head(rest == null ? "" : rest, uriInfo, headers);
 	}

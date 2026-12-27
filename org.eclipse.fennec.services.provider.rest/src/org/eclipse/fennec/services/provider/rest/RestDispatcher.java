@@ -84,6 +84,7 @@ import org.eclipse.fennec.services.telemetry.TraceCarrier;
 import org.eclipse.fennec.services.flavor.rest.RestErrors;
 import org.eclipse.fennec.services.flavor.rest.RestPlacement;
 import org.eclipse.fennec.services.flavor.rest.RestRoute;
+import org.eclipse.fennec.services.flavor.rest.RestRoutes;
 import org.eclipse.fennec.services.flavor.rest.RestStreams;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
@@ -95,6 +96,7 @@ import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.ComponentServiceObjects;
 
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.Encoded;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HEAD;
 import jakarta.ws.rs.POST;
@@ -157,6 +159,7 @@ public class RestDispatcher {
 	private final boolean enforce;
 	private final long maxBodyBytes;
 	private final Limits limits;
+	private final RestRoutes routes;
 
 	/** The one body beyond the backstop this dispatcher reads at a time. */
 	final Semaphore largeBodies = new Semaphore(1);
@@ -234,6 +237,7 @@ public class RestDispatcher {
 		this.limits = limits;
 		this.streams = new OpenStreams(limits.maxStreams());
 		this.flavor = flavor;
+		this.routes = RestRoutes.of(flavor);
 		this.implementations = implementations;
 		this.contract = contract;
 		this.resourceSets = resourceSets;
@@ -299,28 +303,28 @@ public class RestDispatcher {
 
 	@GET
 	@Path("{path:.*}")
-	public void get(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+	public void get(@Encoded @PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response) {
 		answer("GET", path, uriInfo, headers, null, response);
 	}
 
 	@POST
 	@Path("{path:.*}")
-	public void post(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+	public void post(@Encoded @PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
 		answer("POST", path, uriInfo, headers, entity, response);
 	}
 
 	@PUT
 	@Path("{path:.*}")
-	public void put(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+	public void put(@Encoded @PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
 		answer("PUT", path, uriInfo, headers, entity, response);
 	}
 
 	@DELETE
 	@Path("{path:.*}")
-	public void delete(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+	public void delete(@Encoded @PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response, InputStream entity) {
 		answer("DELETE", path, uriInfo, headers, entity, response);
 	}
@@ -333,7 +337,7 @@ public class RestDispatcher {
 	 */
 	@HEAD
 	@Path("{path:.*}")
-	public void head(@PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
+	public void head(@Encoded @PathParam("path") String path, @Context UriInfo uriInfo, @Context HttpHeaders headers,
 			@Suspended AsyncResponse response) {
 		answer("HEAD", path, uriInfo, headers, null, response);
 	}
@@ -370,15 +374,23 @@ public class RestDispatcher {
 	}
 
 	/**
-	 * A reading request, answered to the caller: for a resource that serves
-	 * a contract under paths of its own ({@link #serving}). An answer that
-	 * may be a stream is sent with {@link StreamAnswers}.
+	 * What a reading request would be answered with, without a stream being
+	 * opened: for a resource that serves a contract under paths of its own
+	 * ({@link #serving}).
+	 *
+	 * @param path below the contract's base, still encoded
 	 */
 	public Response head(String path, UriInfo uriInfo, HttpHeaders headers) {
 		return dispatch("HEAD", path, query(uriInfo), headers::getHeaderString, null);
 	}
 
-	/** As {@link #head(String, UriInfo, HttpHeaders)}, with the answer itself. */
+	/**
+	 * A reading request, answered to the caller: for a resource that serves
+	 * a contract under paths of its own ({@link #serving}). An answer that
+	 * may be a stream is sent with {@link StreamAnswers}.
+	 *
+	 * @param path below the contract's base, still encoded
+	 */
 	public Response get(String path, UriInfo uriInfo, HttpHeaders headers) {
 		return dispatch("GET", path, query(uriInfo), headers::getHeaderString, null);
 	}
@@ -448,7 +460,7 @@ public class RestDispatcher {
 		// already in hand. A request that carries no context begins a
 		// trace here, which is the right answer for a caller nobody
 		// instrumented.
-		Optional<RestRoute> route = RestRoute.match(flavor, HEAD.equals(httpMethod) ? "GET" : httpMethod, path);
+		Optional<RestRoute> route = routes.match(HEAD.equals(httpMethod) ? "GET" : httpMethod, path);
 		try (CallSpan span = tracer.serving(spanName(route, httpMethod),
 				TraceCarrier.reading(headerValue::apply))) {
 			span.attribute("rpc.system", "fennec.services")

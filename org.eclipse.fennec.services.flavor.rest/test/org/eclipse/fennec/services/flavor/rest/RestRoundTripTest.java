@@ -14,8 +14,10 @@
 package org.eclipse.fennec.services.flavor.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -138,6 +140,59 @@ class RestRoundTripTest {
 
 		assertThat(received).containsEntry("limit", 50);
 		assertThat(received).containsEntry("currency", null);
+	}
+
+	@Test
+	void anArgumentWithoutAValueStaysAway() {
+		RestOperationFlavor get = (RestOperationFlavor) directory().getOperationFlavors().get(0);
+		Map<String, Object> arguments = new HashMap<>();
+		arguments.put("id", "42");
+		arguments.put("limit", null);
+		arguments.put("tenant", null);
+		arguments.put("unbound", null);
+
+		RestPlacement placement = RestPlacement.of(get, arguments);
+
+		assertThat(placement.query()).isEmpty();
+		assertThat(placement.header()).isEmpty();
+	}
+
+	/** The slash of a value is not the slash of the path. */
+	@Test
+	void aValueKeepsWhateverItContains() {
+		assertThat(RestRoute.match(directory(), "GET", "/persons/a%2Fb%20c+d").orElseThrow().pathVariables())
+				.containsEntry("id", "a/b c+d");
+		assertThat(RestRoute.match(directory(), "GET", "/persons/a/b")).isEmpty();
+		assertThat(RestRoute.match(directory(), "GET", "/persons/%zz")).isEmpty();
+	}
+
+	/** The request without its value must not become another operation's. */
+	@Test
+	void aPathWithoutItsValueIsRefusedOnBothSides() {
+		RestFlavor flavor = directory();
+		RestOperationFlavor get = (RestOperationFlavor) flavor.getOperationFlavors().get(0);
+		RestOperationFlavor all = F.createRestOperationFlavor();
+		all.setMethod(HttpMethod.GET);
+		all.setPath("/persons");
+		flavor.getOperationFlavors().add(all);
+
+		assertThat(RestRoute.match(flavor, "GET", "/persons/")).isEmpty();
+		assertThat(RestRoute.match(flavor, "GET", "/persons")).isPresent();
+		for (String nothing : new String[] { "", ".", ".." }) {
+			assertThatIllegalArgumentException().isThrownBy(() -> RestPlacement.of(get, Map.of("id", nothing)))
+					.withMessageContaining("id is part of the path");
+		}
+	}
+
+	@Test
+	void aSlashAtTheEndMeansNothingWhereNoValueIsExpected() {
+		RestFlavor flavor = F.createRestFlavor();
+		RestOperationFlavor all = F.createRestOperationFlavor();
+		all.setMethod(HttpMethod.GET);
+		all.setPath("/persons");
+		flavor.getOperationFlavors().add(all);
+
+		assertThat(RestRoute.match(flavor, "GET", "/persons/")).isPresent();
 	}
 
 	@Test

@@ -93,14 +93,20 @@ public final class RestPlacement {
 				placement.bodyByParameter.put(argument.getKey(), argument.getValue());
 				continue;
 			}
+			ParameterBinding where = binding == null ? ParameterBinding.QUERY
+					: binding.getBinding() != null ? binding.getBinding() : ParameterBinding.BODY;
+			if (argument.getValue() == null && (where == ParameterBinding.QUERY || where == ParameterBinding.HEADER)) {
+				// No value is not the word "null": the parameter stays away,
+				// and the serving side applies its default.
+				continue;
+			}
 			if (binding == null) {
 				placement.undeclared.put(argument.getKey(), argument.getValue());
 				continue;
 			}
 			String wireName = wireNameOf(binding, argument.getKey());
-			ParameterBinding where = binding.getBinding() != null ? binding.getBinding() : ParameterBinding.BODY;
 			switch (where) {
-			case PATH -> placement.path.put(wireName, argument.getValue());
+			case PATH -> placement.path.put(wireName, segment(argument.getKey(), argument.getValue()));
 			case QUERY -> placement.query.put(wireName, argument.getValue());
 			case HEADER -> placement.header.put(wireName, argument.getValue());
 			case BODY -> {
@@ -110,6 +116,20 @@ public final class RestPlacement {
 			}
 		}
 		return placement;
+	}
+
+	/**
+	 * A value that stands in the path. Without one the request would be
+	 * another operation's: {@code DELETE /persons/} instead of
+	 * {@code DELETE /persons/42}, and a server resolves the two dots.
+	 */
+	private static Object segment(String parameter, Object value) {
+		String text = value == null ? "" : String.valueOf(value);
+		if (text.isEmpty() || ".".equals(text) || "..".equals(text)) {
+			throw new IllegalArgumentException(
+					parameter + " is part of the path and cannot be " + (value == null ? "absent" : "'" + text + "'"));
+		}
+		return value;
 	}
 
 	/** The argument that is the body though no binding says so, or {@code null}. */

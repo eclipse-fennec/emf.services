@@ -13,18 +13,11 @@
 
 package org.eclipse.fennec.services.flavor.rest;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
-import org.eclipse.fennec.services.ServiceOperationFlavor;
 
 /**
  * Which operation of a flavor serves a request, and what the path
@@ -43,12 +36,10 @@ import org.eclipse.fennec.services.ServiceOperationFlavor;
  */
 public final class RestRoute {
 
-	private static final Pattern TEMPLATE_VARIABLE = Pattern.compile("\\{([^}/]+)\\}");
-
 	private final RestOperationFlavor operationFlavor;
 	private final Map<String, String> pathVariables;
 
-	private RestRoute(RestOperationFlavor operationFlavor, Map<String, String> pathVariables) {
+	RestRoute(RestOperationFlavor operationFlavor, Map<String, String> pathVariables) {
 		this.operationFlavor = operationFlavor;
 		this.pathVariables = pathVariables;
 	}
@@ -57,85 +48,17 @@ public final class RestRoute {
 		return operationFlavor;
 	}
 
-	/** What the {@code {name}} segments of the matched path captured. */
+	/** What the {@code {name}} segments of the matched path captured, decoded; none is empty. */
 	public Map<String, String> pathVariables() {
 		return pathVariables;
 	}
 
 	/**
 	 * The operation of this flavor that answers {@code httpMethod path},
-	 * with the path taken relative to the flavor's own mount point.
+	 * with the path taken relative to the flavor's own mount point. Whoever
+	 * asks more than once compiles the flavor's {@link RestRoutes} first.
 	 */
-	public static Optional<RestRoute> match(RestFlavor flavor, String httpMethod, String path) {
-		if (flavor == null || httpMethod == null) {
-			return Optional.empty();
-		}
-		String requested = normalise(path);
-		RestRoute best = null;
-		int bestLiterals = -1;
-		for (ServiceOperationFlavor candidate : flavor.getOperationFlavors()) {
-			if (!(candidate instanceof RestOperationFlavor rest) || !methodMatches(rest, httpMethod)) {
-				continue;
-			}
-			Map<String, String> variables = capture(normalise(rest.getPath()), requested);
-			if (variables == null) {
-				continue;
-			}
-			int literals = literalSegments(normalise(rest.getPath()));
-			if (literals > bestLiterals) {
-				best = new RestRoute(rest, variables);
-				bestLiterals = literals;
-			}
-		}
-		return Optional.ofNullable(best);
-	}
-
-	private static boolean methodMatches(RestOperationFlavor operationFlavor, String httpMethod) {
-		HttpMethod declared = operationFlavor.getMethod() != null ? operationFlavor.getMethod() : HttpMethod.GET;
-		return declared.getLiteral().equalsIgnoreCase(httpMethod);
-	}
-
-	/** {@code null} when the template does not match, the captures otherwise. */
-	private static Map<String, String> capture(String template, String requested) {
-		List<String> names = new ArrayList<>();
-		StringBuilder regex = new StringBuilder();
-		Matcher variables = TEMPLATE_VARIABLE.matcher(template);
-		int at = 0;
-		while (variables.find()) {
-			regex.append(Pattern.quote(template.substring(at, variables.start())));
-			regex.append("([^/]+)");
-			names.add(variables.group(1));
-			at = variables.end();
-		}
-		regex.append(Pattern.quote(template.substring(at)));
-
-		Matcher match = Pattern.compile(regex.toString()).matcher(requested);
-		if (!match.matches()) {
-			return null;
-		}
-		Map<String, String> captured = new LinkedHashMap<>();
-		for (int i = 0; i < names.size(); i++) {
-			captured.put(names.get(i), match.group(i + 1));
-		}
-		return captured;
-	}
-
-	private static int literalSegments(String template) {
-		int literals = 0;
-		for (String segment : template.split("/")) {
-			if (!segment.isEmpty() && !segment.startsWith("{")) {
-				literals++;
-			}
-		}
-		return literals;
-	}
-
-	/** A path without its trailing slash, and never null — "" is the base itself. */
-	private static String normalise(String path) {
-		if (path == null || path.isBlank() || "/".equals(path)) {
-			return "";
-		}
-		String trimmed = path.startsWith("/") ? path : "/" + path;
-		return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+	public static Optional<RestRoute> match(RestFlavor flavor, String httpMethod, String rawPath) {
+		return RestRoutes.of(flavor).match(httpMethod, rawPath);
 	}
 }

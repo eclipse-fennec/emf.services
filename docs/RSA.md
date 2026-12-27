@@ -697,6 +697,11 @@ without a mapping in between.
 - **Several modelled arguments over REST** (#365) share one body, a
   `ServiceInvocation` document (see [Transports](TRANSPORTS.md)); a
   derived flavor no longer refuses them.
+- **Arguments that are no models travel in the query** over REST, though
+  the operation is a `POST`. They appear in access logs, and a long text
+  meets the limit the HTTP server has for the request line. A method
+  that takes a password or a long text belongs on a messaging type, or
+  takes a model object.
 - **A contract derived from a Java interface** covers what reflection
   can see. Generics beyond the simple cases, and anything depending on
   parameter names at runtime, are the places to look first when a

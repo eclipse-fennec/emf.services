@@ -36,8 +36,10 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.Parameter;
+import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.RestOperationFlavor;
+import org.eclipse.fennec.services.RestParameterBinding;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceInvocation;
 import org.eclipse.fennec.services.ServiceInvocationResult;
@@ -122,6 +124,10 @@ class RestApplicationTest {
 			return contracts.stream().map(ServiceInterface::getName).mapToLong(String::length).toArray();
 		}
 
+		public String named(String name) {
+			return name;
+		}
+
 		public String add(int n) {
 			return "ok " + n;
 		}
@@ -166,12 +172,23 @@ class RestApplicationTest {
 		contract.getOperations().addAll(List.of(operation("later", null), operation("future", null),
 				operation("ticks", Delivery.STREAM), operation("add", null, n)));
 		contract.getOperations().add(lengths());
+		Parameter name = F.createParameter();
+		name.setName("name");
+		name.setType("string");
+		contract.getOperations().add(operation("named", null, name));
 		RestFlavor flavor = F.createRestFlavor();
 		for (ServiceOperation operation : contract.getOperations()) {
 			RestOperationFlavor operationFlavor = F.createRestOperationFlavor();
 			operationFlavor.setMethod("lengths".equals(operation.getName()) ? HttpMethod.POST : HttpMethod.GET);
 			operationFlavor.setPath("/" + operation.getName());
 			operationFlavor.setOperation(operation);
+			if ("named".equals(operation.getName())) {
+				operationFlavor.setPath("/named/{name}");
+				RestParameterBinding inPath = F.createRestParameterBinding();
+				inPath.setParameter(operation.getParameters().get(0));
+				inPath.setBinding(ParameterBinding.PATH);
+				operationFlavor.getParameterBindings().add(inPath);
+			}
 			flavor.getOperationFlavors().add(operationFlavor);
 		}
 		RestDispatcherBodyTest.ResourceSetObjects sets = new RestDispatcherBodyTest.ResourceSetObjects();
@@ -278,6 +295,15 @@ class RestApplicationTest {
 			Thread.onSpinWait();
 		}
 		assertThat(service.inUse).hasValue(0);
+	}
+
+	@Test
+	void aSlashInAValueIsPartOfTheValue() throws Exception {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+		application(0).apply(request("GET", "named/a%2Fb%20c"), out).get(10, TimeUnit.SECONDS);
+
+		assertThat(out.toString(UTF_8)).isEqualTo("a/b c");
 	}
 
 	/** Several models in, several numbers out: one document each way. */

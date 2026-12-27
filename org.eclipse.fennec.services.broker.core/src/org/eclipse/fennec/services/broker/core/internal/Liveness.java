@@ -134,7 +134,15 @@ final class Liveness {
 	void arm(ServiceRegistration registration, long intervalSeconds, Change change) {
 		providerLeases.put(registration, new ProviderLease(state.clock().now(), intervalSeconds));
 		change.undo(() -> providerLeases.remove(registration));
-		change.onceSaved(this::keepSupervised);
+		change.onceSaved(() -> {
+			keepSupervised();
+			logArmed(registration, intervalSeconds);
+		});
+	}
+
+	private static void logArmed(ServiceRegistration registration, long intervalSeconds) {
+		LOG.info("[DDSR] provider liveness armed for " + BrokerState.identityOf(registration)
+				+ " — lost after " + (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
 	}
 
 	Diagnostic heartbeat(String referenceId, long intervalSeconds) {
@@ -165,8 +173,7 @@ final class Liveness {
 			ProviderLease before = providerLeases.put(registration,
 					new ProviderLease(state.clock().now(), intervalSeconds));
 			if (before == null) {
-				LOG.info("[DDSR] provider liveness armed for " + BrokerState.identityOf(registration)
-						+ " — lost after " + (intervalSeconds * MISSED_HEARTBEATS_TO_LOSE) + " s of silence");
+				logArmed(registration, intervalSeconds);
 			}
 			// No persist of the registry and no event; the promise is written once.
 			if (before == null || before.intervalSeconds() != intervalSeconds) {

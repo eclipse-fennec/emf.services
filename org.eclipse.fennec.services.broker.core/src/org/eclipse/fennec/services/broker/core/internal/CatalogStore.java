@@ -102,6 +102,11 @@ final class CatalogStore {
 							+ sd1);
 				}
 			}
+			if (!addressable(serviceInterface.getName())) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID,
+						"a contract is addressed as catalog/{name}, which '" + serviceInterface.getName()
+								+ "' cannot be: a name is not blank, '.' or '..' and has no '/', '\\' or '%'");
+			}
 			Optional<String> full = noRoomFor(CallPrincipal.current());
 			if (full.isPresent()) {
 				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID, full.get());
@@ -155,6 +160,12 @@ final class CatalogStore {
 		} finally {
 			state.writeLock().unlock();
 		}
+	}
+
+	/** Whether the name can be one segment of a path: HTTP servers refuse the others, even escaped. */
+	private static boolean addressable(String name) {
+		return !name.isBlank() && !".".equals(name) && !"..".equals(name)
+				&& name.chars().noneMatch(c -> c == '/' || c == '\\' || c == '%');
 	}
 
 	/** Why the catalog takes no further contract from this caller, if it does not. */

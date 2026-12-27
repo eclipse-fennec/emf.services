@@ -95,6 +95,16 @@ class BrokerTakesALimitedAmountTest extends BrokerTestBase {
 		}
 	}
 
+	@Test
+	@DisplayName("a contract whose name has no place in a path is refused: nobody could read or remove it")
+	void aNameThatCannotBeAddressed() {
+		for (String name : List.of("", " ", ".", "..", "a/b", "a\\b", "a%2Fb")) {
+			Diagnostic answer = broker.addCatalogEntry(contract(name), "a");
+			assertThat(answer.getCode()).as("'%s'", name).isEqualTo(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID);
+		}
+		assertThat(DdsrDiagnostics.isError(broker.addCatalogEntry(contract("org.a b?c#d"), "a"))).isFalse();
+	}
+
 	@Nested
 	class Models {
 

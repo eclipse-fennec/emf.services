@@ -91,7 +91,6 @@ interface Watch {
   own?: ConditionDefinition;
   listener: ConditionListener;
   declared: boolean;
-  refused: boolean;
   revision: number;
   told?: ConditionStatus;
   lost: boolean;
@@ -144,7 +143,7 @@ export class RemoteConditions {
 
   /** Follows a condition that is, or will be, registered at the broker. */
   watch(id: string, listener: ConditionListener): Unfollow {
-    return this.add({ id, listener, declared: false, refused: false, revision: -1, lost: false });
+    return this.add({ id, listener, declared: false, revision: -1, lost: false });
   }
 
   /**
@@ -204,7 +203,7 @@ export class RemoteConditions {
   declare(definition: ConditionDefinition, listener: ConditionListener): Unfollow {
     const id = definition.id;
     if (!id) throw new Error('the condition has no id');
-    return this.add({ id, own: definition, listener, declared: false, refused: false, revision: -1, lost: false });
+    return this.add({ id, own: definition, listener, declared: false, revision: -1, lost: false });
   }
 
   /**
@@ -338,7 +337,7 @@ export class RemoteConditions {
 
   /** @returns false if it has to be looked at again soon */
   private async settle(remote: Conditions, watch: Watch, state: ConditionState | undefined): Promise<boolean> {
-    if (watch.own && !watch.refused && (!state || !watch.declared)) {
+    if (watch.own && (!state || !watch.declared)) {
       try {
         const answered = await remote.registerForSession(this.consumerId() ?? '', watch.own);
         watch.declared = true;
@@ -351,8 +350,9 @@ export class RemoteConditions {
           return false;
         }
         if (declared !== INVALID_CONDITION) throw error;
-        watch.refused = true;
-        this.say(watch, `is refused by the broker: ${(error as Error).message}`);
+        // Not for good: the session may have had too many, or the broker may take none until it is set up otherwise.
+        this.say(watch, `is refused by the broker, trying again: ${(error as Error).message}`);
+        this.unknown(watch);
       }
       return true;
     }

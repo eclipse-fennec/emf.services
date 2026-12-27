@@ -23,9 +23,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -46,6 +48,7 @@ import org.eclipse.fennec.tags.TagsFactory;
 import org.eclipse.fennec.tags.TagsPackage;
 import org.eclipse.fennec.tags.service.TagSubjects.Subject;
 import org.eclipse.fennec.tags.service.core.TagServiceImpl;
+import org.eclipse.fennec.tags.service.core.TagServiceImpl.Limits;
 import org.eclipse.fennec.tags.service.store.XmiTagStore;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -558,6 +561,193 @@ class TagServiceTest {
 		tags.putTag(null, "iot", null, null, false);
 
 		assertThat(heard).isEmpty();
+	}
+
+	@Test
+	void changesOfManyThreadsAreToldInTheOrderTheyWereMade() throws Exception {
+		// Assigning twice changes nothing, so in the order of the changes
+		// ASSIGNED and UNASSIGNED take turns, whoever made them.
+		List<TagChangeKind> heard = Collections.synchronizedList(new ArrayList<>());
+		tags.onChange(change -> heard.add(change.getKind()));
+
+		List<Thread> threads = new ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			threads.add(new Thread(() -> {
+				for (int turn = 0; turn < 500; turn++) {
+					tags.assign("payment", CONTRACT, "Payment");
+					tags.unassign("payment", CONTRACT, "Payment");
+				}
+			}));
+		}
+		threads.forEach(Thread::start);
+		for (Thread thread : threads) {
+			thread.join(TimeUnit.SECONDS.toMillis(60));
+			assertThat(thread.isAlive()).isFalse();
+		}
+
+		assertThat(heard).hasSizeGreaterThan(1000);
+		for (int i = 0; i < heard.size(); i++) {
+			assertThat(heard.get(i)).as("change " + i)
+					.isEqualTo(i % 2 == 0 ? TagChangeKind.ASSIGNED : TagChangeKind.UNASSIGNED);
+		}
+	}
+
+	@Test
+	void whatAListenerChangesIsToldAfterWhatItHears() {
+		List<String> first = new ArrayList<>();
+		List<String> second = new ArrayList<>();
+		tags.onChange(change -> {
+			first.add(change.getPath());
+			if ("iot".equals(change.getPath())) {
+				tags.putTag("iot", "sensors", null, null, false);
+			}
+		});
+		tags.onChange(change -> second.add(change.getPath()));
+
+		tags.putTag(null, "iot", null, null, false);
+
+		assertThat(first).containsExactly("iot", "iot/sensors");
+		assertThat(second).as("the second listener too").containsExactly("iot", "iot/sensors");
+	}
+
+	@Test
+	void aChangeThatChangesNothingIsNotWritten() {
+		tags.assign("payment", CONTRACT, "Payment");
+		int before = store.saves;
+
+		tags.assign("payment", CONTRACT, "Payment");
+		tags.unassign("payment/terms", CONTRACT, "Payment");
+
+		assertThat(store.saves).isEqualTo(before);
+	}
+
+	@Test
+	void anErrorWhileKeepingRollsBackToo() {
+		TagServiceImpl fragile = new TagServiceImpl(new TagStore() {
+			@Override
+			public TagRegistry load() {
+				return TagsFactory.eINSTANCE.createTagRegistry();
+			}
+
+			@Override
+			public void save(TagRegistry registry) {
+				throw new StackOverflowError();
+			}
+		});
+
+		assertThatThrownBy(() -> fragile.putTag(null, "iot", null, null, false)).isInstanceOf(StackOverflowError.class);
+
+		assertThat(fragile.tags()).isEmpty();
+	}
+
+	@Test
+	void anIdHasNoBlanksAroundItAndNoControlCharacters() {
+		assertThatThrownBy(() -> tags.putTag(null, " iot", null, null, false)).isInstanceOf(InvalidTagException.class);
+		assertThatThrownBy(() -> tags.putTag(null, "iot\n", null, null, false)).isInstanceOf(InvalidTagException.class);
+		assertThatThrownBy(() -> tags.putTag(null, "i\u0000ot", null, null, false)).isInstanceOf(InvalidTagException.class);
+		assertThat(tags.putTag(null, "smart home", null, null, false)).isEqualTo("smart home");
+	}
+
+	// ------------------------------------------------------------ versions
+
+	private static Subject version(String version, String scheme, String... requestedTags) {
+		return new Subject(IMPLEMENTATION, "card/Payment@" + version, "card/Payment", Map.of("payment.scheme", scheme),
+				List.of(requestedTags));
+	}
+
+	@Test
+	void eachVersionCarriesWhatItAsksForItself() {
+		subjects.subjects.add(version("1.0.0", "card", "payment/method/card"));
+		subjects.subjects.add(version("2.0.0", "paypal", "payment/method/paypal"));
+		tags.putRule("payment/terms/instant", IMPLEMENTATION, "(payment.scheme=paypal)");
+
+		assertThat(tags.find(List.of("payment/method/paypal"), MatchMode.ANY, IMPLEMENTATION))
+				.containsExactly("card/Payment@2.0.0");
+		assertThat(tags.find(List.of("payment/terms/instant"), MatchMode.ANY, IMPLEMENTATION))
+				.containsExactly("card/Payment@2.0.0");
+		assertThat(tags.tagsOf(IMPLEMENTATION, "card/Payment@1.0.0")).extracting(EffectiveTag::getPath)
+				.containsExactly("payment/method/card");
+		assertThat(tags.tagsOf(IMPLEMENTATION, "card/Payment")).extracting(EffectiveTag::getPath)
+				.as("without a version: what any of them carries")
+				.containsExactly("payment/method/card", "payment/method/paypal", "payment/terms/instant");
+	}
+
+	@Test
+	void anAssignmentWithoutAVersionIsForEveryVersion() {
+		subjects.subjects.add(version("1.0.0", "card"));
+		subjects.subjects.add(version("2.0.0", "card"));
+
+		tags.assign("payment/terms", IMPLEMENTATION, "card/Payment");
+		tags.assign("payment/method", IMPLEMENTATION, "card/Payment@2.0.0");
+
+		assertThat(tags.find(List.of("payment/terms"), MatchMode.ANY, IMPLEMENTATION))
+				.containsExactly("card/Payment@1.0.0", "card/Payment@2.0.0");
+		assertThat(tags.find(List.of("payment/method"), MatchMode.ANY, IMPLEMENTATION))
+				.containsExactly("card/Payment@2.0.0");
+		assertThat(tags.carries("payment/method", version("1.0.0", "card"))).isFalse();
+		assertThat(tags.carries("payment", version("2.0.0", "card"))).as("a parent covers it").isTrue();
+	}
+
+	@Test
+	void whatIsGrantedToAnImplementationHoldsForItsNextVersion() {
+		subjects.subjects.add(version("1.0.0", "card", "iot/sensors"));
+		subjects.listener.accept(List.copyOf(subjects.subjects));
+		assertThat(tags.requestedTags()).extracting(r -> r.getTarget().getKey()).containsExactly("card/Payment");
+		tags.acceptRequestedTag("iot/sensors", IMPLEMENTATION, "card/Payment");
+
+		subjects.subjects.add(version("2.0.0", "card", "iot/sensors"));
+		subjects.listener.accept(List.copyOf(subjects.subjects));
+
+		assertThat(tags.requestedTags()).isEmpty();
+		assertThat(tags.find(List.of("iot"), MatchMode.ANY, IMPLEMENTATION)).hasSize(2);
+	}
+
+	@Test
+	void aPathIsKnownByItsCurrentAndItsFormerName() {
+		tags.moveTag("payment", null, "billing");
+
+		assertThat(tags.known("/billing/method/")).isEqualTo("billing/method");
+		assertThat(tags.known("payment/method")).isEqualTo("payment/method");
+		assertThat(tags.known("nowhere")).isNull();
+		assertThat(tags.known("billing//method")).isNull();
+		assertThat(tags.known(null)).isNull();
+	}
+
+	// -------------------------------------------------------------- limits
+
+	@Test
+	void oneTargetAsksForSoManyTagsAndNoMore() {
+		tags = new TagServiceImpl(store, new Limits(3, 100));
+		tags.addSubjects(subjects);
+
+		subjects.register(IMPLEMENTATION, "card-provider", "a", "b", "b", "c", "d", "e");
+
+		assertThat(tags.requestedTags()).extracting(RequestedTag::getPath).containsExactly("a", "b", "c");
+	}
+
+	@Test
+	void aPathNoTagCanHaveIsNotFiled() {
+		subjects.register(IMPLEMENTATION, "card-provider", "a//b", "x\ny", "a".repeat(501), "fine");
+
+		assertThat(tags.requestedTags()).extracting(RequestedTag::getPath).containsExactly("fine");
+	}
+
+	@Test
+	void onlySoManyRequestsAreOpenAndTheOnesOfTargetsThatAreGoneMakeRoom() {
+		tags = new TagServiceImpl(store, new Limits(100, 3));
+		tags.addSubjects(subjects);
+		subjects.register(IMPLEMENTATION, "first", "a", "b");
+		subjects.register(IMPLEMENTATION, "second", "a", "b");
+		assertThat(tags.requestedTags()).as("three fit").hasSize(3);
+
+		subjects.subjects.removeIf(subject -> subject.key().equals("first"));
+		subjects.register(IMPLEMENTATION, "third", "a");
+		assertThat(tags.requestedTags()).extracting(r -> r.getTarget().getKey() + " " + r.getPath())
+				.containsExactly("second a", "third a");
+
+		tags.discardRequestedTag("a", IMPLEMENTATION, "second");
+		subjects.register(IMPLEMENTATION, "second", "a", "b");
+		assertThat(tags.requestedTags()).as("what found no room comes again with the next registration").hasSize(3);
 	}
 
 	// ------------------------------------------------------------- damaged

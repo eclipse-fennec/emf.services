@@ -15,14 +15,12 @@ package org.eclipse.fennec.tags.ddsr;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.ConcurrentModificationException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Consumer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -46,8 +44,11 @@ import org.osgi.service.component.annotations.Reference;
  * interface name (not its fingerprint, so a tag survives a change of the
  * contract), asking for the tags in {@code ServiceInterface.tags};</li>
  * <li>{@code implementation} — every live implementation, once per
- * contract it serves, keyed {@code <provider>/<contract>}, with its
- * properties and the tags in {@code ServiceImplementation.tags}.</li>
+ * contract it serves, keyed {@code <provider>/<contract>@<version>} with
+ * the version of the implementation, with its properties and the tags in
+ * {@code ServiceImplementation.tags}. {@code <provider>/<contract>} names
+ * all its versions; it is also the key of an implementation that has no
+ * version.</li>
  * </ul>
  *
  * <p>Read through the catalog contract only ({@code listCatalog}), so the
@@ -63,8 +64,6 @@ import org.osgi.service.component.annotations.Reference;
  */
 @Component(service = TagSubjects.class)
 public final class DdsrTagSubjects implements TagSubjects {
-
-	private static final Logger LOG = Logger.getLogger(DdsrTagSubjects.class.getName());
 
 	private final RegistrationEvents registrations;
 
@@ -86,17 +85,8 @@ public final class DdsrTagSubjects implements TagSubjects {
 
 	@Override
 	public Collection<Subject> subjects(String kind) {
-		// The registry is the broker's live document; it may change while
-		// it is read. Reading again is cheaper than holding the broker.
-		for (int attempt = 0;; attempt++) {
-			try {
-				return read(kind, catalog.getRegistry());
-			} catch (ConcurrentModificationException changed) {
-				if (attempt == 2) {
-					throw changed;
-				}
-			}
-		}
+		// A copy the broker made for this call: nothing changes under it.
+		return read(kind, catalog.getRegistry());
 	}
 
 	private static Collection<Subject> read(String kind, RemoteServiceRegistry registry) {
@@ -105,84 +95,118 @@ public final class DdsrTagSubjects implements TagSubjects {
 			return subjects;
 		}
 		if (CONTRACT.equals(kind)) {
-			for (ServiceInterface contract : List.copyOf(registry.getCatalog())) {
+			for (ServiceInterface contract : registry.getCatalog()) {
 				if (contract.getName() != null) {
-					subjects.add(new Subject(CONTRACT, contract.getName(), Map.of(), List.copyOf(contract.getTags())));
+					subjects.add(subject(contract));
 				}
 			}
 		} else if (IMPLEMENTATION.equals(kind)) {
-			for (ServiceImplementation implementation : List.copyOf(registry.getImplementations())) {
-				String provider = implementation.eContainer() instanceof ServiceProvider owner ? owner.getName() : null;
-				if (provider == null) {
-					continue;
-				}
-				Map<String, Object> properties = propertiesOf(implementation, provider);
-				for (ServiceInterface contract : List.copyOf(implementation.getServiceInterfaces())) {
-					if (contract.getName() != null) {
-						subjects.add(new Subject(IMPLEMENTATION, keyOf(provider, contract.getName()), properties,
-								List.copyOf(implementation.getTags())));
-					}
-				}
+			for (ServiceImplementation implementation : registry.getImplementations()) {
+				subjects.addAll(subjects(implementation));
 			}
 		}
 		return subjects;
 	}
 
+	/** A contract as something to tag. */
+	static Subject subject(ServiceInterface contract) {
+		return new Subject(CONTRACT, contract.getName(), Map.of(), contract.getTags());
+	}
+
+	/** An implementation as something to tag, once per contract it serves; empty when nobody provides it. */
+	private static List<Subject> subjects(ServiceImplementation implementation) {
+		List<Subject> subjects = new ArrayList<>();
+		for (ServiceInterface contract : implementation.getServiceInterfaces()) {
+			Subject subject = subject(implementation, contract);
+			if (subject != null) {
+				subjects.add(subject);
+			}
+		}
+		return subjects;
+	}
+
+	/** An implementation as the provider of one contract; {@code null} when either has no name. */
+	static Subject subject(ServiceImplementation implementation, ServiceInterface contract) {
+		if (!(implementation.eContainer() instanceof ServiceProvider provider) || provider.getName() == null
+				|| contract.getName() == null) {
+			return null;
+		}
+		String family = keyOf(provider.getName(), contract.getName());
+		String version = implementation.getVersion();
+		return new Subject(IMPLEMENTATION, version == null || version.isBlank() ? family : family + "@" + version,
+				family, propertiesOf(implementation, provider.getName()), implementation.getTags());
+	}
+
 	@Override
 	public AutoCloseable onRegistered(Consumer<Collection<Subject>> registered) {
-		return registrations.onRegistered(provider -> registered.accept(asking(provider)));
+		return registrations.onRegistered(new RegistrationEvents.Listener() {
+
+			@Override
+			public void registered(List<ServiceProvider> providers) {
+				registered.accept(asking(providers));
+			}
+
+			@Override
+			public void missed() {
+				RemoteServiceRegistry registry = catalog.getRegistry();
+				List<Subject> all = new ArrayList<>(read(CONTRACT, registry));
+				all.addAll(read(IMPLEMENTATION, registry));
+				registered.accept(all);
+			}
+		});
 	}
 
 	/**
-	 * A registration: the implementation it carries asks for its tags, and
-	 * so do the contracts it serves, as the catalog holds them.
+	 * Registrations: the implementations they carry ask for their tags,
+	 * and so do the contracts these serve, as the catalog holds them.
 	 */
-	Collection<Subject> asking(ServiceProvider provider) {
+	private Collection<Subject> asking(List<ServiceProvider> providers) {
+		Map<String, ServiceInterface> served = new LinkedHashMap<>();
 		List<Subject> asking = new ArrayList<>();
-		try {
-			Map<String, ServiceInterface> catalogByName = new LinkedHashMap<>();
-			RemoteServiceRegistry registry = catalog.getRegistry();
-			if (registry != null) {
-				for (ServiceInterface entry : List.copyOf(registry.getCatalog())) {
-					catalogByName.putIfAbsent(entry.getName(), entry);
-				}
-			}
+		for (ServiceProvider provider : providers) {
 			for (ServiceImplementation implementation : provider.getImplementations()) {
-				Map<String, Object> properties = propertiesOf(implementation, provider.getName());
-				for (ServiceInterface served : implementation.getServiceInterfaces()) {
-					String name = served.getName();
-					if (name == null) {
-						continue;
+				asking.addAll(subjects(implementation));
+				for (ServiceInterface contract : implementation.getServiceInterfaces()) {
+					if (contract.getName() != null) {
+						served.putIfAbsent(contract.getName(), contract);
 					}
-					asking.add(new Subject(IMPLEMENTATION, keyOf(provider.getName(), name), properties,
-							List.copyOf(implementation.getTags())));
-					ServiceInterface contract = catalogByName.getOrDefault(name, served);
-					asking.add(new Subject(CONTRACT, name, Map.of(), List.copyOf(contract.getTags())));
 				}
 			}
-		} catch (RuntimeException failure) {
-			LOG.log(Level.WARNING, "[Tags] a registration could not be read for its tags", failure);
 		}
+		Set<String> names = Set.copyOf(served.keySet());
+		RemoteServiceRegistry registry = catalog.getRegistry();
+		if (registry != null) {
+			for (ServiceInterface entry : registry.getCatalog()) {
+				if (entry.getName() != null && names.contains(entry.getName())) {
+					asking.add(subject(entry));
+					served.remove(entry.getName());
+				}
+			}
+		}
+		served.values().forEach(contract -> asking.add(subject(contract)));
 		return asking;
 	}
 
-	/** How an implementation is named here: provider and contract, joined by '/'. */
+	/** How all versions of an implementation are named: provider and contract, joined by '/'. */
 	public static String keyOf(String provider, String contract) {
 		return provider + "/" + contract;
 	}
 
 	/** What a rule may filter on: the implementation's properties, and who provides it. */
 	private static Map<String, Object> propertiesOf(ServiceImplementation implementation, String provider) {
-		Map<String, Object> properties = new LinkedHashMap<>();
-		properties.put("ddsr.provider.name", provider);
-		if (implementation.getName() != null) {
-			properties.put("ddsr.implementation.name", implementation.getName());
-		}
-		for (Property property : List.copyOf(implementation.getProperties())) {
+		// A filter reads names without regard to case, so one name is one property here.
+		Map<String, Object> properties = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		for (Property property : implementation.getProperties()) {
 			Object value = valueOf(property);
 			if (property.getName() != null && value != null) {
 				properties.put(property.getName(), value);
 			}
+		}
+		// A property of the provider must not say who the provider is.
+		properties.keySet().removeAll(List.of("ddsr.provider.name", "ddsr.implementation.name"));
+		properties.put("ddsr.provider.name", provider);
+		if (implementation.getName() != null) {
+			properties.put("ddsr.implementation.name", implementation.getName());
 		}
 		return properties;
 	}

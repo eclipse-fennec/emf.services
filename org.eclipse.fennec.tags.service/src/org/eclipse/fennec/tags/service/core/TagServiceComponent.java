@@ -31,14 +31,16 @@ import org.eclipse.fennec.tags.TagRegistry;
 import org.eclipse.fennec.tags.TagsPackage;
 import org.eclipse.fennec.tags.service.TagService;
 import org.eclipse.fennec.tags.service.TagSubjects;
+import org.eclipse.fennec.tags.service.TagSubjects.Subject;
+import org.eclipse.fennec.tags.service.core.TagServiceImpl.Limits;
 import org.eclipse.fennec.tags.service.store.XmiTagStore;
-import org.osgi.service.condition.Condition;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.condition.Condition;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -82,6 +84,15 @@ public final class TagServiceComponent implements TagService {
 		@AttributeDefinition(name = "Store file",
 				description = "The XMI file the tags are kept in; relative to the working directory.")
 		String store_file() default "tags.xmi";
+
+		@AttributeDefinition(name = "Open requests",
+				description = "How many requests for tags may wait for an administrator. Beyond it a request is not"
+						+ " filed; it comes again with the next registration.")
+		int max_requests() default 10_000;
+
+		@AttributeDefinition(name = "Tags per target",
+				description = "How many of the tags one target asks for are looked at; the rest is ignored.")
+		int max_tags_per_target() default 100;
 	}
 
 	private final List<TagSubjects> early = new CopyOnWriteArrayList<>();
@@ -94,7 +105,8 @@ public final class TagServiceComponent implements TagService {
 		// derivation" to the feature; forget that before anything loads.
 		((EStructuralFeature.Internal) TagsPackage.Literals.TAG__PATH).setSettingDelegate(null);
 		XmiTagStore store = new XmiTagStore(Path.of(config.store_file()));
-		TagServiceImpl impl = new TagServiceImpl(store);
+		TagServiceImpl impl = new TagServiceImpl(store,
+				new Limits(config.max_tags_per_target(), config.max_requests()));
 		early.forEach(impl::addSubjects);
 		service = impl;
 		LOG.info("[Tags] serving the tags kept in " + store.file().toAbsolutePath());
@@ -120,6 +132,16 @@ public final class TagServiceComponent implements TagService {
 	@Override
 	public List<Tag> tags() {
 		return service.tags();
+	}
+
+	@Override
+	public String known(String path) {
+		return service.known(path);
+	}
+
+	@Override
+	public boolean carries(String path, Subject subject) {
+		return service.carries(path, subject);
 	}
 
 	@Override

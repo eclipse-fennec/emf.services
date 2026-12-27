@@ -95,6 +95,8 @@ interpolation plugin. The defaults are the ones
 | `DDSR_MTLS_ROLES` | *(empty)* | Mode `mtls`: the roles per certificate CN, `subject=role,role`, entries separated by `\|`, e.g. `node-a=service-provider,service-consumer\|ops=service-admin`. |
 | `DDSR_GIVEN_CONDITIONS` | *(empty)* | [Conditions](CONDITIONS.md#given-with-the-configuration) the broker is given at its start, as the content of an XMI document. |
 | `DDSR_GIVEN_CONDITIONS_FILE` | *(empty)* | The same as a file. Not to be confused with `DDSR_CONDITIONS_FILE`, where the broker keeps those registered later. |
+| `DDSR_TAGS_MAX_REQUESTS` | `10000` | How many requests for [tags](TAGS.md#tags-a-provider-brings) may wait for an administrator. |
+| `DDSR_TAGS_MAX_PER_TARGET` | `100` | How many of the tags one contract or implementation asks for are looked at. |
 | `DDSR_REPORT_GRACE_SECONDS` | `60` | How long after a start a condition that lacks nothing but [reports](CONDITIONS.md#reports) is unknown instead of not satisfied. Longer than reporters take to repeat theirs. |
 | `DDSR_SESSION_CONDITIONS` | `true` | `false`: consumers define no conditions of their own, only the role `condition-admin` does ([Conditions](CONDITIONS.md)). |
 | `DDSR_MTLS_GATEWAY_HEADER` | *(empty)* | Mode `mtls` behind a gateway that ends TLS: the header it puts the client certificate in (PEM, URL-encoded PEM or base64 DER). |

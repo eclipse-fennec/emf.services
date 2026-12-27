@@ -56,17 +56,34 @@ public interface TagSubjects {
 	 * @param kind          what sort of thing, as in {@link TagSubjects#kinds()}
 	 * @param key           which one, unique within its kind and stable
 	 *                      across changes of the thing itself
+	 * @param family        the key that names this target together with its
+	 *                      siblings, every version of an implementation say;
+	 *                      an assignment to it applies to each of them, and
+	 *                      what a target asks for is filed under it. The key
+	 *                      itself when the target has no siblings
 	 * @param properties    what a rule may filter on; empty when the kind
 	 *                      has none
 	 * @param requestedTags tag paths the target asks for itself; a tag that
 	 *                      exists and is self-assignable is carried with
 	 *                      origin {@code SOURCE}
 	 */
-	record Subject(String kind, String key, Map<String, Object> properties, List<String> requestedTags) {
+	record Subject(String kind, String key, String family, Map<String, Object> properties,
+			List<String> requestedTags) {
 
 		public Subject {
+			family = family == null ? key : family;
 			properties = properties == null ? Map.of() : Map.copyOf(properties);
 			requestedTags = requestedTags == null ? List.of() : List.copyOf(requestedTags);
+		}
+
+		/** A target without siblings. */
+		public Subject(String kind, String key, Map<String, Object> properties, List<String> requestedTags) {
+			this(kind, key, key, properties, requestedTags);
+		}
+
+		/** Whether the key names this target, alone or with its siblings. */
+		public boolean namedBy(String otherKey) {
+			return key.equals(otherKey) || family.equals(otherKey);
 		}
 	}
 }

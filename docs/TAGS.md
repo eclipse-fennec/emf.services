@@ -24,7 +24,7 @@ A tag has
 
 | | |
 | --- | --- |
-| `id` | short and technical (`card`), no `/`, unique among its siblings — not globally: `iot/weather` and `marketing/weather` may both exist |
+| `id` | short and technical (`card`), no `/`, no blanks around it, no control characters, unique among its siblings — not globally: `iot/weather` and `marketing/weather` may both exist |
 | `name` | human-readable, change it any time |
 | `description` | free text |
 | `path` | the ids from the root down, `payment/method/card` — **derived**, never stored |
@@ -47,8 +47,32 @@ is found when asking for `payment/method` or `payment`.
 A target is a **kind** and a **key**. For the services registry the
 kinds are `contract` (key: the interface name — not the fingerprint, so
 a tag survives a change of the contract) and `implementation` (key:
-provider name and contract name). The tag model knows no services type;
-the kinds are strings.
+provider name, contract name and version). The tag model knows no
+services type; the kinds are strings.
+
+### How the key of an implementation is written
+
+| Key | Names |
+| --- | --- |
+| `payments-java/Payment@1.2.0` | version 1.2.0 of what `payments-java` offers for `Payment` |
+| `payments-java/Payment` | all versions of it, those that come later too — and an implementation that has no version |
+
+Two versions of an implementation can be there at the same time and
+carry different tags: each asks for its own, and a rule looks at the
+properties of each. So:
+
+- `find` answers the keys with their versions.
+- `assign` takes both. Without a version the tag is for every version,
+  now and later; with one it is for that version only. `unassign` takes
+  away exactly the assignment that was made with this key.
+- `tagsOf` takes both. Without a version it answers what any of the
+  versions carries.
+- What an implementation asks for is filed under the key without a
+  version, and accepting it assigns the tag to every version: an
+  administrator decides once, not with every update.
+
+An assignment made before keys had versions has none, so it holds for
+every version.
 
 What a target carries is worked out when a query asks, and every tag
 comes with its origin:
@@ -114,10 +138,20 @@ next registration that asks for it. A request is not filed for a tag the
 target already carries, and one whose tag has become self-assignable
 since is no longer open.
 
+There are limits, far above what a registry needs. Of the tags one
+target asks for the first 100 are looked at (`max.tags.per.target`,
+`DDSR_TAGS_MAX_PER_TARGET`), and 10,000 requests may be open at a time
+(`max.requests`, `DDSR_TAGS_MAX_REQUESTS`). When that many are open, the
+requests of targets that are gone make room first (`REQUEST_DISCARDED`);
+what then still finds none is not filed, the log says so, and it comes
+again with the next registration. A path no tag can have, or one longer
+than 500 characters, is ignored.
+
 When a target asks: on the services registry, whenever a provider
 registers an implementation (the broker's `REGISTERED` event); that
 registration asks for the implementation's tags and for those of the
-contracts it serves. Targets that are there when the tag service starts
+contracts it serves. It is worked on beside the broker's own delivery of
+events, so a request appears a moment after the registration. Targets that are there when the tag service starts
 ask once at that moment, so a request discarded before a restart of the
 broker is filed again.
 
@@ -138,7 +172,8 @@ payment/method       ⇐  (&(payment.scheme=*)(payment.sandbox=false))
   removed one stops at once.
 - **On what**: the properties the target's source offers. On the
   services registry those are an implementation's properties, plus
-  `ddsr.provider.name` and `ddsr.implementation.name`; a contract has
+  `ddsr.provider.name` and `ddsr.implementation.name`, which the broker
+  sets and a property of the same name does not replace; a contract has
   none, so rules are for `implementation` (the default kind).
 - **Typed values** compare as OSGi filters do: `(payments.sandbox=true)`
   matches the boolean `true`, `(service.ranking>=10)` an integer, and a
@@ -191,7 +226,16 @@ BROKER_URL=http://broker:8887/ddsr/rest/scoped/payment        # a TypeScript con
   or a rule. A tag covers its descendants, so `/scoped/payment` shows
   what `/scoped/payment/method/card` shows and more. An implementation
   serving several contracts names only those it is visible for under the
-  tag — in lookup answers, events and the catalog alike.
+  tag — in lookup answers, events and the catalog alike. Of two versions
+  of an implementation or a contract each is shown where its own tags
+  are.
+- **A tag nobody made yet** covers nothing: lookups are answered empty
+  and an event stream stays quiet. When a tag is made, such a stream ends
+  and the consumer connects again; the streams of a tag that is removed
+  end the same way.
+- **A tag cannot be asked for** when the words `references`, `events`,
+  `catalog` or `consumers` are in its path: they name the API after the
+  tag. Do not use them as ids.
 - **The broker's own contracts** (`BrokerLookup`, `BrokerEvents`,
   `BrokerCatalog`) are always visible, and answered at the facade's
   address: a consumer that finds the broker's API through the facade
@@ -206,9 +250,10 @@ BROKER_URL=http://broker:8887/ddsr/rest/scoped/payment        # a TypeScript con
   API.
 
 The facade answers exactly as the broker does because it runs the
-broker's own documents — copied per tag, through the same dispatcher the
-generic distribution uses. In the copies, the role the broker's
-documents ask for, `service-consumer`, becomes **`tags-consumer`**.
+broker's own documents, through the same dispatcher the generic
+distribution uses. Instead of the role the broker's documents ask for,
+`service-consumer`, the facade asks for **`tags-consumer`**, and it does
+so before it looks at the tag.
 
 | Role | Raw broker API (`/references`, …) | Facade (`/scoped/<tag>/…`) |
 | --- | --- | --- |
@@ -274,7 +319,7 @@ The targets are the registry's own, read through the catalog contract
 | Kind | Key | Asks for | Properties |
 | --- | --- | --- | --- |
 | `contract` | the interface name, `Payment` | `ServiceInterface.tags` | — |
-| `implementation` | provider and contract, `payments-ts/Payment` — once per contract it serves | `ServiceImplementation.tags` | its properties, plus `ddsr.provider.name` and `ddsr.implementation.name` |
+| `implementation` | provider, contract and version, `payments-java/Payment@1.0.0` — once per contract it serves ([how a key is written](#how-the-key-of-an-implementation-is-written)) | `ServiceImplementation.tags` | its properties, plus `ddsr.provider.name` and `ddsr.implementation.name` |
 
 An implementation parked in the cold cache is not in the registry and is
 not found until a lookup brings it back.
@@ -349,7 +394,8 @@ The service stands on two interfaces, and both are where other
 implementations plug in:
 
 - **`TagSubjects`** — where the targets come from: the kinds a source
-  knows, the targets of a kind that exist right now, each with its
+  knows, the targets of a kind that exist right now, each with its key,
+  the key that names it together with its siblings (`family`), its
   properties (for rules) and the tags it asks for, and — optionally —
   when targets register, which is when they ask. The services registry
   offers contracts and implementations through it (#275) and says when

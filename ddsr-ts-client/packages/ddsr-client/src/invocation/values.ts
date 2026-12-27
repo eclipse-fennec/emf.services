@@ -16,7 +16,8 @@ import { DdsrClientError } from '../api/errors.js';
 /**
  * The plain values a contract names, between their JavaScript form and
  * the text they travel as. What does not fit is refused here instead of
- * arriving as something else: a rounded id is a wrong id.
+ * arriving as something else: a rounded id is a wrong id. No message
+ * repeats the value, which may be a secret.
  */
 
 /** The whole-number types and their bounds, as Java has them. */
@@ -38,11 +39,11 @@ function kindOf(declaredType: string | undefined): 'whole' | 'fraction' | 'truth
 
 function wholeOf(raw: unknown, declaredType: string): bigint {
   const text = String(raw).trim();
-  if (!/^[+-]?\d+$/.test(text)) throw new DdsrClientError(`'${text}' is not a ${declaredType}`);
+  if (!/^[+-]?\d+$/.test(text)) throw new DdsrClientError(`the value is not a ${declaredType}`);
   const exact = BigInt(text.replace(/^\+/, ''));
   const [least, most] = WHOLE[declaredType.toLowerCase()] ?? WHOLE.long;
   if (exact < least || exact > most) {
-    throw new DdsrClientError(`${text} is outside the range of a ${declaredType}`);
+    throw new DdsrClientError(`the value is outside the range of a ${declaredType}`);
   }
   return exact;
 }
@@ -57,7 +58,7 @@ export function exactInteger(raw: unknown, declaredType: string): number {
   const exact = wholeOf(raw, declaredType);
   const value = Number(exact);
   if (!Number.isSafeInteger(value)) {
-    throw new DdsrClientError(`the ${declaredType} ${exact} is beyond what a JavaScript number holds exactly`
+    throw new DdsrClientError(`the ${declaredType} is beyond what a JavaScript number holds exactly`
       + ' (2^53 - 1); it is refused rather than rounded');
   }
   return value;
@@ -76,12 +77,15 @@ export function parsedAs(text: string, declaredType: string | undefined): unknow
     case 'fraction': {
       const value = text.trim() === '' ? NaN : Number(text);
       if (Number.isNaN(value) && text.trim() !== 'NaN') {
-        throw new DdsrClientError(`'${text}' is not a ${declaredType}`);
+        throw new DdsrClientError(`the value is not a ${declaredType}`);
       }
       return value;
     }
-    case 'truth':
-      return text.trim().toLowerCase() === 'true';
+    case 'truth': {
+      const word = text.trim().toLowerCase();
+      if (word !== 'true' && word !== 'false') throw new DdsrClientError(`the value is not a ${declaredType}`);
+      return word === 'true';
+    }
     default:
       return text;
   }
@@ -97,14 +101,14 @@ export function literalOf(value: unknown, declaredType: string | undefined): str
   switch (kindOf(declaredType)) {
     case 'whole':
       if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
-        throw new DdsrClientError(`${value} is beyond what a JavaScript number holds exactly (2^53 - 1);`
+        throw new DdsrClientError(`the value is beyond what a JavaScript number holds exactly (2^53 - 1);`
           + ` pass a bigint for a ${declaredType} like that`);
       }
       return wholeOf(value, declaredType!).toString();
     case 'fraction':
       return String(typeof value === 'number' ? value : parsedAs(String(value), declaredType));
     case 'truth':
-      if (!/^(true|false)$/.test(String(value))) throw new DdsrClientError(`'${String(value)}' is not a ${declaredType}`);
+      if (!/^(true|false)$/.test(String(value))) throw new DdsrClientError(`the value is not a ${declaredType}`);
       return String(value);
     default:
       return String(value);

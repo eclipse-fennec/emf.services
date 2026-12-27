@@ -478,7 +478,8 @@ code has always written for such a type, so old and new nodes understand
 each other: in upper case hex, the 23 bytes
 `ACED0005757200025B42ACF317F8060854E00200007870`, the length in four
 bytes, and the bytes. It cannot be taken for a single byte. No other
-content is read from it. Without a data type such a list is refused.
+content is read from it. Without a data type such a list is refused in
+Java. TypeScript takes and hands over an array of `Uint8Array`.
 
 **Bytes.** A `byte[]` is a slot of type `byte` with `upperBound` -1 and
 travels like any other list: a `ValueListProperty` with `type="byte"` and

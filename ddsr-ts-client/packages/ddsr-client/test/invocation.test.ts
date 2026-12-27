@@ -20,6 +20,7 @@ import {
 import { propertiesOf, props } from '../src/properties';
 import { deserializeFromXmi, serializeToXmi } from '../src/xmi/xmi-support';
 import { resultRoots } from '../src/xmi/result-document';
+import { bytesFromLiteral, bytesToLiteral } from '../src/invocation/byte-literals';
 
 const f = DDSRFactory.eINSTANCE;
 
@@ -110,6 +111,17 @@ describe('invocation as a message', () => {
     expect(decoded.value.map(value => value.name)).toEqual(['First', 'Second']);
   });
 
+  it('carries a list of byte arrays in the literal the Java side writes', () => {
+    const document = encodeResult([Uint8Array.of(1, 255), null, new Uint8Array()]);
+
+    // The very text TravellingValuesTest pins in Java.
+    expect(document).toContain('ACED0005757200025B42ACF317F8060854E00200007870' + '00000002' + '01FF');
+    expect(document).not.toContain('type="string"');
+    expect(decodeResult(document)).toEqual({ value: [Uint8Array.of(1, 255), null, new Uint8Array()] });
+    expect(bytesFromLiteral(bytesToLiteral(Uint8Array.of(7)) + '00')).toBeUndefined();
+    expect(() => encodeResult([Uint8Array.of(1), 1])).toThrow('mixed');
+  });
+
   it('answers a failure with a diagnostic, not with a missing value', () => {
     const document = encodeFailure('account-1 is not known', 404);
 
@@ -152,9 +164,9 @@ describe('values that must arrive as they were sent', () => {
 
   it('refuses a value outside its declared type', () => {
     expect(() => encodeInvocation(taking('int'), { value: 2 ** 31 })).toThrow(/outside the range of a int/);
-    expect(() => encodeInvocation(taking('int'), { value: 1.5 })).toThrow(/'1.5' is not a int/);
+    expect(() => encodeInvocation(taking('int'), { value: 1.5 })).toThrow(/is not a int/);
     expect(() => encodeInvocation(taking('byte'), { value: 128 })).toThrow(/outside the range/);
-    expect(() => encodeInvocation(taking('double'), { value: 'much' })).toThrow(/'much' is not a double/);
+    expect(() => encodeInvocation(taking('double'), { value: 'much' })).toThrow(/is not a double/);
   });
 
   it('refuses a long that arrives and does not fit a number, instead of rounding it', () => {

@@ -121,7 +121,7 @@ describe('an answer over REST is the value its contract declares', () => {
   it('text that is no such value, or an encoding nobody here reads, is an error', async () => {
     const parts = serving('/a', [], { type: 'int' });
     await expect(call(parts, {}, answering('many', { headers: { 'Content-Type': 'text/plain' } })))
-      .rejects.toThrow(/'many' is not a int/);
+      .rejects.toThrow(/is not a int/);
     await expect(call(parts, {}, answering('x', { headers: { 'Content-Type': 'application/x-protobuf' } })))
       .rejects.toThrow(/answered in application\/x-protobuf, which this client cannot read/);
   });

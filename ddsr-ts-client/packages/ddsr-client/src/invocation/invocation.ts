@@ -44,6 +44,7 @@ import { EcoreUtil } from '@emfts/core';
 import type { EObject } from '@emfts/core';
 import { deserializeFromXmi, serializeToXmi } from '../xmi/xmi-support.js';
 import { asRoots, eClassName, firstOfClass, toArray } from '../internal/emf-util.js';
+import { bytesFromLiteral, bytesToLiteral } from './byte-literals.js';
 import { propertyValue, props } from '../properties.js';
 import { literalOf, parsedAs } from './values.js';
 
@@ -99,6 +100,9 @@ export function propertyFor(name: string, value: unknown, declaredType?: string)
     property.name = name;
     property.value = contained([value])[0];
     return property;
+  }
+  if (Array.isArray(value) && value.some(one => one instanceof Uint8Array)) {
+    return byteArrays(name, value);
   }
   if (Array.isArray(value)) {
     return valueList(name, value, declaredType);
@@ -180,11 +184,30 @@ function valueList(name: string, values: unknown[], declaredType?: string): Prop
   return property;
 }
 
+/**
+ * A list of byte arrays. It says no type: only the contract's data type
+ * names one, and the receiver reads the literals by its own contract.
+ */
+function byteArrays(name: string, values: unknown[]): Property {
+  const property = factory.createValueListProperty();
+  property.name = name;
+  values.forEach((one, index) => {
+    if (one === null || one === undefined) {
+      property.nullAt.push(index);
+    } else if (!(one instanceof Uint8Array)) {
+      throw new Error('a list of byte arrays travels without other values mixed into it');
+    }
+    property.value.push(one instanceof Uint8Array ? bytesToLiteral(one) : '');
+  });
+  return property;
+}
+
 /** The values a ValueListProperty carries, each its type again; null where `nullAt` says so. */
 function valuesOf(property: ValueListProperty): unknown[] {
   const nulls = new Set(toArray<number>(property.nullAt).map(Number));
-  return toArray<string>(property.value)
-    .map((one, index) => (nulls.has(index) ? null : parsedAs(String(one), property.type)));
+  // Without a type they are of a data type the contract names: its literals, byte arrays read.
+  const read = (one: string) => (property.type ? parsedAs(one, property.type) : bytesFromLiteral(one) ?? one);
+  return toArray<string>(property.value).map(String).map((one, index) => (nulls.has(index) ? null : read(one)));
 }
 
 /**

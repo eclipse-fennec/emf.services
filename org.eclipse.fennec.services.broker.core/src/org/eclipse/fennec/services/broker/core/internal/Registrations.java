@@ -482,7 +482,7 @@ final class Registrations implements Retirement, Republication {
 	}
 	/**
 	 * Moves "what is registered" from the wire object onto the live
-	 * implementation: flavors, properties, capabilities, description,
+	 * implementation: flavors, properties, capabilities, tags, description,
 	 * implementationId, update-policy knobs. The contract (serviceInterfaces)
 	 * is checked equal by the caller and {@code replaces} stays — arming a
 	 * policy is a publish-time act.
@@ -505,6 +505,8 @@ final class Registrations implements Retirement, Republication {
 		target.getProperties().addAll(new ArrayList<>(source.getProperties()));
 		target.getCapabilities().clear();
 		target.getCapabilities().addAll(new ArrayList<>(source.getCapabilities()));
+		target.getTags().clear();
+		target.getTags().addAll(new ArrayList<>(source.getTags()));
 	}
 	Diagnostic withdrawImplementation(ServiceProvider provider, ServiceImplementation implementation) {
 		if (provider == null || implementation == null) {

@@ -73,7 +73,7 @@
       </returnValue>
     </operations>
     <operations name="addCatalogEntry" exceptions="/1/@exceptions.1"
-        description="Add a contract. Adding the identical contract again is accepted; a different one under a name already taken is not.">
+        description="Add a contract. Adding the identical contract again is accepted; a different one under a name already taken is added beside it, and a consumer tells them apart by the fingerprint.">
       <parameters name="serviceInterface" index="0"
           description="The contract to add, fully populated.">
         <eType xsi:type="ecore:EClass" href="http://eclipse.org/fennec/services/1.0#//ServiceInterface"/>

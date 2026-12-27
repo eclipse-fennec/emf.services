@@ -32,6 +32,7 @@ import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.eclipse.fennec.services.broker.core.DdsrBroker;
+import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.EventSink;
 import org.eclipse.fennec.services.broker.core.LookupBackend;
 import org.eclipse.fennec.services.runtime.BrokerRuntimeDTO;
@@ -272,13 +273,15 @@ public final class DdsrBrokerImpl implements DdsrBroker {
 	 * <p>After the mutation, not before, so a watcher that re-reads
 	 * immediately sees what happened rather than what was about to.
 	 *
-	 * <p>Unconditionally, including for a mutation that was refused: a
-	 * watcher woken for nothing re-reads and finds nothing different,
-	 * which is correct and briefly wasteful — the same trade the event
-	 * stream makes when it tells everyone to re-snapshot.
+	 * <p>A refusal and a sweep that found nothing leave everything as it is
+	 * and wake nobody.
 	 */
 	private <T> T changed(T result) {
-		runtime.changed();
+		boolean nothing = result == null || result instanceof Integer count && count == 0
+				|| result instanceof Diagnostic answer && DdsrDiagnostics.isError(answer);
+		if (!nothing) {
+			runtime.changed();
+		}
 		return result;
 	}
 

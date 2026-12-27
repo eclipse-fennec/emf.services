@@ -74,6 +74,7 @@ export {
 } from './invocation/invocation.js';
 export { literalOf } from './invocation/values.js';
 export { leavable, stop } from './invocation/leavable.js';
+export { bytesFromLiteral, bytesToLiteral } from './invocation/byte-literals.js';
 export type { DecodedInvocation, DecodedResult } from './invocation/invocation.js';
 export { propertyValue, propertiesOf, propertyOf, props, FINGERPRINT_PROPERTY } from './properties.js';
 export { fingerprint, canonicalForm, FINGERPRINT_SCHEME } from './fingerprint/service-description-fingerprint.js';

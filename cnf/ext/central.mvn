@@ -188,8 +188,6 @@ org.eclipse.fennec.codec:org.eclipse.fennec.codec.workspace.library:0.1.0-SNAPSH
 org.eclipse.fennec.m2x:org.eclipse.fennec.m2x.library.workspace:0.1.0-SNAPSHOT
 org.eclipse.fennec.models:org.eclipse.fennec.common.models.library:0.1.0-SNAPSHOT
 
-org.geckoprojects.weather:org.gecko.weather.model:1.1.0-SNAPSHOT
-
 # --- emf.search ---
 # Lucene 10, OSGi-repackaged by org.gecko.libraries (org.geckoprojects.libraries).
 # The wave-1 set: core (= lucene-core + analysis-common), the query stack, and the

@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
-import { BrokerHttp, ensureModels, knowsModel, pinModels } from '../src/index';
+import { EPackageRegistry } from '@emfts/core';
+import { BrokerHttp, ensureModels, knowsModel, pinModels, registerModel } from '../src/index';
 import type { ModelBroker } from '../src/index';
 import { deserializeFromXmi } from '../src/xmi/xmi-support';
 
@@ -109,6 +110,13 @@ describe('payload models', () => {
 <readings:Reading xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:readings="${nsURI}" value="4.5"/>`) as any;
     expect(reading.eClass().getName()).toBe('Reading');
     expect(await ensureModels(si, broker)).toEqual([]);
+  });
+
+  it('a package this node has already is not replaced', () => {
+    const nsURI = 'http://example.org/readings/own/1.0';
+    const own = registerModel(ecore(nsURI));
+    registerModel(ecore(nsURI));
+    expect(EPackageRegistry.INSTANCE.get(nsURI)).toBe(own);
   });
 
   it('a model the broker does not have is said, by name', async () => {

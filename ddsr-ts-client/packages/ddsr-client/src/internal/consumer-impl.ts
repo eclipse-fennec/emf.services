@@ -30,6 +30,7 @@ import type { LocatorTracking, ResolvedRegistration } from '../proxy/service-loc
 import { serviceProxy } from '../proxy/service-proxy.js';
 import { ServiceListenerRegistry } from './service-listener-registry.js';
 import type { BrokerHttp } from './broker-http.js';
+import { fingerprint as contractFingerprint } from '../fingerprint/service-description-fingerprint.js';
 import { ensureModels } from '../models/payload-models.js';
 import { eClassName, toArray } from './emf-util.js';
 import { implementationFingerprint } from '../fingerprint/service-implementation-fingerprint.js';
@@ -54,7 +55,16 @@ export class DdsrConsumerImpl implements DdsrConsumer {
   /** Calls to services this runtime serves itself (#341); none when switched off. */
   private readonly local: LocalCalls | undefined;
   /** Tracked locators by the reference id they are bound to (#57). */
-  private readonly trackedByReference = new Map<string, Set<ServiceLocatorImpl>>();
+  private readonly trackedByReference = new Map<string, Set<WeakRef<ServiceLocatorImpl>>>();
+  /** The one weak reference of each tracked locator, and where it is filed. */
+  private readonly filed = new WeakMap<ServiceLocatorImpl, Filed>();
+  /** A locator nobody holds any more needs no events; its entry goes with it. */
+  private readonly dropped = new FinalizationRegistry<Filed>(filed => this.unfile(filed));
+  /** Lookups under way, and the references that ended while they were. */
+  private lookups = 0;
+  private readonly endedMeanwhile = new Set<string>();
+  /** What was already said about payload models, so that it is said once. */
+  private readonly saidOfModels = new Set<string>();
   /** Interfaces for which the internal tracking listener is registered. */
   private readonly trackedInterfaces = new Set<string>();
   private readonly trackingListener: DdsrServiceListener = (event) => this.onTrackedEvent(event);
@@ -85,22 +95,16 @@ export class DdsrConsumerImpl implements DdsrConsumer {
    */
   async find(interfaceName: string, filter?: string, fingerprint?: string): Promise<ServiceLocator[]> {
     const flavors = this.supportedFlavors.length > 0 ? this.supportedFlavors.join(',') : undefined;
-    const roots = await this.broker.getReferences(
-      interfaceName, filter, flavors, this.consumerId, fingerprint);
-    const locators = this.parseLocators(roots, interfaceName, filter, fingerprint);
-    // The payload models the contracts pin, fetched before anybody calls:
-    // without the package a payload of it cannot be read (#256).
-    for (const contract of new Set(locators.map(locator => locator.serviceInterface))) {
-      await ensureModels(contract, this.broker);
-    }
+    const locators = await this.lookup(interfaceName, filter, flavors, fingerprint);
     for (const locator of locators) this.track(locator);
+    await this.fetchModels(locators);
     return locators;
   }
 
   /** Every locator this consumer tracks, for the runtime snapshot (#167). */
   tracked(): ServiceLocatorImpl[] {
     const all: ServiceLocatorImpl[] = [];
-    for (const set of this.trackedByReference.values()) all.push(...set);
+    for (const set of this.trackedByReference.values()) all.push(...held(set));
     return all;
   }
 
@@ -128,8 +132,7 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     interfaceName: string, filter: string | undefined, fingerprint?: string
   ): Promise<ResolvedRegistration[]> {
     const flavors = this.supportedFlavors.length > 0 ? this.supportedFlavors.join(',') : undefined;
-    const roots = await this.broker.getReferences(interfaceName, filter, flavors, this.consumerId, fingerprint);
-    return this.parseLocators(roots, interfaceName, filter, fingerprint).map(l => ({
+    return (await this.lookup(interfaceName, filter, flavors, fingerprint)).map(l => ({
       reference: l.reference,
       implementation: l.implementation,
       serviceInterface: l.serviceInterface,
@@ -138,7 +141,7 @@ export class DdsrConsumerImpl implements DdsrConsumer {
   }
 
   private track(locator: ServiceLocatorImpl): void {
-    this.rekey(locator, undefined);
+    this.rekey(locator);
     const interfaceName = locator.interfaceName;
     // Interest in the interface keeps the event stream open and puts the
     // interface into the reconnect snapshot: one internal listener per interface.
@@ -148,8 +151,51 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     }
   }
 
-  private rekey(locator: ServiceLocatorImpl, previousReferenceId: string | undefined): void {
-    if (previousReferenceId) this.trackedByReference.get(previousReferenceId)?.delete(locator);
+  /**
+   * One lookup. A reference that ended while it was under way is left out:
+   * its event may overtake the answer, and nothing would say again that it
+   * is gone.
+   */
+  private async lookup(
+    interfaceName: string, filter: string | undefined, flavors: string | undefined, fingerprint: string | undefined
+  ): Promise<ServiceLocatorImpl[]> {
+    this.lookups++;
+    try {
+      const roots = await this.broker.getReferences(interfaceName, filter, flavors, this.consumerId, fingerprint);
+      return this.parseLocators(roots, interfaceName, filter, fingerprint);
+    } finally {
+      this.lookups--;
+      if (this.lookups === 0) this.endedMeanwhile.clear();
+    }
+  }
+
+  /**
+   * The payload models the contracts pin, fetched before anybody calls:
+   * without the package a payload of it cannot be read (#256). One that
+   * cannot be had is said once, and does not stand in the way of the
+   * operations that do not need it - as in Java.
+   */
+  private async fetchModels(found: { serviceInterface: ServiceInterface }[]): Promise<void> {
+    for (const contract of new Set(found.map(one => one.serviceInterface))) {
+      try {
+        await ensureModels(contract, this.broker);
+      } catch (error) {
+        const said = `${contract.name}: ${String((error as Error)?.message ?? error)}`;
+        if (this.saidOfModels.has(said)) continue;
+        this.saidOfModels.add(said);
+        console.warn(`[ddsr] ${said}`);
+      }
+    }
+  }
+
+  private rekey(locator: ServiceLocatorImpl): void {
+    let filed = this.filed.get(locator);
+    if (!filed) {
+      filed = { ref: new WeakRef(locator), under: undefined };
+      this.filed.set(locator, filed);
+      this.dropped.register(locator, filed);
+    }
+    this.unfile(filed);
     const id = locator.reference.id;
     if (!id) return;
     let set = this.trackedByReference.get(id);
@@ -157,22 +203,32 @@ export class DdsrConsumerImpl implements DdsrConsumer {
       set = new Set();
       this.trackedByReference.set(id, set);
     }
-    set.add(locator);
+    set.add(filed.ref);
+    filed.under = id;
+  }
+
+  private unfile(filed: Filed): void {
+    if (!filed.under) return;
+    const set = this.trackedByReference.get(filed.under);
+    set?.delete(filed.ref);
+    if (set?.size === 0) this.trackedByReference.delete(filed.under);
+    filed.under = undefined;
   }
 
   private onTrackedEvent(event: ServiceEvent): void {
     const id = event.reference?.id;
     if (!id) return;
-    for (const locator of this.trackedByReference.get(id) ?? []) {
+    if (this.lookups > 0 && (event.type === 'UNREGISTERING' || event.type === 'RETIRED')) {
+      this.endedMeanwhile.add(id);
+    }
+    for (const locator of held(this.trackedByReference.get(id) ?? [])) {
       locator.onEvent(event, this.greedyRebind);
     }
   }
 
   /** Test hook: number of locators currently tracked. */
   trackedLocatorCount(): number {
-    let n = 0;
-    for (const set of this.trackedByReference.values()) n += set.size;
-    return n;
+    return this.tracked().length;
   }
 
   async findOne(interfaceName: string, filter?: string, fingerprint?: string): Promise<ServiceLocator | undefined> {
@@ -294,8 +350,12 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     const tracking: LocatorTracking = {
       interfaceName: queriedInterface,
       filter,
-      resolve: (i, f) => this.resolve(i, f, fingerprint),
-      onRebound: (locator, previous) => this.rekey(locator, previous),
+      resolve: async (i, f) => {
+        const found = await this.resolve(i, f, fingerprint);
+        await this.fetchModels(found);
+        return found;
+      },
+      onRebound: locator => this.rekey(locator),
     };
     const interfacesByName = new Map<string, ServiceInterface>();
     for (const root of roots) {
@@ -305,13 +365,16 @@ export class DdsrConsumerImpl implements DdsrConsumer {
       }
     }
     const locatorFor = (reference: ServiceReference, impl: ServiceImplementation): ServiceLocatorImpl | undefined => {
-      const interfaceNames: string[] = [];
-      let serviceInterface: ServiceInterface | undefined;
-      for (const si of toArray<ServiceInterface>(impl.serviceInterfaces)) {
-        const name = si?.name;
-        if (!name) continue;
-        interfaceNames.push(name);
-        serviceInterface ??= interfacesByName.get(name) ?? si;
+      if (reference.id && this.endedMeanwhile.has(reference.id)) return undefined;
+      const contracts = toArray<ServiceInterface>(impl.serviceInterfaces).filter(si => !!si?.name);
+      const interfaceNames = contracts.map(si => si.name!);
+      // The contract asked for: an implementation can offer several, and
+      // several versions of one.
+      const asked = contracts.filter(si => si.name === queriedInterface);
+      let serviceInterface: ServiceInterface | undefined = (asked.length > 1 && fingerprint
+        ? asked.find(si => contractFingerprint(si) === fingerprint) : undefined) ?? asked[0] ?? contracts[0];
+      if (serviceInterface && toArray(serviceInterface.operations).length === 0) {
+        serviceInterface = interfacesByName.get(serviceInterface.name!) ?? serviceInterface;
       }
       serviceInterface ??= interfacesByName.get(queriedInterface) ?? interfacesByName.values().next().value;
       if (!serviceInterface) return undefined;
@@ -356,6 +419,22 @@ export class DdsrConsumerImpl implements DdsrConsumer {
     }
     return locators;
   }
+}
+
+/** Where the consumer files a locator: weakly, under the reference it is bound to. */
+interface Filed {
+  ref: WeakRef<ServiceLocatorImpl>;
+  under: string | undefined;
+}
+
+/** The locators somebody still holds. */
+function held(refs: Iterable<WeakRef<ServiceLocatorImpl>>): ServiceLocatorImpl[] {
+  const locators: ServiceLocatorImpl[] = [];
+  for (const ref of refs) {
+    const locator = ref.deref();
+    if (locator) locators.push(locator);
+  }
+  return locators;
 }
 
 function missedEvent(type: 'REGISTERED' | 'UNREGISTERING', reference: ServiceReference, reasonCode?: string): ServiceEvent {

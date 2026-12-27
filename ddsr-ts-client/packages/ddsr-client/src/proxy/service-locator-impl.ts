@@ -47,7 +47,7 @@ export interface LocatorTracking {
   filter: string | undefined;
   resolve(interfaceName: string, filter: string | undefined): Promise<ResolvedRegistration[]>;
   /** Called after a rebind changed the bound reference id, so the tracker can re-key. */
-  onRebound?(locator: ServiceLocatorImpl, previousReferenceId: string | undefined): void;
+  onRebound?(locator: ServiceLocatorImpl): void;
 }
 
 export class ServiceLocatorImpl implements TrackedServiceLocator {
@@ -134,6 +134,8 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
     if (!this.tracking) return this._state === 'LIVE';
     const currentId = this.reference.id;
     const candidates = await this.tracking.resolve(this.tracking.interfaceName, this.tracking.filter);
+    // Another call moved this locator while the lookup was under way.
+    if (this.reference.id !== currentId) return this._state === 'LIVE';
     let chosen: ResolvedRegistration | undefined;
     if (!excludeCurrent && currentId) {
       chosen = candidates.find(c => c.reference.id === currentId);
@@ -147,9 +149,25 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
     this._state = 'LIVE';
     if (currentId !== this.reference.id) {
       console.info(`[ddsr] ${this.tracking.interfaceName}: rebound ${currentId} -> ${this.reference.id}`);
-      this.tracking.onRebound?.(this, currentId);
+      this.tracking.onRebound?.(this);
     }
     return true;
+  }
+
+  /**
+   * Binds to another registration than the one a call just failed on.
+   * Calls that failed on it together move once: the second finds the
+   * locator elsewhere already and stays there. A lookup that fails leaves
+   * everything as it is - the failure of the call is what matters.
+   */
+  private async leave(referenceId: string | undefined): Promise<boolean> {
+    if (this.reference.id !== referenceId) return this._state === 'LIVE';
+    try {
+      return await this.rebind(true);
+    } catch (error) {
+      console.warn(`[ddsr] ${this.interfaceName}: no other registration could be looked up: ${String(error)}`);
+      return false;
+    }
   }
 
   private async ensureBound(): Promise<void> {
@@ -162,12 +180,14 @@ export class ServiceLocatorImpl implements TrackedServiceLocator {
 
   async invoke(operationName: string, params?: Record<string, unknown>): Promise<unknown> {
     await this.ensureBound();
+    const used = this.reference.id;
     try {
       return await this.invokeBound(operationName, params ?? {});
     } catch (error) {
-      // #59: the registered provider did not answer. Rebind away from it
-      // and retry exactly once; a second failure is the caller's.
-      if (!(error instanceof DdsrTransportError) || !this.tracking || !(await this.rebind(true))) {
+      // #59: the registered provider did not answer. Bind away from it in
+      // any case, so the next call reaches another; make this one again
+      // only when it cannot be carried out twice, and exactly once.
+      if (!(error instanceof DdsrTransportError) || !this.tracking || !(await this.leave(used)) || !error.repeatable) {
         throw error;
       }
       return this.invokeBound(operationName, params ?? {});

@@ -549,6 +549,8 @@ for _ in $(seq 1 60); do
   [ "$(grep -c "provider liveness armed" "$WORK/broker.log" || true)" -gt "$ARMED_BEFORE" ] && break
   sleep 0.5
 done
+[ "$(grep -c "provider liveness armed" "$WORK/broker.log" || true)" -gt "$ARMED_BEFORE" ] \
+  || { echo "SCENARIO H FAILED: the broker does not supervise the provider that is to be killed"; exit 1; }
 kill -9 "$H_PID"; wait "$H_PID" 2>/dev/null || true
 KILL_MS=$(now_ms)
 if ! wait "$PROBE_H_PID"; then
@@ -599,8 +601,10 @@ if secured; then
   kill "$TS_LEDGER_PID" 2>/dev/null || true
   wait "$TS_LEDGER_PID" 2>/dev/null || true
   echo "Scenario T OK: roles held by a TypeScript provider, against tokens of its own audience"
+  SCENARIO_T="T + "
 else
   echo "Scenario T skipped: a guarded contract needs an issuer to verify against (HARNESS_AUTH=none)"
+  SCENARIO_T=""
 fi
 
 # ============================================================ Scenario N
@@ -1592,4 +1596,4 @@ kill "$MTLS_PID" 2>/dev/null || true
 wait "$MTLS_PID" 2>/dev/null || true
 echo "Scenario M OK: a certificate is the credential — TLS, roles from the mapping, the gateway's header, the Java client$(secured && echo '; discovery by certificate, calls by token')"
 
-log "HARNESS PASSED (A + B + V + F + G + H + T + N + W + CO + X + ${SCENARIO_Y}${SCENARIO_L}M, auth: $HARNESS_AUTH)"
+log "HARNESS PASSED (A + P + B + V + LT + F + G + H + ${SCENARIO_T}N + W + CO + X + ${SCENARIO_Y}${SCENARIO_L}M, auth: $HARNESS_AUTH)"

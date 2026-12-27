@@ -25,31 +25,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Git Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: "temurin"
           java-version: 21
       - name: Generate DEPENDENCIES and check licenses
-        # Exits non-zero (the number of "restricted" artifacts) when something
-        # has not been vetted yet. Regenerate and review locally with:
+        # The script exits with the number of "restricted" artifacts, those
+        # Eclipse has not vetted yet. Some are known and wait for their IP
+        # review (tools/restricted-dependencies.txt); the check fails for
+        # any other. Regenerate and review locally with:
         #   tools/dash-licenses.sh [--review]
-        #
-        # The list is now what this build names rather than what the
-        # workspace's Maven indexes offer (#90): 147 of 464 coordinates, and
-        # two of them restricted instead of thirty-one. Both are real —
-        # biz.aQute.gogo.commands.provider and org.apache.felix.http.jetty12,
-        # each of which this project resolves into a launch.
-        #
-        # Still not blocking, but for a reason somebody can act on now: those
-        # two need an Eclipse IP review, which `tools/dash-licenses.sh --review`
-        # opens given an IP Lab token and the project id. The exception comes
-        # out when they come back approved.
-        continue-on-error: true
-        run: bash tools/dash-licenses.sh
+        run: |
+          rm -f DEPENDENCIES
+          bash tools/dash-licenses.sh || echo "dash-licenses.sh ended with $?"
+          bash tools/check-restricted.sh
       - name: Upload DEPENDENCIES
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: DEPENDENCIES

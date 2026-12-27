@@ -1059,21 +1059,25 @@ CONTAINERS+=(ddsr-mosquitto-tls)
 wait_for_log ddsr-mosquitto-tls "mosquitto version 2" 60
 wait_for_log ddsr-mosquitto-tls "Opening ipv4 listen socket on port $MQTT_TLS_PORT" 30
 
-# Without a certificate there is no connection at all.
-if podman exec ddsr-mosquitto-tls mosquitto_sub -h localhost -p $MQTT_TLS_PORT --cafile /mosquitto/config/tls/ca.crt \
-     -t 'ddsr/#' -C 1 -W 5 >/dev/null 2>&1; then
-  echo "SCENARIO Q FAILED: mosquitto let a client in without a certificate"; exit 1
-fi
-echo "  ✓ tls: no connection without a certificate of the harness CA"
+# Without a certificate there is no connection at all. The exit code does
+# not tell: a client that was let in ends on its timeout as well. The log of
+# mosquitto does, and the eavesdropper below shows how it reads.
+podman exec ddsr-mosquitto-tls mosquitto_sub -h localhost -p $MQTT_TLS_PORT --cafile /mosquitto/config/tls/ca.crt \
+  -i no-certificate -t 'ddsr/#' -W 5 >/dev/null 2>&1 || true
 
 # A certified node that is neither caller nor provider listens to every
 # answer; the ACL must leave it with nothing.
 podman exec -d ddsr-mosquitto-tls sh -c 'mosquitto_sub -h localhost -p '"$MQTT_TLS_PORT"' \
   --cafile /mosquitto/config/tls/ca.crt --cert /mosquitto/config/tls/eavesdropper.crt \
-  --key /mosquitto/config/tls/eavesdropper.key -t "ddsr/rpc/+/+/reply/#" -v -W 90 \
+  --key /mosquitto/config/tls/eavesdropper.key -i eavesdropper -t "ddsr/rpc/+/+/reply/#" -v \
   >/tmp/eavesdropper.out 2>&1'
 # It must really be in: an empty output of a refused subscriber proves nothing.
-wait_for_log ddsr-mosquitto-tls "u'eavesdropper'" 30
+wait_for_log ddsr-mosquitto-tls " as eavesdropper .*u'eavesdropper'" 30
+MQ_LOG=$(podman logs ddsr-mosquitto-tls 2>&1)
+if grep -q " as no-certificate " <<<"$MQ_LOG"; then
+  echo "SCENARIO Q FAILED: mosquitto let a client in without a certificate"; exit 1
+fi
+echo "  ✓ tls: no connection without a certificate of the harness CA"
 
 # shellcheck disable=SC2046
 run_container ddsr-probe-mqtt-tls ddsr/payment-java-mqtt $(client_args payment-java) \
@@ -1109,6 +1113,14 @@ grep -q "ssl://localhost:$MQTT_TLS_PORT" "$WORK/probe-q.log" \
 grep -q "✓ mqtt-probe-echo" "$WORK/probe-q.log" \
   || { echo "SCENARIO Q FAILED: the call over mutual TLS did not come back"; cat "$WORK/probe-q.log"; exit 1; }
 echo "  ✓ call: the Java provider served, the TypeScript consumer called and read its answer, both by certificate"
+# It must have listened until now, and it writes what it holds when it ends.
+podman exec ddsr-mosquitto-tls pkill -TERM mosquitto_sub \
+  || { echo "SCENARIO Q FAILED: the eavesdropper was gone before the call was answered"
+       podman exec ddsr-mosquitto-tls cat /tmp/eavesdropper.out; exit 1; }
+for _ in $(seq 1 20); do
+  podman exec ddsr-mosquitto-tls pgrep mosquitto_sub >/dev/null || break
+  sleep 0.5
+done
 EAVESDROPPED=$(podman exec ddsr-mosquitto-tls sh -c 'cat /tmp/eavesdropper.out 2>/dev/null' | grep -c "/reply/" || true)
 [ "$EAVESDROPPED" = 0 ] \
   || { echo "SCENARIO Q FAILED: a third certificate read $EAVESDROPPED answers addressed to somebody else"
@@ -1250,7 +1262,7 @@ podman stop -t 20 ddsr-payment-g1 >/dev/null
 # ============================================================ Scenario H
 # Provider liveness (#52): SIGKILL, no withdraw — see run-harness.sh.
 log "Scenario H: provider dies without withdraw (SIGKILL) -> PROVIDER_LOST via heartbeat"
-ARMED_BEFORE=$(podman logs ddsr-broker 2>&1 | grep -c "provider liveness armed" || true)
+ARMED_BEFORE=$(podman logs ddsr-broker-mqtt 2>&1 | grep -c "provider liveness armed" || true)
 # shellcheck disable=SC2046
 run_container ddsr-payment-h ddsr/payment-java $(client_args payment-java) -e DDSR_PROVIDER_HEARTBEAT_SECONDS=2
 wait_for_log ddsr-payment-h "published payments-java" 150
@@ -1261,9 +1273,11 @@ podman run -d --name ddsr-probe-h --network=host $(client_args harness-lifecycle
 CONTAINERS+=(ddsr-probe-h)
 wait_for_log ddsr-probe-h "PROBE_READY" 150
 for _ in $(seq 1 60); do
-  [ "$(podman logs ddsr-broker 2>&1 | grep -c "provider liveness armed" || true)" -gt "$ARMED_BEFORE" ] && break
+  [ "$(podman logs ddsr-broker-mqtt 2>&1 | grep -c "provider liveness armed" || true)" -gt "$ARMED_BEFORE" ] && break
   sleep 0.5
 done
+[ "$(podman logs ddsr-broker-mqtt 2>&1 | grep -c "provider liveness armed" || true)" -gt "$ARMED_BEFORE" ] \
+  || { echo "SCENARIO H FAILED: the broker does not supervise the provider that is to be killed"; exit 1; }
 podman kill --signal KILL ddsr-payment-h >/dev/null
 KILL_MS=$(now_ms)
 probe_h_rc=$(podman wait ddsr-probe-h)

@@ -1,0 +1,54 @@
+name: Uploads
+
+# bnd's releaser logs a refused upload ("something went wrong during upload")
+# and the Gradle task stays green, so a snapshot or a release that only partly reached
+# Central looked like a good one: since 2026-11-12 Central answers bursts with
+# HTTP 429 (Cloudflare 1015) and most bundles of a run were refused (#261).
+# This job reads the release job's log and fails the run, naming the bundles.
+# Belongs into the central reusable-release workflow eventually.
+on:
+  workflow_call:
+
+permissions:
+  actions: read
+
+jobs:
+  uploads:
+    name: Every upload reached Central
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every upload reached Central
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          job=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" --paginate \
+            -q '.jobs[] | select(.name | startswith("release")) | .id' | head -1)
+          [ -n "$job" ] || { echo "::error::no release job in this run"; exit 1; }
+          # curl, not gh: the gh on the runner refuses to write a response that
+          # contains terminal escape sequences, and a Gradle log is full of them
+          # (both failed runs of this job died on that, not on a missing log).
+          # A log may still lag behind the job that wrote it, hence the retries.
+          for attempt in $(seq 1 30); do
+            if curl -sSfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$REPO/actions/jobs/$job/logs" -o release.log 2> gh.err \
+                && [ -s release.log ]; then
+              echo "release job $job: log read on attempt $attempt"
+              break
+            fi
+            sleep 10
+          done
+          [ -s release.log ] || { cat gh.err; echo "::error::the release job's log could not be read"; exit 1; }
+          uploaded=$(grep -c 'Upload https://' release.log || true)
+          failed=$(grep -c 'something went wrong during upload' release.log || true)
+          echo "uploads: $uploaded, refused: $failed"
+          if [ "$failed" -gt 0 ]; then
+            grep -o 'Could not store [^ ]*' release.log | sed 's|.*/services/\([^/]*\)/.*|\1|' | sort -u \
+              | sed 's/^/  not on Central: /'
+            grep -m1 -o 'You are being rate limited\|code=[0-9]*' release.log | sed 's/^/  cause: /' || true
+            echo "::error::$failed upload(s) to Maven Central were refused - what is on Central is incomplete"
+            exit 1
+          fi

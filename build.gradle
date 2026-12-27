@@ -140,17 +140,31 @@ subprojects {
     // bundles are out of scope. Ratchet upward as coverage is deliberately raised.
     // Add each utility's core bundle here as it gains plain-JUnit tests.
     def coverageFloorBundles = [
-           'org.eclipse.fennec.search',
-           'org.eclipse.fennec.search.suggest'
+           'org.eclipse.fennec.services.api',
+           'org.eclipse.fennec.services.broker.core',
+           'org.eclipse.fennec.services.client.java',
+           'org.eclipse.fennec.services.client.rest',
+           'org.eclipse.fennec.services.cloudevents',
+           'org.eclipse.fennec.services.flavor.messaging',
+           'org.eclipse.fennec.services.flavor.rest',
+           'org.eclipse.fennec.services.provider.messaging',
+           'org.eclipse.fennec.services.provider.rest',
+           'org.eclipse.fennec.services.rsa.config',
+           'org.eclipse.fennec.services.security.jwt',
+           'org.eclipse.fennec.services.security.mtls',
+           'org.eclipse.fennec.services.security.oauth',
+           'org.eclipse.fennec.services.xmi.codec',
+           'org.eclipse.fennec.conditions.client',
+           'org.eclipse.fennec.conditions.ddsr',
+           'org.eclipse.fennec.conditions.service',
+           'org.eclipse.fennec.tags.ddsr',
+           'org.eclipse.fennec.tags.service'
     ]
     afterEvaluate {
         if (project.name in coverageFloorBundles) {
             tasks.named('jacocoTestCoverageVerification') {
-                // exclude generated code (ANTLR parser, EMF src-gen models/profiles)
-                def generated = ['**/antlr/**', '**/profile/**', 'org/open/oasis/**']
-                classDirectories.setFrom(files(classDirectories.files.collect {
-                    fileTree(dir: it, exclude: generated)
-                }))
+                // Without the test run there is nothing to measure, and the check is skipped.
+                dependsOn tasks.named('test')
                 violationRules {
                     rule {
                         limit {

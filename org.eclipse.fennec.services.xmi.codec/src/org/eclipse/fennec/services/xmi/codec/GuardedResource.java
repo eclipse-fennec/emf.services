@@ -185,6 +185,9 @@ class GuardedResource extends XMIResourceImpl {
 			if (OutsideTypes.neverRead(eDataType)) {
 				throw new IllegalArgumentException("values of type " + eDataType.getName() + " are never read");
 			}
+			if (ArrayLiterals.isSerial(eDataType, value)) {
+				return ArrayLiterals.read(eDataType, value);
+			}
 			return super.createFromString(eFactory, eDataType, value);
 		}
 	}

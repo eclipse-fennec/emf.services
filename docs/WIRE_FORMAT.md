@@ -151,7 +151,9 @@ with the same rules:
   name stays in the model either way, so its fingerprint is what it was;
   only values of such a type cannot be made.
 - **Values of `EJavaObject` and `EJavaClass` are refused**, also as the
-  default value of an attribute.
+  default value of an attribute. An array type of a generated package
+  has the serial form of Java as its literal; only an array of
+  primitives, their boxed forms or strings is read from it.
 - **A DOCTYPE is refused**, and elements may nest 200 deep.
 - The size limit is `max.body.bytes`, 1 MiB unless configured; a model
   fetched from the broker may have 64 MiB, and one lookup brings at most

@@ -16,8 +16,14 @@ package org.eclipse.fennec.services.rsa.config;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.ComponentException;
 
@@ -80,6 +86,15 @@ abstract class NodeConfiguration {
 		}
 	}
 
+	private static Set<String> installed() {
+		Bundle own = FrameworkUtil.getBundle(NodeConfiguration.class);
+		if (own == null || own.getBundleContext() == null) {
+			return Set.of();
+		}
+		return Stream.of(own.getBundleContext().getBundles()).map(Bundle::getSymbolicName).filter(Objects::nonNull)
+				.collect(Collectors.toSet());
+	}
+
 	private void apply(RsaSettings settings) {
 		List<String> problems = SettingsChecks.problems(settings, serves());
 		if (!problems.isEmpty()) {
@@ -92,6 +107,8 @@ abstract class NodeConfiguration {
 			throw new ComponentException(message);
 		}
 		SettingsChecks.notes(settings).forEach(note -> LOG.warning("[DDSR] " + label() + ": " + note));
+		SettingsChecks.withoutBundle(settings, installed())
+				.forEach(note -> LOG.warning("[DDSR] " + label() + ": " + note));
 		try {
 			derived.apply(NodeScope.scope(plan(settings), node));
 		} catch (IOException failure) {

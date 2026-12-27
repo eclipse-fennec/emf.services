@@ -1,0 +1,8 @@
+# enableFennecServicesConditions — wait for conditions over services in
+# code: RemoteConditions, and the documents a condition is made of. A
+# component that waits for a condition by configuration needs neither.
+fennec.services.range: [0.1.0,0.2.0)
+
+-buildpath.fennec.services.conditions: \
+	org.eclipse.fennec.conditions.client;version='${fennec.services.range}',\
+	org.eclipse.fennec.conditions.model;version='${fennec.services.range}'

@@ -1,0 +1,8 @@
+# enableFennecServicesConditions — conditions over services as OSGi
+# Conditions of this node, on top of enableFennecServicesClient. An RSA
+# role that names conditions needs it too.
+fennec.services.range: [0.1.0,0.2.0)
+
+-runbundles.fennec.services.conditions: \
+	org.eclipse.fennec.conditions.client;version='${fennec.services.range}',\
+	org.eclipse.fennec.conditions.model;version='${fennec.services.range}'

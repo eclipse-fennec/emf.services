@@ -304,7 +304,8 @@ as the broker's clock did not go back.
 ## In Java
 
 `org.eclipse.fennec.conditions.client` beside the client bundles does all
-of the above. It needs the configuration `org.eclipse.fennec.conditions.client`,
+of the above; in another bnd workspace `enableFennecServicesConditions`
+brings it ([bnd libraries](BND_LIBRARIES.md)). It needs the configuration `org.eclipse.fennec.conditions.client`,
 which lists the conditions at the broker this node follows, and may be
 empty:
 
@@ -343,7 +344,8 @@ follows nothing, and one that is given it at runtime goes on with the lists
 it had.
 
 A node that is configured by an RSA role says `conditions` and
-`start.conditions` there ([RSA](RSA.md)). Without either, the role
+`start.conditions` there ([RSA](RSA.md)). The role warns if
+they are named and the bundle is not installed. Without either, the role
 configures nothing here, and there is no `RemoteConditions`. A node that
 only reports or defines conditions says
 `"conditions": ["fennec.services.ready"]`.

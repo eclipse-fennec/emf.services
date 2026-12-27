@@ -11,6 +11,7 @@ Bundle-Description: \
 	  enableFennecServicesRsaMqtt   Remote Service Admin over MQTT \
 	  enableFennecServicesAmqp      the AMQP transport: call, serve \
 	  enableFennecServicesRsaAmqp   Remote Service Admin over AMQP \
+	  enableFennecServicesConditions  conditions over services \
 	  enableFennecServicesM2T       the m2t templates and services.ecore, \
 	                                to generate Java from a contract \
 	\
@@ -39,4 +40,5 @@ Provide-Capability: \
 	bnd.library;bnd.library=enableFennecServicesRsaMqtt;path=library/rsaMqtt,\
 	bnd.library;bnd.library=enableFennecServicesAmqp;path=library/amqp,\
 	bnd.library;bnd.library=enableFennecServicesRsaAmqp;path=library/rsaAmqp,\
+	bnd.library;bnd.library=enableFennecServicesConditions;path=library/conditions,\
 	bnd.library;bnd.library=enableFennecServicesM2T;path=library/m2t

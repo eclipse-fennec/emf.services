@@ -274,7 +274,7 @@ org.eclipse.fennec.util:org.eclipse.fennec.protobuf:0.1.0-SNAPSHOT
 # ResourceSet. Runtime half of the above: added to the invocation runs only.
 org.eclipse.fennec.util:org.eclipse.fennec.protobuf.osgi:0.1.0-SNAPSHOT
 
-com.nimbusds:nimbus-jose-jwt:10.3
+com.nimbusds:nimbus-jose-jwt:10.3.1
 
 # Model Atlas client (#256): the broker's atlas ModelSource reads released payload models
 # through it. impl is the plain-Java client behind ModelAtlasClientFactory, which it offers

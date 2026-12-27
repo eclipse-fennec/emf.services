@@ -15,6 +15,9 @@ package org.eclipse.fennec.services.rsa.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Set;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +30,18 @@ class SettingsChecksTest {
 	private static RsaSettings with(String brokerUrl, String policy, String registryName) {
 		return new RsaSettings(brokerUrl, "", "", 9095, "0.0.0.0", "services", true, "ddsrHttp",
 				registryName, "1.0.0", "fennec.rest", policy, "promiscuous", 30, 0, "", "tcp://localhost:1883", "ddsr/rpc", "", "");
+	}
+
+	@Test
+	@DisplayName("conditions without the bundle that follows them are pointed out")
+	void conditionsWithoutTheirBundle() {
+		RsaSettings plain = with("http://broker:8887/ddsr/rest", "promiscuous", "node-a");
+		RsaSettings following = plain.withConditions(List.of(), List.of("portal"));
+
+		assertThat(SettingsChecks.withoutBundle(following, Set.of("some.bundle")))
+				.singleElement().asString().contains("org.eclipse.fennec.conditions.client is not installed");
+		assertThat(SettingsChecks.withoutBundle(following, Set.of("org.eclipse.fennec.conditions.client"))).isEmpty();
+		assertThat(SettingsChecks.withoutBundle(plain, Set.of())).isEmpty();
 	}
 
 	@Test

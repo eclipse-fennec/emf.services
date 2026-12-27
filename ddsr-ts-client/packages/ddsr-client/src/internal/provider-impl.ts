@@ -165,7 +165,7 @@ export class DdsrProviderImpl implements DdsrProvider {
       );
     }
 
-    const diagnostic = await this.broker.publishImplementation(provider, stubs);
+    const diagnostic = await this.broker.publishImplementation(provider, stubs, this.heartbeatSeconds);
     if (isError(diagnostic)) {
       throw new DdsrClientError(
         `publish failed: [${diagnostic.code}] ${diagnostic.message ?? 'unknown error'}`,
@@ -200,7 +200,7 @@ export class DdsrProviderImpl implements DdsrProvider {
   async heartbeatAll(intervalSeconds: number): Promise<number> {
     let acknowledged = 0;
     for (const registration of [...this.registrations.values()]) {
-      if (registration.isWithdrawn()) continue;
+      if (registration.isLeaving()) continue;
       try {
         if (await this.heartbeat(registration, intervalSeconds)) acknowledged++;
       } catch (error) {
@@ -218,7 +218,7 @@ export class DdsrProviderImpl implements DdsrProvider {
     if (!referenceId || referenceId.startsWith('pending:')) {
       // Discovery after the publish failed back then — try again first.
       const found = await this.discoverReference(registration.provider, registration.implementation, stubs[0]?.name);
-      if (!found?.id) return false;
+      if (!found?.id || registration.isLeaving()) return false;
       this.rekey(registration, found, registration.diagnostic());
       referenceId = found.id;
     }
@@ -228,13 +228,20 @@ export class DdsrProviderImpl implements DdsrProvider {
       console.warn(`[ddsr] heartbeat for ${referenceId} refused: [${diagnostic.code}] ${diagnostic.message ?? ''}`);
       return false;
     }
+    // Withdrawn while the broker was asked: gone is what it wanted to be.
+    if (registration.isLeaving()) return false;
     // The broker does not hold us any more — publish again and carry the
-    // handle over to the new reference.
+    // handle over to the new reference. A withdrawal waits for this, or
+    // it would be overtaken and the service listed again.
     console.warn(
       `[ddsr] broker no longer holds registration ${referenceId} of ` +
       `'${registration.implementation.implementationId}' — publishing again`);
-    const republished = await this.publishInternal(registration.provider, registration.implementation, stubs);
-    this.rekey(registration, republished.reference, republished.diagnostic);
+    const republished = await registration.duringRepublish(async () => {
+      const published = await this.publishInternal(registration.provider, registration.implementation, stubs);
+      this.rekey(registration, published.reference, published.diagnostic);
+      return published;
+    });
+    if (registration.isLeaving()) return false;
     const fresh = republished.reference.id;
     if (!fresh || fresh.startsWith('pending:')) return false;
     console.info(`[ddsr] republished '${registration.implementation.implementationId}' as ${fresh} (was ${referenceId})`);
@@ -256,7 +263,11 @@ export class DdsrProviderImpl implements DdsrProvider {
     const failures: string[] = [];
     for (const registration of open) {
       try {
-        await registration.withdraw();
+        const answer = await registration.withdraw();
+        if (isError(answer)) {
+          console.warn(`[ddsr] withdrawing '${registration.implementation.implementationId}' refused: `
+            + `[${answer.code}] ${answer.message ?? ''}`);
+        }
       } catch (error) {
         failures.push(String(error));
       }
@@ -422,6 +433,7 @@ export class RegistrationImpl implements Registration {
   private publishDiagnostic: Diagnostic;
   private withdrawn = false;
   private inFlight: Promise<Diagnostic> | undefined;
+  private republishing: Promise<unknown> | undefined;
   private readonly onWithdrawn: ((registration: RegistrationImpl) => void) | undefined;
 
   constructor(
@@ -457,11 +469,23 @@ export class RegistrationImpl implements Registration {
     return this.withdrawn;
   }
 
-  /**
-   * Idempotent; resolves only after the broker confirmed the
-   * unregistration — at that point the UNREGISTERING event has been
-   * fanned out to consumers, so the caller may shut its endpoint down.
-   */
+  /** Withdrawn, or about to be: nothing may publish it again. */
+  isLeaving(): boolean {
+    return this.withdrawn || this.inFlight !== undefined;
+  }
+
+  /** Publishes this registration again; a withdrawal meanwhile comes after it. */
+  async duringRepublish<T>(publish: () => Promise<T>): Promise<T> {
+    const work = publish();
+    this.republishing = work;
+    try {
+      return await work;
+    } finally {
+      this.republishing = undefined;
+    }
+  }
+
+  /** Sends the implementation again, changed in place; the reference stays. */
   async update(): Promise<Diagnostic> {
     const diagnostic = await this.broker.modifyImplementation(this.provider, this.stubs);
     if (!isError(diagnostic)) {
@@ -470,13 +494,21 @@ export class RegistrationImpl implements Registration {
     return diagnostic;
   }
 
+  /**
+   * Idempotent; resolves only after the broker confirmed the
+   * unregistration — at that point the UNREGISTERING event has been
+   * fanned out to consumers, so the caller may shut its endpoint down.
+   * A broker that does not hold the registration any more has nothing to
+   * withdraw, which is as good.
+   */
   async withdraw(): Promise<Diagnostic> {
     if (this.withdrawn) return synthOk();
     if (this.inFlight) return this.inFlight;
     this.inFlight = (async () => {
       try {
+        await this.republishing?.catch(() => undefined);
         const diagnostic = await this.broker.withdrawImplementation(this.provider, this.stubs);
-        if (!isError(diagnostic)) {
+        if (!isError(diagnostic) || diagnostic.code === CODE_IMPL_NOT_PUBLISHED) {
           this.withdrawn = true;
           this.publishDiagnostic = diagnostic;
           this.onWithdrawn?.(this);

@@ -11,7 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DdsrProviderImpl } from '../src/internal/provider-impl';
 import { BrokerHttp } from '../src/internal/broker-http';
 import { DdsrClientError } from '../src/api/errors';
@@ -374,5 +374,75 @@ describe('DdsrProviderImpl', () => {
     expect(await provider.heartbeatAll(30)).toBe(0);
     expect(requests.filter(r => r.method === 'PUT')).toHaveLength(0);
     expect(provider.registrationOf('ref-77')).toBeUndefined();
+  });
+
+  /** A broker that lists what is published, and lets a test hold back one publish. */
+  function statefulBroker() {
+    const broker = { held: undefined as string | undefined, next: 'ref-1', posts: [] as string[], hold: undefined as Promise<void> | undefined };
+    const fetchFn = (async (input: any, init?: any) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const xml = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/xml' } });
+      if (method === 'POST') {
+        broker.posts.push(url.slice(BROKER.length));
+        if (url.includes('/withdraw')) {
+          const known = broker.held !== undefined;
+          broker.held = undefined;
+          return known ? xml(OK_DIAGNOSTIC_XMI) : xml(errorDiagnosticXmi(212, 'not published'), 404);
+        }
+        await broker.hold;
+        broker.held = broker.next;
+        return xml(OK_DIAGNOSTIC_XMI);
+      }
+      if (url.includes('/heartbeat')) {
+        return broker.held && url.includes(`/${broker.held}/`) ? xml(OK_DIAGNOSTIC_XMI) : xml(errorDiagnosticXmi(212, 'gone'), 404);
+      }
+      return xml(broker.held ? lookupResultXmi('payments-ts', broker.held) : '');
+    }) as typeof fetch;
+    return { broker, http: new BrokerHttp({ brokerUrl: BROKER, fetchFn }) };
+  }
+
+  it('says its heartbeat interval with the publish, and nothing when it sends no heartbeat', async () => {
+    for (const [seconds, path] of [[30, '/implementations?heartbeatIntervalSeconds=30'], [0, '/implementations']] as const) {
+      const { broker, http } = statefulBroker();
+      const fixture = paymentProvider('payments-ts');
+      await new DdsrProviderImpl(http, undefined, seconds).publish(fixture.provider, fixture.implementation);
+      expect(broker.posts).toEqual([path]);
+    }
+  });
+
+  it('a withdrawal while a heartbeat publishes again has the last word', async () => {
+    const { broker, http } = statefulBroker();
+    const provider = new DdsrProviderImpl(http);
+    const fixture = paymentProvider('payments-ts');
+    const registration = await provider.publish(fixture.provider, fixture.implementation);
+    broker.held = undefined; // the broker restarted
+    broker.next = 'ref-2';
+    let goOn!: () => void;
+    broker.hold = new Promise(resolve => { goOn = resolve; });
+
+    const beating = provider.heartbeatAll(30);
+    await vi.waitFor(() => expect(broker.posts).toHaveLength(2));
+    const withdrawing = registration.withdraw();
+    goOn();
+
+    expect((await withdrawing).severity).toBe('OK');
+    await beating;
+    expect(broker.held).toBeUndefined();
+    expect(broker.posts.at(-1)).toBe('/implementations/withdraw');
+    expect(provider.published()).toEqual([]);
+  });
+
+  it('withdrawing what the broker no longer holds is done, and no heartbeat brings it back', async () => {
+    const { broker, http } = statefulBroker();
+    const provider = new DdsrProviderImpl(http);
+    const fixture = paymentProvider('payments-ts');
+    const registration = await provider.publish(fixture.provider, fixture.implementation);
+    broker.held = undefined;
+
+    await registration.withdraw();
+
+    expect(await provider.heartbeatAll(30)).toBe(0);
+    expect(broker.held).toBeUndefined();
   });
 });

@@ -114,6 +114,22 @@ class ChangeCountPublisherTest {
 		assertThat(framework.unregistered).isTrue();
 	}
 
+	/** A watcher that is bound by the registration itself may cause a change. */
+	@Test
+	void aChangeDuringTheRegistrationIsTold() {
+		AtomicLong counted = new AtomicLong(1);
+		FakeRegistrations framework = new FakeRegistrations();
+		framework.whenRegistered = counted::incrementAndGet;
+
+		try (ChangeCountPublisher<Answer> publisher = new ChangeCountPublisher<>(framework.context(), Answer.class,
+				new Answer() {
+				}, counted::get, "test runtime")) {
+			publisher.open();
+
+			framework.awaitChangeCount(2);
+		}
+	}
+
 	/**
 	 * Just enough of a framework to hold one registration: the
 	 * {@link BundleContext} and the {@link ServiceRegistration} are
@@ -123,6 +139,8 @@ class ChangeCountPublisherTest {
 	private static final class FakeRegistrations {
 
 		volatile String registeredAs;
+
+		Runnable whenRegistered = () -> { };
 
 		volatile Dictionary<String, ?> properties;
 
@@ -135,6 +153,7 @@ class ChangeCountPublisherTest {
 				if (method.equals("registerService")) {
 					registeredAs = ((Class<?>) args[0]).getName();
 					properties = (Dictionary<String, ?>) args[2];
+					whenRegistered.run();
 					return registration();
 				}
 				throw new UnsupportedOperationException(method);

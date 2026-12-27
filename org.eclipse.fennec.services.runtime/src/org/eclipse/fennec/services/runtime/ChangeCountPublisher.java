@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongSupplier;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.osgi.framework.BundleContext;
@@ -129,8 +130,11 @@ public final class ChangeCountPublisher<T> implements AutoCloseable {
 
 	/** Register the service and start keeping it current. */
 	public void open() {
-		registration = context.registerService(type, service, propertiesFor(changeCount.getAsLong()));
-		published.set(changeCount.getAsLong());
+		// Read once: a change while the service is being registered is told
+		// with the next update.
+		long first = changeCount.getAsLong();
+		registration = context.registerService(type, service, propertiesFor(first));
+		published.set(first);
 
 		publisher = new Thread(this::publishChanges, "ddsr-runtime-publisher");
 		publisher.setDaemon(true);
@@ -171,7 +175,7 @@ public final class ChangeCountPublisher<T> implements AutoCloseable {
 			} catch (RuntimeException watcherFailed) {
 				// A consumer's `modified` threw. That is its problem, not
 				// the broker's, and it must not stop the next update.
-				LOG.warning("[DDSR] a runtime watcher failed on change count " + current + ": " + watcherFailed);
+				LOG.log(Level.WARNING, "[DDSR] a runtime watcher failed on change count " + current, watcherFailed);
 				published.set(current);
 			}
 		}

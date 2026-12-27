@@ -38,6 +38,7 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
+import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
@@ -167,7 +168,8 @@ public class GenericRestDistribution extends Application {
 				name = "Public URL",
 				description = "Where consumers reach this deployment, e.g. http://host:9091/payments. Where "
 						+ "an instance runs is deployment, not contract, so it is stated here and written "
-						+ "into the published flavor — the modelled basePath is appended to it.")
+						+ "into the published flavor — the modelled basePath is appended to it. Needed, and an "
+						+ "absolute URL, where publish is true.")
 		String public_url() default "";
 
 		@AttributeDefinition(
@@ -249,12 +251,7 @@ public class GenericRestDistribution extends Application {
 
 	private ResourceSet publishedFrom;
 
-	private Config config;
-
-	private ServiceImplementation implementation;
-
-	/** The authentication mode this application states, for the scheme it announces. */
-	private Object mode;
+	private volatile Config config;
 
 	/**
 	 * This application's registration, made by this component and not by
@@ -266,7 +263,7 @@ public class GenericRestDistribution extends Application {
 	private final Set<JakartarsServiceRuntime> runtimes = ConcurrentHashMap.newKeySet();
 
 	/** The whiteboard's refusal, said once rather than on every runtime update. */
-	private String reportedRefusal;
+	private volatile String reportedRefusal;
 
 	/**
 	 * Where the announcement's configuration is written. Mandatory: this
@@ -277,12 +274,18 @@ public class GenericRestDistribution extends Application {
 	private ConfigurationAdmin configurations;
 
 	/** What is served, as a condition whoever announces waits for. */
-	private ServedContract served;
+	private volatile ServedContract served;
 
 	private ServiceRegistration<?> servedRegistration;
 
-	/** Whether the condition currently says {@code publish=true}. */
+	/** Whether the condition currently says {@code publish=true}; read and written by the telling thread. */
 	private boolean publishing;
+
+	/** A thread is telling the condition what the whiteboards say. */
+	private boolean telling;
+
+	/** Something changed while it did: it looks once more. */
+	private boolean lookAgain;
 
 	/** The announcement's configuration, derived from this one and deleted with it. */
 	private Configuration announcement;
@@ -316,10 +319,10 @@ public class GenericRestDistribution extends Application {
 	}
 
 	/** Where this application stands in the whiteboards, by its own service id. */
-	private Deployment deployment() {
+	private Deployment deployment(ServiceRegistration<Application> registration) {
 		ServiceReference<Application> self;
 		try {
-			self = application == null ? null : application.getReference();
+			self = registration == null ? null : registration.getReference();
 		} catch (IllegalStateException unregistered) {
 			self = null;
 		}
@@ -343,6 +346,12 @@ public class GenericRestDistribution extends Application {
 		ServiceImplementation implementation = load(context, config, publishedFrom);
 		RestFlavor flavor = restFlavorOf(implementation);
 		String contract = implementation.getServiceInterfaces().get(0).getName();
+		// Where the document mounts it. Kept, because announcing writes the
+		// public path into the same flavor, and it is announced again whenever
+		// the broker comes back.
+		String mountPath = flavor.getBasePath();
+		PublicUrl publicUrl = config.publish() ? PublicUrl.of(config.public_url(), "public.url") : null;
+		RestDispatcher.requireServable(flavor, contract);
 		// A stream comes back as Server-Sent Events (#252); a stream handed
 		// over as an argument travels nowhere yet (#248). Refused here, by
 		// name, instead of on a call.
@@ -378,23 +387,24 @@ public class GenericRestDistribution extends Application {
 		this.local = serveLocally(context, implementation, holding, config.service_filter(), self);
 
 		String pid = String.valueOf(componentContext.getProperties().get(Constants.SERVICE_PID));
-		// Under the same monitor reconsider takes: a binding on another
-		// thread must either see all of these or none.
+		Object mode = componentContext.getProperties().get(ServedSecurity.AUTH);
+		// The condition first and saying "not yet": whoever announces can
+		// only bind it once the whiteboard has listed what is registered
+		// next.
+		ServedContract served = new ServedContract(pid, config.ddsr_contract() + "-distribution",
+				config.broker_url(), implementation, publishedFrom,
+				() -> deployed(config, implementation, publicUrl, mountPath, mode));
+		ServiceRegistration<?> condition = context.registerService(ServedContract.serviceTypes(), served,
+				served.properties(false));
+		ServiceRegistration<Application> registered = context.registerService(Application.class, this,
+				applicationProperties(componentContext.getProperties(), flavor));
+		// A runtime that lists the application before the fields are set is
+		// not missed: reconsider asks again at the end.
 		synchronized (this) {
 			this.config = config;
-			this.implementation = implementation;
-			this.mode = componentContext.getProperties().get(ServedSecurity.AUTH);
-			// The condition first and saying "not yet": whoever announces
-			// can only bind it once the whiteboard has listed what is
-			// registered next.
-			this.served = new ServedContract(pid, config.ddsr_contract() + "-distribution", config.broker_url(),
-					implementation, publishedFrom, () -> deployed(config, implementation));
-			this.servedRegistration = context.registerService(ServedContract.serviceTypes(), served,
-					served.properties(false));
-			// Registered under the monitor, so a runtime update that lists
-			// it cannot slip in before the field is set and be missed.
-			this.application = context.registerService(Application.class, this,
-					applicationProperties(componentContext.getProperties(), flavor));
+			this.served = served;
+			this.servedRegistration = condition;
+			this.application = registered;
 		}
 		if (config.publish()) {
 			this.announcement = announcementFor(pid);
@@ -418,24 +428,17 @@ public class GenericRestDistribution extends Application {
 	 * is announced: where this instance is reachable, and how a caller
 	 * proves itself where the document cannot say it.
 	 */
-	private String deployed(Config config, ServiceImplementation implementation) {
+	static String deployed(Config config, ServiceImplementation implementation, PublicUrl publicUrl, String mountPath,
+			Object mode) {
 		RestFlavor flavor = restFlavorOf(implementation);
-		URI url = URI.createURI(config.public_url());
-		String mountPath = flavor.getBasePath() != null ? flavor.getBasePath() : "";
-		flavor.setHost(url.scheme() + "://" + url.authority());
-		flavor.setBasePath((url.path() != null ? url.path() : "") + mountPath);
+		flavor.setHost(publicUrl.host());
+		flavor.setBasePath(publicUrl.pathOf(mountPath));
 		ServedSecurity.announceScheme(implementation.getServiceInterfaces().get(0).getName(), flavor, mode,
 				config.issuer(), config.audiences(), config.jwks_uri(), config.scope_claim(),
 				config.trusted_issuers());
 		return "at " + flavor.getHost() + flavor.getBasePath();
 	}
 
-	/**
-	 * What DS would have put on the service: the configuration and the
-	 * component's own properties, which is where the whiteboard reads the
-	 * base, the name, the mode and the extension selector from — minus
-	 * what only the framework may set on a registration.
-	 */
 	/**
 	 * What the application is registered with: the component's properties,
 	 * and the flavor's basePath as the application base when the
@@ -456,6 +459,12 @@ public class GenericRestDistribution extends Application {
 	/** The whiteboard property an application is mounted by. */
 	static final String APPLICATION_BASE = "osgi.jakartars.application.base";
 
+	/**
+	 * What DS would have put on the service: the configuration and the
+	 * component's own properties, which is where the whiteboard reads the
+	 * base, the name, the mode and the extension selector from — minus
+	 * what only the framework may set on a registration.
+	 */
 	static Dictionary<String, Object> serviceProperties(Dictionary<String, Object> component) {
 		Dictionary<String, Object> properties = new Hashtable<>();
 		for (Enumeration<String> keys = component.keys(); keys.hasMoreElements();) {
@@ -480,31 +489,59 @@ public class GenericRestDistribution extends Application {
 	 * and the announcement follows without being called.
 	 */
 	private void reconsider() {
+		synchronized (this) {
+			if (telling) {
+				lookAgain = true;
+				return;
+			}
+			telling = true;
+		}
+		boolean again = true;
+		while (again) {
+			try {
+				tell();
+			} catch (RuntimeException failed) {
+				LOG.log(Level.WARNING, "[DDSR] whether " + config.ddsr_contract() + " is served could not be told", failed);
+			} finally {
+				synchronized (this) {
+					again = lookAgain;
+					lookAgain = false;
+					telling = again;
+				}
+			}
+		}
+	}
+
+	/**
+	 * One look at the whiteboards, and the condition says what they said.
+	 * Only one thread does this at a time, so what was decided last is also
+	 * what is said last. Neither happens under the monitor: a whiteboard is
+	 * foreign code, and the change is a service event delivered on this
+	 * thread — the announcement it activates calls the broker.
+	 */
+	private void tell() {
 		ServiceRegistration<?> condition;
-		Dictionary<String, Object> properties;
+		ServiceRegistration<Application> self;
 		synchronized (this) {
 			if (servedRegistration == null || config == null || !config.publish()) {
 				return;
 			}
-			Deployment deployment = deployment();
-			if (deployment.state() == Deployment.State.FAILED && !deployment.reason().equals(reportedRefusal)) {
-				reportedRefusal = deployment.reason();
-				LOG.warning("[DDSR] the whiteboard refused " + config.ddsr_contract() + " ("
-						+ deployment.reason() + ") — not announced");
-			}
-			boolean publish = deployment.deployed();
-			if (publish == publishing) {
-				return;
-			}
-			publishing = publish;
 			condition = servedRegistration;
-			properties = served.properties(publish);
+			self = application;
 		}
-		// Outside the monitor: the change is a service event, delivered
-		// on this thread, and the announcement it activates calls the
-		// broker.
+		Deployment deployment = deployment(self);
+		if (deployment.state() == Deployment.State.FAILED && !deployment.reason().equals(reportedRefusal)) {
+			reportedRefusal = deployment.reason();
+			LOG.warning("[DDSR] the whiteboard refused " + config.ddsr_contract() + " (" + deployment.reason()
+					+ ") — not announced");
+		}
+		boolean publish = deployment.deployed();
+		if (publish == publishing) {
+			return;
+		}
 		try {
-			condition.setProperties(properties);
+			condition.setProperties(served.properties(publish));
+			publishing = publish;
 		} catch (IllegalStateException unregistered) {
 			// on the way down
 		}
@@ -519,7 +556,6 @@ public class GenericRestDistribution extends Application {
 		synchronized (this) {
 			condition = servedRegistration;
 			servedRegistration = null;
-			publishing = false;
 		}
 		if (condition != null) {
 			try {
@@ -632,9 +668,10 @@ public class GenericRestDistribution extends Application {
 		}
 	}
 
-
 	/**
-	 * The first candidate that is not this component itself.
+	 * The candidate the framework prefers — the highest
+	 * {@code service.ranking}, the oldest among equals — that is not this
+	 * component itself.
 	 *
 	 * <p>Declarative Services propagates configuration properties onto
 	 * the service it registers, so a configuration that names the
@@ -648,6 +685,7 @@ public class GenericRestDistribution extends Application {
 		if (candidates == null) {
 			return null;
 		}
+		ServiceReference<?> chosen = null;
 		for (ServiceReference<?> candidate : candidates) {
 			// Not this component, and not another transport of the same
 			// contract either: a distribution serves an implementation,
@@ -655,11 +693,15 @@ public class GenericRestDistribution extends Application {
 			if (candidate.getProperty("ddsr.distribution") != null) {
 				continue;
 			}
-			if (self == null || !self.equals(candidate.getProperty("component.id"))) {
-				return candidate;
+			if (self != null && self.equals(candidate.getProperty("component.id"))) {
+				continue;
+			}
+			// getServiceReferences promises no order.
+			if (chosen == null || candidate.compareTo(chosen) > 0) {
+				chosen = candidate;
 			}
 		}
-		return null;
+		return chosen;
 	}
 
 	/**

@@ -15,11 +15,13 @@ package org.eclipse.fennec.services.provider.rest;
 
 import java.util.Dictionary;
 import java.util.Hashtable;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Logger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
 
 import jakarta.ws.rs.core.Application;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -29,6 +31,7 @@ import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWrite
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyWriter;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
@@ -39,9 +42,6 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.osgi.service.jakartars.runtime.JakartarsServiceRuntime;
-import org.osgi.service.jakartars.runtime.dto.ApplicationDTO;
-import org.osgi.service.jakartars.runtime.dto.FailedApplicationDTO;
-import org.osgi.service.jakartars.runtime.dto.RuntimeDTO;
 
 /**
  * Mounts an endpoint for a flavor handed over at runtime.
@@ -141,6 +141,7 @@ public class RestDistributionComponent implements RestDistribution {
 		if (flavor == null || service == null) {
 			throw new IllegalArgumentException("a flavor and the service behind it are both needed");
 		}
+		RestDispatcher.requireServable(flavor, name == null ? "the contract" : name);
 		String base = flavor.getBasePath() == null || flavor.getBasePath().isBlank() ? "/" : flavor.getBasePath();
 
 		Dictionary<String, Object> properties = new Hashtable<>();
@@ -154,7 +155,8 @@ public class RestDistributionComponent implements RestDistribution {
 		ServiceRegistration<Application> registration = context.registerService(Application.class,
 				new ServedApplication(dispatcher, resourceSets), properties);
 		try {
-			awaitDeployed(applicationName);
+			awaitDeployed(applicationName,
+					(Long) registration.getReference().getProperty(Constants.SERVICE_ID));
 		} catch (RuntimeException notServed) {
 			// Nothing is serving, so nothing may be announced: the whole
 			// order this project keeps — serve, then tell the world —
@@ -198,22 +200,20 @@ public class RestDistributionComponent implements RestDistribution {
 	 * {@code failedApplicationDTOs} with a reason, and that reason is
 	 * worth far more than a timeout.
 	 */
-	private void awaitDeployed(String applicationName) {
-		long deadline = System.currentTimeMillis() + DEPLOY_TIMEOUT_MILLIS;
+	private void awaitDeployed(String applicationName, long serviceId) {
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEPLOY_TIMEOUT_MILLIS);
 		while (true) {
-			RuntimeDTO dto = runtime.getRuntimeDTO();
-			for (ApplicationDTO application : dto.applicationDTOs) {
-				if (applicationName.equals(application.name)) {
-					return;
-				}
+			// By its service id: another application may bear the same name,
+			// and then only one of the two is served.
+			Deployment deployment = Deployment.of(serviceId, List.of(runtime.getRuntimeDTO()));
+			if (deployment.deployed()) {
+				return;
 			}
-			for (FailedApplicationDTO failed : dto.failedApplicationDTOs) {
-				if (applicationName.equals(failed.name)) {
-					throw new IllegalStateException("the whiteboard refused the application " + applicationName
-							+ ": failure reason " + failed.failureReason);
-				}
+			if (deployment.state() == Deployment.State.FAILED) {
+				throw new IllegalStateException(
+						"the whiteboard refused the application " + applicationName + ": " + deployment.reason());
 			}
-			if (System.currentTimeMillis() >= deadline) {
+			if (System.nanoTime() - deadline >= 0) {
 				throw new IllegalStateException("the whiteboard did not deploy the application "
 						+ applicationName + " within " + DEPLOY_TIMEOUT_MILLIS / 1000 + " s");
 			}

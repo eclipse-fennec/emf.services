@@ -14,6 +14,8 @@
 package org.eclipse.fennec.services.provider.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.Dictionary;
 import java.util.Hashtable;
@@ -150,5 +152,17 @@ class ImplementationLookupTest {
 	void nothingFoundIsNotAnError() {
 		assertThat(GenericRestDistribution.someoneElse(null, 7L)).isNull();
 		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[0], 7L)).isNull();
+	}
+
+	/** {@code getServiceReferences} promises no order; a reference's own is ranking, then age. */
+	@Test
+	void theHighestRankingWinsWhereverItStands() {
+		ServiceReference<?> low = mock(ServiceReference.class);
+		ServiceReference<?> high = mock(ServiceReference.class);
+		when(high.compareTo(low)).thenReturn(1);
+		when(low.compareTo(high)).thenReturn(-1);
+
+		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[] { low, high }, 7L)).isSameAs(high);
+		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[] { high, low }, 7L)).isSameAs(high);
 	}
 }

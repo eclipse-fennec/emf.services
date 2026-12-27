@@ -13,8 +13,6 @@
 
 package org.eclipse.fennec.services.rsa.distribution.rest;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,6 +26,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.eclipse.fennec.services.provider.rest.RestDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
@@ -116,13 +115,16 @@ public class RestDistributionProvider implements FlavorDistribution {
 	@Reference
 	private RestDistribution distribution;
 
-	private Config config;
+	private volatile Config config;
+
+	private volatile PublicUrl publicUrl;
 
 	/** This framework's short name in identities nobody named themselves. */
 	private String frameworkTag;
 
 	@Activate
 	void activate(BundleContext context, Config config) {
+		this.publicUrl = PublicUrl.of(config.public_url(), "public.url");
 		this.config = config;
 		String uuid = context.getProperty(Constants.FRAMEWORK_UUID);
 		this.frameworkTag = uuid == null || uuid.length() < 8 ? "local" : uuid.substring(0, 8);
@@ -146,6 +148,7 @@ public class RestDistributionProvider implements FlavorDistribution {
 	 */
 	@Modified
 	void modified(Config config) {
+		this.publicUrl = PublicUrl.of(config.public_url(), "public.url");
 		if (!config.public_url().equals(this.config.public_url())) {
 			LOG.info("[DDSR] REST distribution now says " + config.public_url()
 					+ "; endpoints already announced keep their address");
@@ -181,13 +184,13 @@ public class RestDistributionProvider implements FlavorDistribution {
 		if (contract == null) {
 			throw new IllegalArgumentException("a REST export needs the contract to serve");
 		}
-		URI publicUrl = publicUrlFor(properties);
+		PublicUrl reachedAt = publicUrlFor(properties);
 		String provider = providerNameFor(properties);
 		// Mounted under the provider, not the contract alone: two services
 		// exporting the same interface in one framework are two endpoints,
 		// and two applications on one path would be one of them answering
 		// for both.
-		String mountPath = "/" + provider + RestFlavors.basePathFor(contract);
+		String mountPath = "/" + segmentOf(provider) + RestFlavors.basePathFor(contract);
 		RestFlavor flavor = RestFlavors.flavorFor(contract, mountPath);
 		// How a caller proves itself, said in the flavor — and only for a
 		// contract that asks: an open contract stays exactly what it was.
@@ -203,8 +206,8 @@ public class RestDistributionProvider implements FlavorDistribution {
 		// Only now does the flavor say where it is: what was mounted is
 		// this deployment's business, what a consumer dials is the
 		// deployment's address plus that path.
-		flavor.setHost(publicUrl.getScheme() + "://" + publicUrl.getAuthority());
-		flavor.setBasePath((publicUrl.getPath() == null ? "" : publicUrl.getPath()) + mountPath);
+		flavor.setHost(reachedAt.host());
+		flavor.setBasePath(reachedAt.pathOf(mountPath));
 
 		ServiceImplementation implementation = implementationOf(contract, flavor, provider);
 		LOG.info("[DDSR] exported " + contract.getName() + " over REST at "
@@ -228,24 +231,15 @@ public class RestDistributionProvider implements FlavorDistribution {
 	 * service. Validated before anything is mounted, so that a refusal
 	 * leaves nothing behind.
 	 */
-	private URI publicUrlFor(Map<String, ?> properties) {
+	private PublicUrl publicUrlFor(Map<String, ?> properties) {
 		Object asked = properties == null ? null : properties.get(URL_PROPERTY);
 		if (asked == null) {
-			return URI.create(config.public_url());
+			return publicUrl;
 		}
-		if (!(asked instanceof String url) || url.isBlank()) {
-			throw new IllegalArgumentException(URL_PROPERTY + " has to be a URL, got "
-					+ asked.getClass().getName());
+		if (!(asked instanceof String url)) {
+			throw new IllegalArgumentException(URL_PROPERTY + " has to be a URL, got " + asked.getClass().getName());
 		}
-		try {
-			URI parsed = new URI(url);
-			if (parsed.getScheme() == null || parsed.getAuthority() == null) {
-				throw new IllegalArgumentException(URL_PROPERTY + " has to be an absolute URL, got '" + url + "'");
-			}
-			return parsed;
-		} catch (URISyntaxException malformed) {
-			throw new IllegalArgumentException(URL_PROPERTY + " is not a URL: '" + url + "'", malformed);
-		}
+		return PublicUrl.of(url, URL_PROPERTY);
 	}
 
 	/**
@@ -263,6 +257,14 @@ public class RestDistributionProvider implements FlavorDistribution {
 		}
 		Object serviceId = properties == null ? null : properties.get(Constants.SERVICE_ID);
 		return "rsa-" + frameworkTag + (serviceId == null ? "" : "-" + serviceId);
+	}
+
+	/**
+	 * A name as one segment of a path. What would need escaping becomes a
+	 * dash, so that the mounted path and the announced one are the same text.
+	 */
+	static String segmentOf(String name) {
+		return name.replaceAll("[^A-Za-z0-9._~-]", "-");
 	}
 
 	private static ServiceImplementation implementationOf(ServiceInterface contract, RestFlavor flavor,

@@ -13,23 +13,41 @@
 package org.eclipse.fennec.services.provider.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.Dictionary;
 import java.util.Hashtable;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.eclipse.fennec.services.HttpMethod;
 import org.eclipse.fennec.services.RestFlavor;
+import org.eclipse.fennec.services.RestOperationFlavor;
+import org.eclipse.fennec.services.ServiceImplementation;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.osgi.framework.Constants;
+import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.cm.Configuration;
+import org.osgi.service.jakartars.runtime.JakartarsServiceRuntime;
+import org.osgi.service.jakartars.runtime.dto.ApplicationDTO;
+import org.osgi.service.jakartars.runtime.dto.RuntimeDTO;
 
 import jakarta.ws.rs.core.Application;
 
@@ -124,5 +142,95 @@ class GenericRestDistributionOrderTest {
 		Field declared = GenericRestDistribution.class.getDeclaredField(field);
 		declared.setAccessible(true);
 		declared.set(target, value);
+	}
+
+	/** The announcement is rebuilt whenever the broker comes back, and asks for the address again. */
+	@Test
+	void announcedAgainTheContractKeepsItsAddress() {
+		RestFlavor flavor = ServicesFactory.eINSTANCE.createRestFlavor();
+		flavor.setBasePath("/persons");
+		ServiceImplementation implementation = implementationOf(flavor);
+		GenericRestDistribution.Config config = mock(GenericRestDistribution.Config.class);
+		PublicUrl publicUrl = PublicUrl.of("https://gateway.example/payments/", "public.url");
+
+		for (int i = 0; i < 3; i++) {
+			GenericRestDistribution.deployed(config, implementation, publicUrl, "/persons", null);
+
+			assertThat(flavor.getHost()).isEqualTo("https://gateway.example");
+			assertThat(flavor.getBasePath()).isEqualTo("/payments/persons");
+		}
+	}
+
+	@Test
+	void anOperationNoRequestCanReachIsRefusedByName() {
+		RestFlavor flavor = ServicesFactory.eINSTANCE.createRestFlavor();
+		RestOperationFlavor operation = ServicesFactory.eINSTANCE.createRestOperationFlavor();
+		operation.setName("change");
+		operation.setMethod(HttpMethod.PUT);
+		flavor.getOperationFlavors().add(operation);
+		RestDispatcher.requireServable(flavor, "Persons");
+
+		operation.setMethod(HttpMethod.PATCH);
+
+		assertThatIllegalStateException().isThrownBy(() -> RestDispatcher.requireServable(flavor, "Persons"))
+				.withMessageContaining("Persons/change").withMessageContaining("PATCH");
+	}
+
+	/** What the whiteboards said last is what the condition says last, whichever thread was slower. */
+	@Test
+	@SuppressWarnings("unchecked")
+	void aSlowYesDoesNotOutliveTheNoThatCameAfterIt() throws Exception {
+		GenericRestDistribution.Config config = mock(GenericRestDistribution.Config.class);
+		when(config.publish()).thenReturn(true);
+		ServiceReference<Application> self = mock(ServiceReference.class);
+		when(self.getProperty(Constants.SERVICE_ID)).thenReturn(7L);
+		ServiceRegistration<Application> application = mock(ServiceRegistration.class);
+		when(application.getReference()).thenReturn(self);
+		ApplicationDTO listed = new ApplicationDTO();
+		listed.serviceId = 7;
+		RuntimeDTO up = new RuntimeDTO();
+		up.applicationDTOs = new ApplicationDTO[] { listed };
+		RuntimeDTO down = new RuntimeDTO();
+		AtomicReference<RuntimeDTO> now = new AtomicReference<>(up);
+		GenericRestDistribution distribution = new GenericRestDistribution();
+		JakartarsServiceRuntime runtime = mock(JakartarsServiceRuntime.class);
+		when(runtime.getRuntimeDTO()).thenAnswer(asked -> {
+			assertThat(Thread.holdsLock(distribution)).as("a whiteboard is foreign code").isFalse();
+			return now.get();
+		});
+		CountDownLatch raising = new CountDownLatch(1);
+		CountDownLatch changed = new CountDownLatch(1);
+		List<Object> said = new CopyOnWriteArrayList<>();
+		ServiceRegistration<Object> condition = mock(ServiceRegistration.class);
+		doAnswer(call -> {
+			if (said.isEmpty()) {
+				raising.countDown();
+				assertThat(changed.await(10, TimeUnit.SECONDS)).isTrue();
+			}
+			return said.add(((Dictionary<String, Object>) call.getArgument(0)).get(ServedContract.PUBLISH));
+		}).when(condition).setProperties(any());
+		set(distribution, "config", config);
+		set(distribution, "application", application);
+		set(distribution, "servedRegistration", condition);
+		set(distribution, "served", new ServedContract("pid", "persons", "",
+				implementationOf(ServicesFactory.eINSTANCE.createRestFlavor()), null, () -> ""));
+
+		Thread first = Thread.ofPlatform().start(() -> distribution.bindRuntime(runtime));
+		assertThat(raising.await(10, TimeUnit.SECONDS)).isTrue();
+		now.set(down);
+		distribution.updatedRuntime(runtime);
+		changed.countDown();
+		first.join(Duration.ofSeconds(10));
+
+		assertThat(said).containsExactly("true", "false");
+	}
+
+	private static ServiceImplementation implementationOf(RestFlavor flavor) {
+		ServiceInterface contract = ServicesFactory.eINSTANCE.createServiceInterface();
+		contract.setName("Persons");
+		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
+		implementation.getServiceInterfaces().add(contract);
+		implementation.getFlavors().add(flavor);
+		return implementation;
 	}
 }

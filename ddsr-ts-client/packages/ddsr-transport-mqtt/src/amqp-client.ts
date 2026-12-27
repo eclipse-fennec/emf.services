@@ -11,7 +11,9 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
+import { DdsrTransportError } from '@ddsr/client';
 import type { TlsOptions } from '@ddsr/client';
+import { settledWithin, shown } from './limits.js';
 
 /**
  * AMQP 0-9-1 behind the seam the MQTT pieces already have.
@@ -50,7 +52,17 @@ export interface AmqpConnectOptions {
   /** Who this node is to a broker that asks; never part of the URL. */
   username?: string;
   password?: string;
+  /**
+   * How long the first connection may take, in milliseconds; default
+   * 30000. Once connected, the client comes back on its own.
+   */
+  connectTimeoutMs?: number;
 }
+
+export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
+
+/** How long to wait before a queue that could not be set up is tried again. */
+const SETUP_RETRY_MS = 1_000;
 
 /** The slice of amqplib this adapter uses - injectable for tests. */
 export interface AmqpChannelLike {
@@ -62,11 +74,17 @@ export interface AmqpChannelLike {
     onMessage: (message: { fields: { routingKey: string }; content: Uint8Array } | null) => void,
     options: { noAck: boolean }): Promise<unknown>;
   publish(exchange: string, routingKey: string, content: Buffer): boolean;
+  on?(event: 'error' | 'close', listener: (error?: Error) => void): unknown;
+}
+
+/** One connection of a recovering one. */
+export interface AmqpModelLike {
+  createChannel(): Promise<AmqpChannelLike>;
 }
 
 export interface AmqpConnectionLike {
-  on(event: 'connect', listener: (model: { createChannel(): Promise<AmqpChannelLike> }) => void): unknown;
-  on(event: 'disconnect' | 'error', listener: (error: Error) => void): unknown;
+  on(event: 'connect', listener: (model: AmqpModelLike) => void): unknown;
+  on(event: 'disconnect' | 'connect-failed' | 'error', listener: (error: Error) => void): unknown;
   close(): Promise<void>;
 }
 
@@ -78,6 +96,10 @@ export class AmqpClient {
   private readonly bound = new Set<string>();
   private channel: AmqpChannelLike | undefined;
   private queue: string | undefined;
+  /** The connection of now; undefined while it is away. */
+  private model: AmqpModelLike | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private lastError: Error | undefined;
   private connected = false;
   private readonly ready: Promise<void>;
   private markReady: () => void = () => undefined;
@@ -93,15 +115,24 @@ export class AmqpClient {
     this.ready.catch(() => undefined);
     connection.on('connect', model => void this.established(model));
     connection.on('disconnect', () => {
-      this.connected = false;
-      this.channel = undefined;
-      this.queue = undefined;
-      this.emit('close');
+      this.model = undefined;
+      this.lost();
+    });
+    // Said at every attempt; the connection goes on trying.
+    connection.on('connect-failed', error => {
+      this.lastError = error;
+      this.emit('error', error);
     });
     connection.on('error', error => {
+      this.lastError = error;
       this.failReady(error);
       this.emit('error', error);
     });
+  }
+
+  /** Why there is no connection, as far as it is known. */
+  get failure(): Error | undefined {
+    return this.lastError;
   }
 
   /** Resolves when the queue is declared and consumed for the first time. */
@@ -109,25 +140,63 @@ export class AmqpClient {
     return this.ready;
   }
 
-  private async established(model: { createChannel(): Promise<AmqpChannelLike> }): Promise<void> {
+  private lost(): void {
+    this.connected = false;
+    this.channel = undefined;
+    this.queue = undefined;
+    clearTimeout(this.retry);
+    this.emit('close');
+  }
+
+  private async established(model: AmqpModelLike): Promise<void> {
+    this.model = model;
     try {
       const channel = await model.createChannel();
+      // The broker closes a channel over anything it refuses, and an
+      // 'error' nobody listens to would end the process.
+      channel.on?.('error', error => {
+        this.lastError = error;
+        this.emit('error', error);
+      });
+      channel.on?.('close', () => {
+        if (this.model !== model || this.channel !== channel) return;
+        const wasConnected = this.connected;
+        this.lost();
+        if (wasConnected) this.tryAgain(model);
+      });
       const { queue } = await channel.assertQueue('', { exclusive: true, autoDelete: true, durable: false });
-      for (const pattern of this.bound) {
+      if (this.model !== model) return;
+      // Known before the patterns are bound: one subscribed from here on
+      // binds itself, and none falls between.
+      this.channel = channel;
+      this.queue = queue;
+      for (const pattern of [...this.bound]) {
         await channel.bindQueue(queue, this.exchange, pattern);
       }
       await channel.consume(queue, message => {
         if (message) this.emit('message', message.fields.routingKey, message.content);
       }, { noAck: true });
-      this.channel = channel;
-      this.queue = queue;
+      if (this.model !== model || this.channel !== channel) return;
       this.connected = true;
       this.markReady();
       this.emit('connect');
     } catch (error) {
+      if (this.model !== model) return;
+      this.channel = undefined;
+      this.queue = undefined;
+      this.lastError = error as Error;
       this.failReady(error as Error);
       this.emit('error', error);
+      this.tryAgain(model);
     }
+  }
+
+  private tryAgain(model: AmqpModelLike): void {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => {
+      if (this.model === model) void this.established(model);
+    }, SETUP_RETRY_MS);
+    this.retry.unref?.();
   }
 
   on(event: 'connect' | 'close', listener: () => void): this;
@@ -172,12 +241,17 @@ export class AmqpClient {
   /** Publishes to the exchange under the channel as its routing key. */
   async publishAsync(routingKey: string, payload: Uint8Array | string): Promise<void> {
     const channel = this.channel;
-    if (!channel) throw new Error(`not connected to the AMQP broker - ${routingKey} was not published`);
+    if (!channel) {
+      throw new DdsrTransportError(`not connected to the AMQP broker - ${routingKey} was not published`,
+        this.lastError, { repeatable: true });
+    }
     channel.publish(this.exchange, routingKey,
       typeof payload === 'string' ? Buffer.from(payload, 'utf8') : Buffer.from(payload));
   }
 
   async endAsync(): Promise<void> {
+    this.model = undefined;
+    clearTimeout(this.retry);
     await this.connection.close();
   }
 }
@@ -189,11 +263,35 @@ export function isAmqpUrl(brokerUrl: string | undefined): boolean {
 }
 
 /**
- * A live AMQP connection with amqplib, ready when this resolves. With
+ * A live AMQP connection with amqplib, ready when this resolves; refused
+ * when that takes longer than `connectTimeoutMs`, with the reason.
+ */
+export async function connectAmqp(
+  brokerUrl: string, clientId: string, tls?: TlsOptions, options: AmqpConnectOptions = {},
+): Promise<AmqpClient> {
+  const limit = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const client = await openAmqp(brokerUrl, clientId, tls, options);
+  const ready = client.whenReady();
+  if (!await settledWithin(ready, limit)) {
+    void client.endAsync().catch(() => undefined);
+    throw new Error(`no connection to ${shown(brokerUrl)} within ${limit}ms (connectTimeoutMs)`
+      + `${client.failure ? `: ${client.failure.message}` : ''}`, { cause: client.failure });
+  }
+  try {
+    await ready;
+  } catch (error) {
+    void client.endAsync().catch(() => undefined);
+    throw error;
+  }
+  return client;
+}
+
+/**
+ * An AMQP connection that is being made, for as long as it takes. With
  * `tls` on an amqps:// URL the node shows its certificate and believes
  * the given authorities - the same `TlsOptions` the MQTT factory takes.
  */
-export async function connectAmqp(
+export async function openAmqp(
   brokerUrl: string, clientId: string, tls?: TlsOptions, options: AmqpConnectOptions = {},
 ): Promise<AmqpClient> {
   const amqplib = await import('amqplib');
@@ -213,7 +311,5 @@ export async function connectAmqp(
   }
   const connection = await (amqplib.connect as unknown as
     (url: string, socket: Record<string, unknown>) => Promise<AmqpConnectionLike>)(brokerUrl, socketOptions);
-  const client = new AmqpClient(connection, options.exchange || DEFAULT_EXCHANGE);
-  await client.whenReady();
-  return client;
+  return new AmqpClient(connection, options.exchange || DEFAULT_EXCHANGE);
 }

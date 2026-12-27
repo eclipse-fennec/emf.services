@@ -22,7 +22,7 @@ export {
   encodeRequest, decodeRequest, encodeResponse, decodeResponse, sessionPrefixFor, sessionReplyChannelFor, connectMqtt, connectMessaging,
   isAmqpFlavor, separatorFor,
 } from './mqtt-rpc.js';
-export { AmqpClient, connectAmqp, isAmqpUrl, DEFAULT_EXCHANGE } from './amqp-client.js';
+export { AmqpClient, connectAmqp, isAmqpUrl, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EXCHANGE } from './amqp-client.js';
 export type { AmqpConnectOptions, AmqpChannelLike, AmqpConnectionLike } from './amqp-client.js';
 export type { MqttRpcRequest, MqttRpcResponse, MqttRpcClientLike } from './mqtt-rpc.js';
 export { operationHandlers } from './operation-target.js';

@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/telemetry",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "DDSR telemetry seam: what a call site needs to be traceable, and nothing more",
   "license": "EPL-2.0",

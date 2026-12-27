@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/example-model",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "The example domain model (Person, Address, ...) generated from example.ecore, for contracts typed by eType",
   "license": "EPL-2.0",

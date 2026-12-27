@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/client",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "DDSR Client Framework",
   "license": "EPL-2.0",

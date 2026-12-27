@@ -31,7 +31,6 @@
  * wire.
  */
 
-import { ServiceEventType } from '@ddsr/model';
 
 /** The attributes of one event. Extensions are kept apart, as the spec does. */
 export interface CloudEventEnvelope {
@@ -78,9 +77,6 @@ export const CE_TYPE_BROADCAST = `${TYPE_PREFIX}broadcast`;
 /** A stream shared by every receiver is over; carries no document. */
 export const CE_TYPE_BROADCAST_END = `${TYPE_PREFIX}broadcast.end`;
 
-/** Everything a subscriber knows may be stale; take a fresh snapshot. */
-export const CE_TYPE_RESYNC = `${TYPE_PREFIX}resync`;
-
 /** Extension carrying the id of the request an answer belongs to. */
 export const CE_EXTENSION_CORRELATION_ID = 'correlationid';
 
@@ -93,35 +89,6 @@ export const CE_EXTENSION_REPLY_TO = 'replyto';
  * the flavor names a bearer scheme, never copied into an answer.
  */
 export const CE_EXTENSION_BEARER_TOKEN = 'bearertoken';
-
-const LIFECYCLE_TYPES: Record<string, ServiceEventType> = {
-  [`${TYPE_PREFIX}unspecified`]: ServiceEventType.UNSPECIFIED,
-  [`${TYPE_PREFIX}registered`]: ServiceEventType.REGISTERED,
-  [`${TYPE_PREFIX}modified`]: ServiceEventType.MODIFIED,
-  [`${TYPE_PREFIX}unregistering`]: ServiceEventType.UNREGISTERING,
-  [`${TYPE_PREFIX}modified.endmatch`]: ServiceEventType.MODIFIED_ENDMATCH,
-  [`${TYPE_PREFIX}upgrade.available`]: ServiceEventType.UPGRADE_AVAILABLE,
-  [`${TYPE_PREFIX}retired`]: ServiceEventType.RETIRED,
-};
-
-const LIFECYCLE_NAMES: Record<string, string> = Object.fromEntries(
-  Object.entries(LIFECYCLE_TYPES).map(([type, literal]) => [literal, type]));
-
-/** The event type for one lifecycle transition. */
-export function lifecycleTypeOf(eventType: ServiceEventType | string): string {
-  const type = LIFECYCLE_NAMES[eventType as string];
-  if (!type) throw new Error(`not a lifecycle transition: ${String(eventType)}`);
-  return type;
-}
-
-/**
- * The lifecycle transition a type names, or `undefined` when the type
- * is not one of ours — which on a shared transport is normal and not an
- * error.
- */
-export function lifecycleEventTypeOf(type: string | undefined): ServiceEventType | undefined {
-  return type ? LIFECYCLE_TYPES[type] : undefined;
-}
 
 /** Reserved member names: everything else in a message is an extension. */
 const RESERVED = new Set([

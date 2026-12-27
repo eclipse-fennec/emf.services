@@ -328,7 +328,7 @@ emf.codec registers `application/json`. The envelope says which
 
 | Attribute | On an event | On a call | On an answer |
 |---|---|---|---|
-| `type` | `org.eclipse.fennec.services.<transition>` | `…invoke` | `…invoke.reply` |
+| `type` | `org.eclipse.fennec.services.broadcast` | `…invoke` | `…invoke.reply` |
 | `source` | the broker (`event.source`, default `/fennec/services/broker`) | `/consumer/<origin>` | `/provider/<contract>` |
 | `subject` | the reference id | the operation, with its contract where the caller knows it | the call's subject |
 | `time` | when the transition happened, not when it was sent | when the call was made | — |
@@ -344,11 +344,12 @@ header of a call or an answer whose body is a model object; a call
 whose arguments all travel in the query, or an answer that is a plain
 value, has no schema to name and carries none.
 
-`<transition>` is the `ServiceEventType` literal in lower case with
-`_` as `.`: `registered`, `modified`, `unregistering`,
-`modified.endmatch`, `upgrade.available`, `retired`, plus
-`org.eclipse.fennec.services.resync` for the signal that a subscriber
-has to re-read.
+The broker's events are a broadcast like any other
+([Eventing](EVENTING.md)): each is one value, and which transition it
+reports is the `type` of the `ServiceEvent` in the document, not of the
+envelope. `org.eclipse.fennec.services.broadcast.end` says that the
+broadcast is over and a subscriber has to read a fresh snapshot; it
+carries no document.
 
 Two extension attributes, because CloudEvents defines neither and MQTT
 3.1.1 cannot supply them:

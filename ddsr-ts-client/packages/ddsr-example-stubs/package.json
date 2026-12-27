@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/example-stubs",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "TypeScript stubs for the m2t example contracts, generated from example-ts.xmi — the twin of what example-java.xmi generates in Java (#151)",
   "license": "EPL-2.0",

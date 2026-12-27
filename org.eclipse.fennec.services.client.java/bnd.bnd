@@ -9,7 +9,11 @@ Bundle-Description: \
 -library: enableEMF
 
 -buildpath: \
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	org.osgi.service.condition;version=latest,\
 	org.osgi.service.cm;version=latest,\
 	org.osgi.service.component.annotations;version=latest,\

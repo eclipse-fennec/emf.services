@@ -9,7 +9,11 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 -library: enableOSGi-Test
 
 -buildpath: \
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	org.osgi.service.cm;version=latest,\
 	org.osgi.service.component;version=latest,\
 	org.osgi.service.remoteserviceadmin;version=latest,\

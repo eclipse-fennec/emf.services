@@ -19,7 +19,11 @@ Import-Package: \
 	org.osgi.service.metatype.annotations;version=latest,\
 	org.osgi.service.jakartars;version=latest,\
 	org.osgi.service.cm;version=latest,\
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	org.eclipse.fennec.services.cloudevents;version=snapshot,\
 	io.cloudevents.model;version=latest,\
 	org.eclipse.fennec.services.model;version=snapshot,\
@@ -52,4 +56,6 @@ Import-Package: \
 	org.glassfish.hk2.api;version=latest,\
 	org.glassfish.hk2.utils;version=latest,\
 	org.glassfish.hk2.external.aopalliance-repackaged;version=latest,\
-	osgi.core;version=latest
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest

@@ -12,7 +12,11 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 # The bundles under test are on the buildpath so Gradle builds their
 # jars before resolve.test and testOSGi run.
 -buildpath: \
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	org.osgi.service.cm;version=latest,\
 	org.osgi.service.component;version=latest,\
 	org.eclipse.fennec.services.model;version=snapshot,\

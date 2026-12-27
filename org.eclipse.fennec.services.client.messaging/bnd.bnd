@@ -20,7 +20,11 @@ Bundle-Description: \
 	org.eclipse.fennec.services.client.java;version=snapshot,\
 	org.eclipse.fennec.services.runtime;version=snapshot,\
 	org.eclipse.fennec.services.api;version=snapshot,\
-	osgi.core;version=latest,\
+	org.osgi.framework;version=latest,\
+	org.osgi.resource;version=latest,\
+	org.osgi.dto;version=latest,\
+	org.osgi.annotation.versioning;version=latest,\
+	org.osgi.annotation.bundle;version=latest,\
 	org.eclipse.fennec.services.cloudevents;version=snapshot,\
 	org.eclipse.fennec.services.flavor.messaging;version=snapshot,\
 	io.cloudevents.model;version=latest,\

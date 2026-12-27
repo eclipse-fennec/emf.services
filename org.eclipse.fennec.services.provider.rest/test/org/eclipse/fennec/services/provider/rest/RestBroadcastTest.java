@@ -200,4 +200,90 @@ class RestBroadcastTest {
 		assertThat(out.toString(StandardCharsets.UTF_8)).startsWith(": connected").doesNotContain("event: end");
 		quiet.bothThere.countDown();
 	}
+
+	@Test
+	void aValueThatCannotBeWrittenEndsTheBroadcastWithAnError() throws Exception {
+		SseStream.Encoder picky = new SseStream.Encoder() {
+
+			@Override
+			public String value(Object value) throws IOException {
+				if (value.equals(2)) {
+					throw new IOException("no document for 2");
+				}
+				return String.valueOf(value);
+			}
+
+			@Override
+			public String failure(Throwable failure) {
+				return String.valueOf(failure.getMessage());
+			}
+		};
+		Source source = new Source(5);
+		source.bothThere.countDown();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+		receive(new RestBroadcast(source::run, picky, OverflowPolicy.FAIL, 4, "readings", new OpenStreams()).receiver(),
+				out).get(5, TimeUnit.SECONDS);
+
+		assertThat(out.toString(UTF_8)).contains("data: 0\n", "data: 1\n", "event: error", "no document for 2")
+				.doesNotContain("data: 3");
+	}
+
+	/** Two of these used to share one lock with the source's thread. */
+	@Test
+	void blockLosesNothingAndHoldsUpNobodyWhoComesLater() throws Exception {
+		Source source = new Source(300);
+		RestBroadcast broadcast = new RestBroadcast(source::run, TEXT, OverflowPolicy.BLOCK, 4, "readings",
+				new OpenStreams());
+		Stuck slow = new Stuck();
+		Future<?> slowDone = receive(broadcast.receiver(), slow);
+		source.bothThere.countDown();
+		CountDownLatch connected = new CountDownLatch(1);
+		Future<?> second = receive(broadcast.receiver(), new ByteArrayOutputStream() {
+
+			@Override
+			public void flush() {
+				connected.countDown();
+			}
+		});
+		assertThat(connected.await(5, TimeUnit.SECONDS)).isTrue();
+
+		slow.letGo.countDown();
+		slowDone.get(10, TimeUnit.SECONDS);
+		second.get(10, TimeUnit.SECONDS);
+
+		assertThat(values(slow.taken.toString(UTF_8))).isEqualTo(300);
+	}
+
+	@Test
+	void aReceiverIsConnectedOnlyOnceTheSourceHasAcceptedIt() throws Exception {
+		CountDownLatch accept = new CountDownLatch(1);
+		SubmissionPublisher<Object> values = new SubmissionPublisher<>(Runnable::run, 4);
+		RestBroadcast broadcast = new RestBroadcast(() -> {
+			try {
+				accept.await(5, TimeUnit.SECONDS);
+			} catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+			}
+			return values;
+		}, TEXT, OverflowPolicy.FAIL, 4, "readings", new OpenStreams());
+		CountDownLatch connected = new CountDownLatch(1);
+		ByteArrayOutputStream out = new ByteArrayOutputStream() {
+
+			@Override
+			public void flush() {
+				connected.countDown();
+			}
+		};
+		Future<?> done = receive(broadcast.receiver(), out);
+		assertThat(connected.await(300, TimeUnit.MILLISECONDS)).as("what came now would be missed").isFalse();
+
+		accept.countDown();
+		assertThat(connected.await(5, TimeUnit.SECONDS)).isTrue();
+		values.submit("first");
+		values.close();
+		done.get(5, TimeUnit.SECONDS);
+
+		assertThat(out.toString(UTF_8)).contains("data: first");
+	}
 }

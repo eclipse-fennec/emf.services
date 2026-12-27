@@ -33,7 +33,6 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -140,7 +139,7 @@ public class RestDispatcher {
 	static final MediaType TEXT = MediaType.TEXT_PLAIN_TYPE.withCharset("UTF-8");
 
 	private final RestFlavor flavor;
-	private final Supplier<ServiceObjects<Object>> implementations;
+	private final Implementations implementations;
 	private final String contract;
 	private final ComponentServiceObjects<ResourceSet> resourceSets;
 	private final CallTracer tracer;
@@ -176,7 +175,7 @@ public class RestDispatcher {
 	 *        component's business, not this dispatcher's.
 	 * @param contract how to name the missing implementation in a 503
 	 */
-	RestDispatcher(RestFlavor flavor, Supplier<ServiceObjects<Object>> implementations, String contract,
+	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets) {
 		this(flavor, implementations, contract, resourceSets, CallTracer.NONE);
 	}
@@ -187,7 +186,7 @@ public class RestDispatcher {
 	 *        why the four-argument constructor still exists: serving a
 	 *        contract has never required telemetry and still does not.
 	 */
-	RestDispatcher(RestFlavor flavor, Supplier<ServiceObjects<Object>> implementations, String contract,
+	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer) {
 		this(flavor, implementations, contract, resourceSets, tracer, false);
 	}
@@ -201,7 +200,7 @@ public class RestDispatcher {
 	 *        that mode is the deployment's explicit choice of an open node,
 	 *        and the component serving it says so once at startup.
 	 */
-	RestDispatcher(RestFlavor flavor, Supplier<ServiceObjects<Object>> implementations, String contract,
+	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, boolean enforce) {
 		this(flavor, implementations, contract, resourceSets, tracer, enforce, WireBody.MAX_BYTES);
 	}
@@ -213,7 +212,7 @@ public class RestDispatcher {
 	 *        less, a deployment that moves larger models says so where it
 	 *        configures the distribution.
 	 */
-	RestDispatcher(RestFlavor flavor, Supplier<ServiceObjects<Object>> implementations, String contract,
+	RestDispatcher(RestFlavor flavor, Implementations implementations, String contract,
 			ComponentServiceObjects<ResourceSet> resourceSets, CallTracer tracer, boolean enforce,
 			long maxBodyBytes) {
 		long requested = WireBody.effective(maxBodyBytes);
@@ -575,6 +574,8 @@ public class RestDispatcher {
 		} catch (ReflectiveOperationException | RuntimeException failure) {
 			values = Flows.failed(failure);
 		}
+		values = implementations.whileThere(serviceObjects.getServiceReference(), values,
+				"the stream of " + contract + "/" + operation.getName());
 		SseStream body = new SseStream(values, encoderFor(operationFlavor, operation, CloudEvents.TYPE_INVOKE_REPLY),
 				() -> release(serviceObjects, service), streams);
 		return Response.ok(body, RestStreams.MEDIA_TYPE).build();
@@ -625,22 +626,24 @@ public class RestDispatcher {
 
 	/** Tells the service about a receiver, where it wants to know — and never fails a receiver for it. */
 	private void toReceivers(Principal caller, Consumer<BroadcastReceivers> tell) {
-		ServiceObjects<Object> serviceObjects = implementations.get();
-		Object service = serviceObjects == null ? null : serviceObjects.getService();
-		if (service == null) {
-			return;
-		}
 		try {
-			if (service instanceof BroadcastReceivers receivers) {
-				CallGuard.as(caller, () -> {
-					tell.accept(receivers);
-					return null;
-				});
+			ServiceObjects<Object> serviceObjects = implementations.get();
+			Object service = serviceObjects == null ? null : serviceObjects.getService();
+			if (service == null) {
+				return;
+			}
+			try {
+				if (service instanceof BroadcastReceivers receivers) {
+					CallGuard.as(caller, () -> {
+						tell.accept(receivers);
+						return null;
+					});
+				}
+			} finally {
+				release(serviceObjects, service);
 			}
 		} catch (RuntimeException failed) {
 			LOG.log(Level.WARNING, "[DDSR] the implementation of " + contract + " failed on a receiver", failed);
-		} finally {
-			release(serviceObjects, service);
 		}
 	}
 
@@ -662,7 +665,9 @@ public class RestDispatcher {
 		} catch (ReflectiveOperationException | RuntimeException failure) {
 			values = Flows.failed(failure);
 		}
-		return Flows.whenOver(values, () -> release(serviceObjects, service));
+		return implementations.whileThere(serviceObjects.getServiceReference(),
+				Flows.whenOver(values, () -> release(serviceObjects, service)),
+				"the broadcast of " + contract + "/" + operation.getName());
 	}
 
 	private byte[] document(EObject root, String contentType) throws IOException {

@@ -13,7 +13,13 @@
 
 package org.eclipse.fennec.services.provider.rest;
 
+import java.util.Objects;
+
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
+import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.framework.ServiceEvent;
+import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
 
@@ -43,6 +49,9 @@ final class HeldImplementation {
 
 	private ServiceReference<?> held;
 
+	/** Nobody calls any more: nothing is held from here on. */
+	private boolean closed;
+
 	HeldImplementation(BundleContext context) {
 		this.context = context;
 	}
@@ -53,34 +62,89 @@ final class HeldImplementation {
 	 * @param current what a call is about to use, or {@code null} when
 	 *                nothing implements the contract right now
 	 */
-	synchronized ServiceObjects<Object> holding(ServiceObjects<Object> current) {
+	ServiceObjects<Object> holding(ServiceObjects<Object> current) {
 		ServiceReference<?> reference = current == null ? null : current.getServiceReference();
-		if (reference == held || (reference != null && reference.equals(held))) {
-			return current;
+		synchronized (this) {
+			if (closed || Objects.equals(reference, held)) {
+				return current;
+			}
 		}
-		ServiceReference<?> previous = held;
-		held = null;
-		if (reference != null) {
-			try {
-				// A use of this bundle's own, never handed to anyone: it is
-				// there to be counted.
-				if (context.getService(reference) != null) {
-					held = reference;
-				}
-			} catch (RuntimeException gone) {
-				// The service left between being found and being taken. The
-				// call finds that out for itself.
+		// Taking a service may activate a component, and giving one back may
+		// dispose of it: foreign code, called without this lock.
+		ServiceReference<?> taken = take(reference);
+		ServiceReference<?> previous;
+		synchronized (this) {
+			if (closed || Objects.equals(taken, held)) {
+				// Another call was faster, or the dispatcher went.
+				previous = taken;
+			} else {
+				previous = held;
+				held = taken;
 			}
 		}
 		release(previous);
 		return current;
 	}
 
-	/** Lets go of the service — the dispatcher is going. */
-	synchronized void release() {
-		ServiceReference<?> previous = held;
-		held = null;
+	private ServiceReference<?> take(ServiceReference<?> reference) {
+		if (reference == null) {
+			return null;
+		}
+		try {
+			// A use of this bundle's own, never handed to anyone: it is
+			// there to be counted.
+			return context.getService(reference) == null ? null : reference;
+		} catch (RuntimeException gone) {
+			// The service left between being found and being taken. The
+			// call finds that out for itself.
+			return null;
+		}
+	}
+
+	/** Lets go of the service — the dispatcher is going. A call still on its way holds nothing any more. */
+	void release() {
+		ServiceReference<?> previous;
+		synchronized (this) {
+			closed = true;
+			previous = held;
+			held = null;
+		}
 		release(previous);
+	}
+
+	/**
+	 * Says when a service is unregistered, on the thread that does it — or at
+	 * once, where it is already.
+	 *
+	 * @return stops watching
+	 */
+	Runnable whenGone(ServiceReference<?> reference, Runnable gone) {
+		ServiceListener listener = event -> {
+			if (event.getType() == ServiceEvent.UNREGISTERING && reference.equals(event.getServiceReference())) {
+				gone.run();
+			}
+		};
+		try {
+			context.addServiceListener(listener, "(" + Constants.SERVICE_ID + "="
+					+ reference.getProperty(Constants.SERVICE_ID) + ")");
+		} catch (InvalidSyntaxException impossible) {
+			throw new IllegalStateException(impossible);
+		} catch (IllegalStateException stopping) {
+			// This bundle is on its way out, and its streams with it.
+			gone.run();
+			return () -> {
+			};
+		}
+		if (reference.getBundle() == null) {
+			gone.run();
+		}
+		return () -> {
+			try {
+				context.removeServiceListener(listener);
+			} catch (IllegalStateException stopped) {
+				// the framework removed it with the bundle
+			}
+		};
 	}
 
 	private void release(ServiceReference<?> reference) {

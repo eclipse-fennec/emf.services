@@ -108,7 +108,7 @@ class RestDispatcherStreamTest {
 
 		@Override
 		public ServiceReference<Object> getServiceReference() {
-			throw new UnsupportedOperationException("not needed for these tests");
+			return null;
 		}
 	}
 

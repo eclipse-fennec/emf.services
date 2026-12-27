@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.provider.rest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,9 +24,15 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceEvent;
+import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
 
@@ -124,5 +131,67 @@ class HeldImplementationTest {
 		assertThat(held.holding(objects)).isSameAs(objects);
 		assertThatCode(held::release).doesNotThrowAnyException();
 		verify(context, never()).ungetService(any());
+	}
+
+	@Test
+	void aCallThatComesAfterTheReleaseHoldsNothing() {
+		BundleContext context = mock(BundleContext.class);
+		ServiceReference<Object> lookup = reference();
+		when(context.getService(lookup)).thenReturn(new Object());
+		HeldImplementation held = new HeldImplementation(context);
+		ServiceObjects<Object> objects = objectsOf(lookup);
+
+		held.release();
+
+		assertThat(held.holding(objects)).isSameAs(objects);
+		verify(context, never()).getService(any());
+	}
+
+	@Test
+	void aHoldTakenWhileTheReleaseHappensIsGivenBack() {
+		BundleContext context = mock(BundleContext.class);
+		ServiceReference<Object> lookup = reference();
+		HeldImplementation held = new HeldImplementation(context);
+		when(context.getService(lookup)).thenAnswer(taking -> {
+			// Foreign code runs here, on this or another thread: never under the lock.
+			assertThat(Thread.holdsLock(held)).isFalse();
+			held.release();
+			return new Object();
+		});
+
+		held.holding(objectsOf(lookup));
+
+		verify(context, times(1)).ungetService(lookup);
+	}
+
+	@Test
+	void whoeverWatchesHearsOfTheServiceItAskedAboutAndNoOther() throws Exception {
+		BundleContext context = mock(BundleContext.class);
+		ServiceReference<Object> lookup = reference();
+		when(lookup.getProperty("service.id")).thenReturn(7L);
+		when(lookup.getBundle()).thenReturn(mock(Bundle.class));
+		AtomicInteger gone = new AtomicInteger();
+
+		Runnable stop = new HeldImplementation(context).whenGone(lookup, gone::incrementAndGet);
+
+		ArgumentCaptor<ServiceListener> listener = ArgumentCaptor.forClass(ServiceListener.class);
+		verify(context).addServiceListener(listener.capture(), eq("(service.id=7)"));
+		listener.getValue().serviceChanged(new ServiceEvent(ServiceEvent.MODIFIED, lookup));
+		listener.getValue().serviceChanged(new ServiceEvent(ServiceEvent.UNREGISTERING, reference()));
+		assertThat(gone).hasValue(0);
+		listener.getValue().serviceChanged(new ServiceEvent(ServiceEvent.UNREGISTERING, lookup));
+		assertThat(gone).hasValue(1);
+		stop.run();
+		verify(context).removeServiceListener(listener.getValue());
+	}
+
+	@Test
+	void aServiceThatIsGoneAlreadyIsSaidAtOnce() {
+		ServiceReference<Object> lookup = reference();
+		AtomicInteger gone = new AtomicInteger();
+
+		new HeldImplementation(mock(BundleContext.class)).whenGone(lookup, gone::incrementAndGet);
+
+		assertThat(gone).hasValue(1);
 	}
 }

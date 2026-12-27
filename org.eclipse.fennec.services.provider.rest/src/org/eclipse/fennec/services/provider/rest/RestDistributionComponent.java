@@ -288,7 +288,8 @@ public class RestDistributionComponent implements RestDistribution {
 
 		@Override
 		public ServiceReference<Object> getServiceReference() {
-			throw new UnsupportedOperationException("this service was handed over directly, not looked up");
+			// handed over directly, not looked up
+			return null;
 		}
 	}
 }

@@ -489,7 +489,15 @@ than the connection has taken, so TCP is the backpressure. For a `BROADCAST` eve
 connection is a receiver of one run of the service, with a buffer of
 its own on the provider's side: `DISCARD_OLDEST` drops its oldest
 value, `FAIL` ends it with an `error` event that says it fell behind,
-`BLOCK` holds the source.
+`BLOCK` asks the source for the next value only when every receiver has
+room.
+
+A stream begins with the comment `: connected`. For a `BROADCAST` it is
+sent once the service has accepted the run, so a receiver misses nothing
+from then on. Two more things end a stream with `error`: a value that
+cannot be written (left out, the receivers would miss it and not know),
+and a service that goes away while its stream runs. Whoever connects
+again gets a new run, or `503` while no service is there.
 
 ### A stream every receiver shares
 

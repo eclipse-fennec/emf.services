@@ -14,25 +14,25 @@
 package org.eclipse.fennec.services.client.internal;
 
 import java.util.ArrayList;
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.FlavorKind;
+import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.InvokerProvider;
-import org.eclipse.fennec.services.client.DdsrConsumer;
-import org.eclipse.fennec.services.client.DdsrProvider;
 import org.eclipse.fennec.services.client.EventSource;
 import org.eclipse.fennec.services.common.FrameworkShutdown;
 import org.eclipse.fennec.services.runtime.ChangeCountPublisher;
@@ -40,7 +40,9 @@ import org.eclipse.fennec.services.runtime.ClientRuntime;
 import org.eclipse.fennec.services.runtime.ClientRuntimeDTO;
 import org.eclipse.fennec.services.runtime.LinkState;
 import org.eclipse.fennec.services.runtime.LinkStates;
+import org.osgi.annotation.bundle.Capability;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -64,9 +66,15 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  * owned by the active flavor bundle (e.g. {@code RestTransport} in
  * client.rest); URLs for individual operations come from the
  * {@code RestFlavor.host} + {@code basePath} the broker self-publishes.
+ *
+ * <p><b>The service is the client, not this component.</b> What others get
+ * from a client — a listener, a registration — lives as long as it does, and
+ * a configuration that says something else makes another client. So this
+ * registers it by hand: a new client is a new service, and everything bound
+ * to the old one is taken down while that still works, and built again.
  */
 @Component(
-		service = DdsrClient.class,
+		service = {},
 		configurationPid = DdsrClientComponent.PID,
 		// Required: the target of a static reference comes from this
 		// configuration, and a client started on defaults is torn down
@@ -82,7 +90,11 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 		reference = @Reference(name = "invokers", service = InvokerProvider.class,
 				target = InvokerProvider.REST_TARGET))
 @Designate(ocd = DdsrClientComponent.Config.class)
-public final class DdsrClientComponent implements DdsrClient {
+// Said here because no service is declared above: a resolve finds the
+// provider of a client by it.
+@Capability(namespace = "osgi.service", attribute = {
+		"objectClass:List<String>=\"org.eclipse.fennec.services.client.DdsrClient\"" })
+public final class DdsrClientComponent {
 
 	/** Shared with the invoker whiteboard and the proxy factory, so that each exists once per node (#397). */
 	static final String PID = "org.eclipse.fennec.services.client";
@@ -227,16 +239,20 @@ public final class DdsrClientComponent implements DdsrClient {
 	@Reference(name = "sessions", target = OVER_REST)
 	private BrokerSessions sessions;
 
-	private ScheduledExecutorService sessionRenewal;
+	/** Where a contract is entered again that the broker lost with its state. */
+	@Reference(name = "catalog", target = OVER_REST)
+	private BrokerCatalog catalog;
 
-	private String consumerId;
+	private SessionRenewal session;
 
-	private List<FlavorKind> supportedFlavors;
+	private ScheduledExecutorService heartbeats;
 
 	@Reference(name = "lookup", target = OVER_REST)
 	private BrokerLookup lookup;
 
-	private DdsrClientImpl delegate;
+	private DdsrClientImpl client;
+
+	private ServiceRegistration<DdsrClient> service;
 
 	/** Removes the JVM shutdown hook again when this component goes. */
 	private AutoCloseable cleanShutdown;
@@ -248,7 +264,7 @@ public final class DdsrClientComponent implements DdsrClient {
 	private Config config;
 
 	@Activate
-	void activate(BundleContext context, Config config) {
+	void activate(BundleContext context, Config config, Map<String, Object> properties) {
 		this.context = context;
 		// A provider that is killed with SIGTERM must still withdraw, and
 		// a consumer must still release its session (FR-P3). Neither
@@ -258,55 +274,40 @@ public final class DdsrClientComponent implements DdsrClient {
 		this.config = config;
 		try {
 			List<FlavorKind> flavors = parseFlavors(config.supported_flavors());
-			this.supportedFlavors = flavors;
 			String consumerId = config.consumer_id() == null || config.consumer_id().isBlank()
 					? "consumer-" + UUID.randomUUID()
 					: config.consumer_id();
-			this.consumerId = consumerId;
-			// Indirection, not the value: the reference is optional and
-			// dynamic, so reading it once at activation would freeze
-			// whatever happened to be bound at that moment — the same
-			// mistake the broker side avoids with its fan-out.
 			long renewalSeconds = config.session_interval_seconds();
 			long heartbeatSeconds = config.provider_heartbeat_seconds();
-			this.delegate = new DdsrClientImpl(implementations, lookup, flavors, consumerId,
+			DdsrClientImpl client = new DdsrClientImpl(implementations, lookup, catalog, flavors, consumerId,
 					eventStreams, config.greedy_rebind(), () -> eventTransport, heartbeatSeconds);
-			if (renewalSeconds > 0 || heartbeatSeconds > 0) {
-				sessionRenewal = Executors.newSingleThreadScheduledExecutor(task -> {
-					Thread thread = new Thread(task, "ddsr-client-maintenance");
-					thread.setDaemon(true);
-					return thread;
-				});
-			}
+			this.client = client;
 			if (renewalSeconds > 0) {
 				// First PUT shortly after activation (once lookups may have
 				// happened), then the flat renewal interval.
-				sessionRenewal.scheduleAtFixedRate(this::renewSession,
-						Math.min(renewalSeconds, 5), renewalSeconds, TimeUnit.SECONDS);
+				session = new SessionRenewal(
+						new ConsumerSessionKeeper(sessions, consumerId, flavors, client::knownReferenceIds));
+				session.every(Math.min(renewalSeconds, 5), renewalSeconds);
 				// And whenever the event stream comes back: a broker that
-				// restarted has forgotten the session, and the interval is
-				// ten minutes. On the maintenance thread, not the stream's.
-				ScheduledExecutorService maintenance = sessionRenewal;
-				delegate.afterConnect(() -> {
-					try {
-						maintenance.execute(this::renewSession);
-					} catch (RejectedExecutionException shuttingDown) {
-						LOG.log(Level.FINE, "[DDSR-Client] no renewal, the client is going", shuttingDown);
-					}
-				});
+				// restarted has forgotten the session.
+				client.afterConnect(session::now);
 			}
 			if (heartbeatSeconds > 0) {
+				heartbeats = Executors.newSingleThreadScheduledExecutor(task -> {
+					Thread thread = new Thread(task, "ddsr-client-heartbeat");
+					thread.setDaemon(true);
+					return thread;
+				});
 				// First heartbeat shortly after activation so the broker's
 				// liveness supervision is armed early, then the flat interval
 				// the broker is told about.
-				sessionRenewal.scheduleAtFixedRate(() -> heartbeatRegistrations(heartbeatSeconds),
+				heartbeats.scheduleAtFixedRate(() -> heartbeatRegistrations(client, heartbeatSeconds),
 						Math.min(heartbeatSeconds, 5), heartbeatSeconds, TimeUnit.SECONDS);
 			}
 			// What this runtime holds, for anything that wants to watch
 			// it (#126). Registered by hand for the same reason the
 			// broker's is: its one property has to change while it is
 			// registered.
-			DdsrClientImpl client = delegate;
 			this.runtime = new ChangeCountPublisher<>(context, ClientRuntime.class,
 					(ClientRuntime) () -> {
 						ClientRuntimeDTO dto = client.runtimeSnapshot();
@@ -317,14 +318,30 @@ public final class DdsrClientComponent implements DdsrClient {
 					"client runtime service");
 			runtime.open();
 			LOG.info("[DDSR-Client] activated, flavors=" + flavors + ", consumerId=" + consumerId);
+			// Last: whoever waits for a client uses it at once, on this thread.
+			this.service = context.registerService(DdsrClient.class, client, serviceProperties(properties));
 		} catch (Throwable t) {
 			LOG.log(Level.WARNING, "[DDSR-Client] activation FAILED", t);
+			// Nobody calls deactivate for an activation that failed.
+			deactivate();
 			throw t;
 		}
 	}
 
+	/** The component's properties, as on a service DS registers: all but the private ones. */
+	private static Dictionary<String, Object> serviceProperties(Map<String, Object> properties) {
+		Dictionary<String, Object> published = new Hashtable<>();
+		properties.forEach((name, value) -> {
+			if (!name.startsWith(".") && value != null) {
+				published.put(name, value);
+			}
+		});
+		return published;
+	}
+
 	/**
-	 * A changed configuration is taken, not died of.
+	 * A changed configuration makes a new client; a repeated one does
+	 * nothing.
 	 *
 	 * <p>Configuration Admin delivers the same configuration more than
 	 * once while a framework starts, and without this method the
@@ -335,20 +352,19 @@ public final class DdsrClientComponent implements DdsrClient {
 	 * torn down with it. An export running at that moment failed for a
 	 * reason nothing in the log explained (#107).
 	 *
-	 * <p>A configuration that says the same thing therefore does nothing
-	 * at all. One that says something different is rebuilt the way a
-	 * restart would have done it — but by us, so the component instance,
-	 * and everything bound to it, survives.
+	 * <p>One that says something different does exactly that, and has to:
+	 * the listeners and registrations of the old client are the business
+	 * of those who made them, and they make them again with the new one.
 	 */
 	@Modified
-	void modified(Config config) {
+	void modified(Config config, Map<String, Object> properties) {
 		if (saysTheSame(this.config, config)) {
 			return;
 		}
-		LOG.info("[DDSR-Client] configuration changed — rebuilding the client");
+		LOG.info("[DDSR-Client] configuration changed — a new client takes over");
 		BundleContext current = this.context;
 		deactivate();
-		activate(current, config);
+		activate(current, config, properties);
 	}
 
 	/** Whether two configurations would build the same client. */
@@ -406,41 +422,9 @@ public final class DdsrClientComponent implements DdsrClient {
 		}
 	};
 
-	/**
-	 * The idempotent full replace (ACQUISITION.md §4): the current set of
-	 * known reference ids IS the acquisition list; an unchanged PUT is
-	 * the heartbeat. No transport or no delegate → silently no lease.
-	 */
-	private void renewSession() {
-		ConsumerSessionKeeper current = sessionKeeper();
-		if (current != null) {
-			current.renew();
-		}
-	}
-
-	/**
-	 * The session behaviour, built fresh from what is bound right now.
-	 *
-	 * <p>Built per call rather than held: the reference and the
-	 * delegate are both replaceable while this component lives, and a
-	 * keeper captured at activation would go on renewing a session
-	 * against a transport that is gone.
-	 */
-	private ConsumerSessionKeeper sessionKeeper() {
-		BrokerSessions current = sessions;
-		DdsrClientImpl client = delegate;
-		if (current == null || client == null) {
-			return null;
-		}
-		return new ConsumerSessionKeeper(current, consumerId, supportedFlavors, client::knownReferenceIds);
-	}
-
-	private void heartbeatRegistrations(long intervalSeconds) {
+	private static void heartbeatRegistrations(DdsrClientImpl client, long intervalSeconds) {
 		try {
-			DdsrClientImpl client = delegate;
-			if (client != null) {
-				client.heartbeatRegistrations(intervalSeconds);
-			}
+			client.heartbeatRegistrations(intervalSeconds);
 		} catch (RuntimeException heartbeatFailure) {
 			LOG.warning("[DDSR-Client] provider heartbeat failed, retrying next interval: " + heartbeatFailure);
 		}
@@ -448,6 +432,16 @@ public final class DdsrClientComponent implements DdsrClient {
 
 	@Deactivate
 	void deactivate() {
+		// First: who is bound to the client withdraws and closes what it made
+		// with it, on this thread, while it still works (FR-P3).
+		if (service != null) {
+			try {
+				service.unregister();
+			} catch (IllegalStateException alreadyGone) {
+				// the bundle is stopping, and the framework was first
+			}
+			service = null;
+		}
 		if (runtime != null) {
 			runtime.close();
 			runtime = null;
@@ -461,20 +455,20 @@ public final class DdsrClientComponent implements DdsrClient {
 			}
 			cleanShutdown = null;
 		}
-		if (sessionRenewal != null) {
-			sessionRenewal.shutdownNow();
-			sessionRenewal = null;
+		if (heartbeats != null) {
+			heartbeats.shutdownNow();
+			heartbeats = null;
 		}
 		// Shutdown-notify BEFORE the streams close (FR-P3 order): the
 		// broker releases the leases immediately instead of waiting for
 		// the TTL. Best-effort — a dead broker must not stall shutdown.
-		BrokerSessions current = sessions;
-		if (current != null) {
-			new ConsumerSessionKeeper(current, consumerId, supportedFlavors, List::of).release();
+		if (session != null) {
+			session.close();
+			session = null;
 		}
-		if (delegate != null) {
-			delegate.close();
-			delegate = null;
+		if (client != null) {
+			client.close();
+			client = null;
 		}
 	}
 
@@ -494,20 +488,5 @@ public final class DdsrClientComponent implements DdsrClient {
 			}
 		}
 		return kinds;
-	}
-
-	@Override
-	public DdsrProvider provider() {
-		return delegate.provider();
-	}
-
-	@Override
-	public DdsrConsumer consumer() {
-		return delegate.consumer();
-	}
-
-	@Override
-	public void close() {
-		delegate.close();
 	}
 }

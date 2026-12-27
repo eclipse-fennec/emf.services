@@ -154,7 +154,7 @@ class ClientRuntimeTest {
 	}
 
 	private DdsrClientImpl clientOf(AcceptingBroker broker) {
-		return new DdsrClientImpl(broker, broker, List.of(FlavorKind.REST), "consumer-1", null, false,
+		return new DdsrClientImpl(broker, broker, null, List.of(FlavorKind.REST), "consumer-1", null, false,
 				() -> "rest", 0);
 	}
 

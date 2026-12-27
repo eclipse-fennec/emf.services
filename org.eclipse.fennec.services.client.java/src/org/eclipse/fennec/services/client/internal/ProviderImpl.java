@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.ConsumerCapability;
@@ -31,6 +32,7 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
@@ -46,6 +48,8 @@ final class ProviderImpl implements DdsrProvider {
 
 	private final BrokerImplementations implementations;
 	private final BrokerLookup lookup;
+	/** Where a contract the broker lost is entered again; {@code null} for a provider that cannot. */
+	private final BrokerCatalog catalog;
 	/** Seconds between two heartbeats, as promised to the broker; 0 for a provider that sends none. */
 	private final long heartbeatSeconds;
 	/** Every handle this provider issued and has not seen withdrawn — the heartbeat's work list (#52). */
@@ -61,8 +65,14 @@ final class ProviderImpl implements DdsrProvider {
 	}
 
 	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup, long heartbeatSeconds) {
+		this(implementations, lookup, null, heartbeatSeconds);
+	}
+
+	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup, BrokerCatalog catalog,
+			long heartbeatSeconds) {
 		this.implementations = implementations;
 		this.lookup = lookup;
+		this.catalog = catalog;
 		this.heartbeatSeconds = heartbeatSeconds;
 	}
 
@@ -74,6 +84,13 @@ final class ProviderImpl implements DdsrProvider {
 		if (implementation.eContainer() != self) {
 			throw new DdsrException("implementation must be contained in provider.implementations");
 		}
+		for (RegistrationImpl earlier : registrations) {
+			if (earlier.isWithdrawing() && sameIdentity(earlier, self, implementation)) {
+				// Its withdraw did not go through and is still to be tried
+				// again — which would take this one away.
+				earlier.giveUp();
+			}
+		}
 		Published published = publishInternal(self, implementation);
 		RegistrationImpl registration = new RegistrationImpl(this, self, implementation,
 				published.reference(), published.diagnostic());
@@ -83,6 +100,13 @@ final class ProviderImpl implements DdsrProvider {
 		}
 		registrations.add(registration);
 		return registration;
+	}
+
+	private static boolean sameIdentity(RegistrationImpl registration, ServiceProvider provider,
+			ServiceImplementation implementation) {
+		return Objects.equals(registration.provider().getName(), provider.getName())
+				&& Objects.equals(registration.implementation().getName(), implementation.getName())
+				&& Objects.equals(registration.implementation().getVersion(), implementation.getVersion());
 	}
 
 	/**
@@ -157,7 +181,8 @@ final class ProviderImpl implements DdsrProvider {
 	 * broker restart, cold cache, retired for an earlier silence) is
 	 * published again through the regular publish protocol and the handle
 	 * rebound to the fresh reference, so the application's
-	 * {@link Registration} stays valid. Best-effort: failures are logged,
+	 * {@link Registration} stays valid. One whose withdraw the broker did not
+	 * take gets no heartbeat; the withdraw is sent again. Best-effort: failures are logged,
 	 * never thrown — the broker treats a missed heartbeat as silence.
 	 *
 	 * @return the number of registrations the broker acknowledged
@@ -170,6 +195,10 @@ final class ProviderImpl implements DdsrProvider {
 				continue;
 			}
 			try {
+				if (registration.isWithdrawing()) {
+					withdrawAgain(registration);
+					continue;
+				}
 				if (heartbeat(registration, intervalSeconds)) {
 					acknowledged++;
 				}
@@ -179,6 +208,17 @@ final class ProviderImpl implements DdsrProvider {
 			}
 		}
 		return acknowledged;
+	}
+
+	private static void withdrawAgain(RegistrationImpl registration) {
+		String id = registration.implementation().getImplementationId();
+		Diagnostic answer = registration.withdraw();
+		if (registration.isWithdrawing()) {
+			LOG.warning("[DDSR-Client] withdrawing '" + id + "' refused again, retrying next interval: ["
+					+ answer.getCode() + "] " + answer.getMessage());
+		} else {
+			LOG.info("[DDSR-Client] withdrew '" + id + "', which had failed before");
+		}
 	}
 
 	private boolean heartbeat(RegistrationImpl registration, long intervalSeconds) {
@@ -207,19 +247,61 @@ final class ProviderImpl implements DdsrProvider {
 			return false;
 		}
 		// The broker does not hold us any more — publish again and carry
-		// the handle over to the new reference.
+		// the handle over to the new reference. Unless it was withdrawn
+		// while the heartbeat was on its way: then that is why.
 		String lost = referenceId;
+		String[] fresh = new String[1];
+		registration.unlessWithdrawing(() -> fresh[0] = republish(registration, lost));
+		return fresh[0] != null && !isError(implementations.heartbeat(fresh[0], intervalSeconds));
+	}
+
+	/** @return the id of the new reference, or {@code null} while it is unknown */
+	private String republish(RegistrationImpl registration, String lost) {
 		LOG.warning("[DDSR-Client] broker no longer holds registration " + lost + " of '"
 				+ registration.implementation().getImplementationId() + "' — publishing again");
-		Published republished = publishInternal(registration.provider(), registration.implementation());
+		Published republished;
+		try {
+			republished = publishInternal(registration.provider(), registration.implementation());
+		} catch (DdsrException refused) {
+			if (refused.diagnostic() == null
+					|| refused.diagnostic().getCode() != DdsrDiagnostics.CODE_IMPL_INTERFACE_NOT_IN_CATALOG
+					|| !enterContracts(registration.implementation())) {
+				throw refused;
+			}
+			republished = publishInternal(registration.provider(), registration.implementation());
+		}
 		registration.rebind(republished.reference(), republished.diagnostic());
 		String fresh = republished.reference() != null ? republished.reference().getId() : null;
 		if (fresh == null) {
-			return false;
+			return null;
 		}
 		LOG.info(() -> "[DDSR-Client] republished '" + registration.implementation().getImplementationId()
 				+ "' as " + fresh + " (was " + lost + ")");
-		return !isError(implementations.heartbeat(fresh, intervalSeconds));
+		return fresh;
+	}
+
+	/**
+	 * Enters the contracts of an implementation again. A broker that lost
+	 * its registrations with its state lost its catalog as well, and then
+	 * refuses every implementation until somebody brings the contract back.
+	 */
+	private boolean enterContracts(ServiceImplementation implementation) {
+		if (catalog == null) {
+			return false;
+		}
+		for (ServiceInterface contract : implementation.getServiceInterfaces()) {
+			if (contract.eIsProxy()) {
+				return false;
+			}
+			Diagnostic entered = catalog.addCatalogEntry(contract, null);
+			if (isError(entered) && entered.getCode() != DdsrDiagnostics.CODE_CATALOG_ENTRY_ALREADY_EXISTS) {
+				LOG.warning("[DDSR-Client] the broker lost the contract " + contract.getName()
+						+ " and refuses to take it again: " + entered.getMessage());
+				return false;
+			}
+			LOG.info("[DDSR-Client] entered the contract " + contract.getName() + " again, the broker had lost it");
+		}
+		return true;
 	}
 
 	/** Called by RegistrationImpl once its withdraw went through: no more heartbeats for it. */
@@ -264,6 +346,8 @@ final class ProviderImpl implements DdsrProvider {
 			candidates = lookup.getServiceReferences(
 					impl.getServiceInterfaces().get(0).getName(), null, buildCapability(impl));
 		} catch (Exception unreachableBroker) {
+			LOG.log(Level.FINE, "[DDSR-Client] no answer to what the broker holds of '"
+					+ impl.getImplementationId() + "', publishing", unreachableBroker);
 			return null;
 		}
 		ServiceReference drifted = null;
@@ -353,7 +437,9 @@ final class ProviderImpl implements DdsrProvider {
 				}
 			}
 			return null;
-		} catch (Exception ignore) {
+		} catch (Exception unanswered) {
+			LOG.log(Level.FINE, "[DDSR-Client] the reference of '" + impl.getImplementationId()
+					+ "' is still unknown", unanswered);
 			return null;
 		}
 	}

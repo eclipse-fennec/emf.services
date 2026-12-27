@@ -120,6 +120,8 @@ GET    /consumers/{consumerId}    → diagnostics (what does the broker believe 
 - **TTL:** a lease expires after 2× the interval without a `PUT`
   (values as in UPDATE_POLICY §4: 10 min / 20 min; configurable on the
   broker). Expiry releases every acquisition of the session.
+- **A `PUT` that failed** is repeated by the Java client after 5 s, then less
+  often up to once a minute, not only in the next interval.
 - **A liveness shortcut:** the loss of the event connection (the
   SSE/MQTT session) *may* bring the expiry forward — an open connection
   is a free presence signal and beats the timeout in the normal case.

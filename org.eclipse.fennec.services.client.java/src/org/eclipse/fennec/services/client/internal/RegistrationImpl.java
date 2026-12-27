@@ -18,6 +18,7 @@ import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
+import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.client.Registration;
 
 final class RegistrationImpl implements Registration {
@@ -29,6 +30,16 @@ final class RegistrationImpl implements Registration {
 	private Diagnostic publishDiagnostic;
 
 	private boolean withdrawn;
+
+	/** Asked to withdraw. From then on nothing keeps it alive or publishes it again, whether the broker heard or not. */
+	private volatile boolean withdrawing;
+
+	/**
+	 * Held while something is sent that changes what the broker holds for
+	 * this registration: a withdraw and a publish must not overtake each
+	 * other. Not for a heartbeat, and nothing here waits for it to read.
+	 */
+	private final Object exchange = new Object();
 
 	RegistrationImpl(ProviderImpl owner, ServiceProvider provider, ServiceImplementation implementation,
 			ServiceReference reference, Diagnostic publishDiagnostic) {
@@ -50,6 +61,33 @@ final class RegistrationImpl implements Registration {
 
 	synchronized boolean isWithdrawn() {
 		return withdrawn;
+	}
+
+	/** Whether it still is to be withdrawn: asked for, and the broker has not taken it. */
+	boolean isWithdrawing() {
+		return withdrawing && !isWithdrawn();
+	}
+
+	/** Runs unless this is withdrawn or about to be; a withdraw waits for it. */
+	void unlessWithdrawing(Runnable publish) {
+		synchronized (exchange) {
+			if (!withdrawing) {
+				publish.run();
+			}
+		}
+	}
+
+	/** Another registration of the same implementation takes its place, so there is nothing to withdraw any more. */
+	void giveUp() {
+		withdrawing = true;
+		synchronized (exchange) {
+			withdrawn();
+		}
+	}
+
+	private synchronized void withdrawn() {
+		withdrawn = true;
+		owner.forget(this);
 	}
 
 	/**
@@ -76,21 +114,27 @@ final class RegistrationImpl implements Registration {
 	}
 
 	@Override
-	public synchronized Diagnostic update() {
-		return owner.modifyInternal(provider, implementation);
+	public Diagnostic update() {
+		synchronized (exchange) {
+			return owner.modifyInternal(provider, implementation);
+		}
 	}
 
 	@Override
-	public synchronized Diagnostic withdraw() {
-		if (withdrawn) {
-			// idempotent — return a synthetic OK.
-			return owner.synthOk();
+	public Diagnostic withdraw() {
+		withdrawing = true;
+		synchronized (exchange) {
+			if (isWithdrawn()) {
+				// idempotent — return a synthetic OK.
+				return owner.synthOk();
+			}
+			Diagnostic d = owner.withdrawInternal(provider, implementation);
+			if (d.getSeverity() != DiagnosticSeverity.ERROR && d.getSeverity() != DiagnosticSeverity.CANCEL
+					// Not there: that is what was asked for.
+					|| d.getCode() == DdsrDiagnostics.CODE_IMPL_NOT_PUBLISHED) {
+				withdrawn();
+			}
+			return d;
 		}
-		Diagnostic d = owner.withdrawInternal(provider, implementation);
-		if (d.getSeverity() != DiagnosticSeverity.ERROR && d.getSeverity() != DiagnosticSeverity.CANCEL) {
-			withdrawn = true;
-			owner.forget(this);
-		}
-		return d;
 	}
 }

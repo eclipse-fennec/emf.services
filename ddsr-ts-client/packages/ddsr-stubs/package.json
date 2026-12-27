@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/stubs",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "Typed stubs generated from the DDSR service catalog",
   "license": "EPL-2.0",

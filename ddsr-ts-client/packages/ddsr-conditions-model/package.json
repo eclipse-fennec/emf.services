@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/conditions-model",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "The condition model (ConditionDefinition, ServiceMatch, ConditionState, ...) generated from conditions.ecore \u2014 a copy of org.eclipse.fennec.conditions.model/model/conditions.ecore (#388)",
   "license": "EPL-2.0",

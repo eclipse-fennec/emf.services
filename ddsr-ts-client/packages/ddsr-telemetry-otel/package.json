@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/telemetry-otel",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "OpenTelemetry behind the DDSR telemetry seam",
   "license": "EPL-2.0",

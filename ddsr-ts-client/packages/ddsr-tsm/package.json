@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/tsm",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "DDSR services in a TSM service registry — remote services reached like local ones",
   "license": "EPL-2.0",

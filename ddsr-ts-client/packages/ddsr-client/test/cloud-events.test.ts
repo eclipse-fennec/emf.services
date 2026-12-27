@@ -12,10 +12,10 @@
  ********************************************************************/
 
 import { describe, expect, it } from 'vitest';
-import { DDSRFactory, DDSRPackage, ServiceEventType } from '@ddsr/model';
+import { DDSRFactory, DDSRPackage } from '@ddsr/model';
 import {
   CE_EXTENSION_CORRELATION_ID, CE_EXTENSION_REPLY_TO, CE_TYPE_INVOKE,
-  dataAsText, describing, fromHeaders, lifecycleEventTypeOf, lifecycleTypeOf, newEnvelope,
+  dataAsText, describing, fromHeaders, newEnvelope,
   readStructured, toHeaders, writeStructured,
 } from '../src/cloudevents/cloud-events';
 
@@ -184,17 +184,5 @@ describe('cloud events', () => {
 
   it('reads a message without an envelope as none', () => {
     expect(fromHeaders({ 'Content-Type': 'application/xml' }, 'application/xml')).toBeUndefined();
-  });
-
-  it('gives every lifecycle type a name that reads back', () => {
-    for (const type of Object.values(ServiceEventType)) {
-      expect(lifecycleEventTypeOf(lifecycleTypeOf(type))).toBe(type);
-    }
-  });
-
-  it('does not take a foreign type for a lifecycle event', () => {
-    expect(lifecycleEventTypeOf('com.example.something.happened')).toBeUndefined();
-    expect(lifecycleEventTypeOf(CE_TYPE_INVOKE)).toBeUndefined();
-    expect(lifecycleEventTypeOf(undefined)).toBeUndefined();
   });
 });

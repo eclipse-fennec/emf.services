@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/codegen",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "Generate typed TypeScript stubs from a DDSR service catalog",
   "license": "EPL-2.0",

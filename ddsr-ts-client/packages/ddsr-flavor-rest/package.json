@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/flavor-rest",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "DDSR REST Flavor Plugin",
   "license": "EPL-2.0",

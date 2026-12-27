@@ -1,6 +1,7 @@
 {
   "name": "@ddsr/conditions",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "description": "Waits for conditions over services (#388): told when one is satisfied, stops being so, or when the broker cannot be asked",
   "license": "EPL-2.0",

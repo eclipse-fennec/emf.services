@@ -338,7 +338,9 @@ a node needs for its start only goes into the second list instead:
 
 Once such a condition held, its `Condition` stays until the node ends,
 whatever becomes of it at the broker. A node that starts while it does not
-hold waits. An id in both lists is an error, and then nothing is followed.
+hold waits. An id in both lists is an error: a node that starts with it
+follows nothing, and one that is given it at runtime goes on with the lists
+it had.
 
 A node that is configured by an RSA role says `conditions` and
 `start.conditions` there ([RSA](RSA.md)). Without either, the role
@@ -365,6 +367,9 @@ configuration of the factory PID
 The first has `match.all` or `match.none` and is the node's own; the
 second names one at the broker. Properties starting with
 `condition.properties.` go to the registered service without that prefix.
+
+Every `Condition` carries `fennec.node` where the node has a name, so that
+a component can say in its target whose it waits for.
 
 In code the same is the service `RemoteConditions`: `watch(id, listener)`
 and `declare(definition, listener)`.
@@ -393,11 +398,15 @@ for the start only, and does not follow it any further.
 
 A broker that does not answer says nothing about the services, so nothing
 is stopped: a registered `Condition` stays, and a listener hears `unknown`.
-Both clients try again after 1 to 30 seconds, and what turned meanwhile is
+Both clients try again after 1 to 5 seconds, and what turned meanwhile is
 told then. A node's own conditions wait for its session, which a client
 puts within 5 seconds of starting and again when its event stream comes
 back. A client whose sessions are switched off
 (`session.interval.seconds=0`) cannot have conditions of its own.
+
+One the broker refuses is offered again every 30 seconds, since the reason
+may pass: a session that had too many, or a broker that took none. The
+log says it once, and until then it is `unknown`.
 
 ## What it does not say
 

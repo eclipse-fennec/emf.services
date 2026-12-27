@@ -42,11 +42,9 @@ import org.osgi.service.component.annotations.Reference;
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class RemoteConditionsComponent implements RemoteConditions {
 
-	private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
-		Thread thread = new Thread(task, "fennec-remote-conditions");
-		thread.setDaemon(true);
-		return thread;
-	});
+	private final ScheduledExecutorService worker = thread("fennec-remote-conditions");
+
+	private final ScheduledExecutorService reporter = thread("fennec-condition-reports");
 
 	private final RemoteConditionsImpl conditions;
 
@@ -59,7 +57,7 @@ public final class RemoteConditionsComponent implements RemoteConditions {
 				() -> client.consumer().findFirst("Conditions", null, FlavorKind.REST)
 						.map(locator -> proxies.newProxy(Conditions.class, locator))
 						.orElseThrow(() -> new IllegalStateException("the broker serves no Conditions")),
-				client.consumer()::consumerId, worker, FennecNode.of(configured));
+				client.consumer()::consumerId, worker, reporter, FennecNode.of(configured));
 	}
 
 	@Modified
@@ -71,6 +69,15 @@ public final class RemoteConditionsComponent implements RemoteConditions {
 	void deactivate() {
 		conditions.close();
 		worker.shutdown();
+		reporter.shutdownNow();
+	}
+
+	private static ScheduledExecutorService thread(String name) {
+		return Executors.newSingleThreadScheduledExecutor(task -> {
+			Thread thread = new Thread(task, name);
+			thread.setDaemon(true);
+			return thread;
+		});
 	}
 
 	@Override

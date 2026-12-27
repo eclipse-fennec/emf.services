@@ -19,12 +19,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Delayed;
 import java.util.concurrent.Flow;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableScheduledFuture;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.Delayed;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
@@ -229,7 +229,7 @@ class RemoteConditionsTest {
 
 	private final ManualWorker worker = new ManualWorker();
 	private final FakeBroker broker = new FakeBroker();
-	private final RemoteConditionsImpl conditions = new RemoteConditionsImpl(() -> broker, () -> "me", worker, null);
+	private final RemoteConditionsImpl conditions = new RemoteConditionsImpl(() -> broker, () -> "me", worker, worker, null);
 	private final Heard heard = new Heard();
 
 	@Test
@@ -369,15 +369,64 @@ class RemoteConditionsTest {
 	}
 
 	@Test
-	void aRefusedDefinitionIsNotSentAgainAndHoldsUpNobody() {
+	void aRefusedDefinitionIsTriedAgainNowAndThenAndHoldsUpNobody() {
 		broker.set("other", true);
 		broker.refuses = true;
 		conditions.declare(definition("app"), heard);
 		conditions.watch("other", heard);
 		worker.pass(120);
 
-		assertThat(broker.registrations).isEqualTo(1);
+		assertThat(broker.registrations).isBetween(3, 7);
 		assertThat(heard.told).containsExactly("other yes");
+
+		broker.refuses = false;
+		worker.pass(RemoteConditionsImpl.REGULAR_SECONDS);
+		assertThat(heard.told).containsExactly("other yes", "app no");
+	}
+
+	@Test
+	void nothingIsKnownOfOneThatIsRefusedLater() {
+		conditions.declare(definition("app"), heard);
+		worker.pass(5);
+		broker.refuses = true;
+		broker.drop("me/app");
+		worker.pass(60);
+
+		assertThat(heard.told).containsExactly("app no", "unknown");
+	}
+
+	@Test
+	void aReportIsRepeatedWhileAListenerTakesItsTime() {
+		ManualWorker reporter = new ManualWorker();
+		RemoteConditionsImpl both = new RemoteConditionsImpl(() -> broker, () -> "me", worker, reporter, null);
+		both.report("identity-ready").set(true, "up");
+
+		// The worker does not come to anything else meanwhile.
+		reporter.pass(40);
+
+		assertThat(broker.reports).hasSize(3);
+	}
+
+	@Test
+	void anErrorOfAListenerIsNotTheEndOfFollowing() {
+		broker.set("app", false);
+		conditions.watch("app", new ConditionListener() {
+
+			@Override
+			public void changed(ConditionState state) {
+				throw new NoClassDefFoundError("Missing");
+			}
+
+			@Override
+			public void unknown() {
+			}
+		});
+		conditions.watch("app", heard);
+		worker.pass(0);
+		broker.turn("app", true);
+		worker.pass(0);
+
+		assertThat(heard.told).containsExactly("app no", "app yes");
 	}
 
 	private static ConditionDefinition definition(String id) {

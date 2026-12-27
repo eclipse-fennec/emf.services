@@ -267,14 +267,28 @@ describe('remote conditions', () => {
     expect(told).toEqual(['app no', 'app yes', 'app no']);
   });
 
-  it('does not send a refused definition again, and holds up nobody', async () => {
+  it('tries a refused definition again now and then, and holds up nobody', async () => {
     broker.set('other', true);
     broker.refuses = true;
     conditions.declare(definition('app'), listener);
     conditions.watch('other', listener);
     await pass(120);
-    expect(broker.registrations).toBe(1);
+    expect(broker.registrations).toBeGreaterThanOrEqual(3);
+    expect(broker.registrations).toBeLessThanOrEqual(7);
     expect(told).toEqual(['other yes']);
+
+    broker.refuses = false;
+    await pass(30);
+    expect(told).toEqual(['other yes', 'app no']);
+  });
+
+  it('knows nothing of one that is refused later', async () => {
+    conditions.declare(definition('app'), listener);
+    await pass(5);
+    broker.refuses = true;
+    broker.drop('me/app');
+    await pass(60);
+    expect(told).toEqual(['app no', 'unknown']);
   });
 });
 

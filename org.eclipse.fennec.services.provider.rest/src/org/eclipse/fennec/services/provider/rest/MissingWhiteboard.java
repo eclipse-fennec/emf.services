@@ -82,9 +82,14 @@ public class MissingWhiteboard implements ConfigurationListener {
 	@Override
 	public void configurationEvent(ConfigurationEvent event) {
 		if (event.getType() == ConfigurationEvent.CM_UPDATED
-				&& (SERVING_PIDS.contains(event.getPid()) || SERVING_PIDS.contains(event.getFactoryPid()))) {
+				&& serves(event.getFactoryPid(), event.getPid())) {
 			lookLater();
 		}
+	}
+
+	/** @param factoryPid {@code null} for a configuration that is no factory's */
+	private static boolean serves(String factoryPid, String pid) {
+		return SERVING_PIDS.contains(factoryPid != null ? factoryPid : pid);
 	}
 
 	private synchronized void lookLater() {
@@ -110,8 +115,8 @@ public class MissingWhiteboard implements ConfigurationListener {
 			return null;
 		}
 		Configuration[] all = configurations.listConfigurations(null);
-		boolean serving = all != null && Arrays.stream(all).anyMatch(configuration -> SERVING_PIDS
-				.contains(configuration.getFactoryPid() != null ? configuration.getFactoryPid() : configuration.getPid()));
+		boolean serving = all != null && Arrays.stream(all)
+				.anyMatch(configuration -> serves(configuration.getFactoryPid(), configuration.getPid()));
 		if (!serving) {
 			return null;
 		}

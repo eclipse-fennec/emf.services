@@ -440,16 +440,26 @@ public final class RestTransport {
 				.build();
 	}
 
+	/** The JDK's own switch for what {@link #sendOnce} is about; it reads it once, at its first request. */
+	private static final String JDK_REPEATS_POST = "sun.net.http.retryPost";
+
+	/** Whether the {@code HttpURLConnection} of this JVM sends a POST again by itself. */
+	static boolean jdkRepeatsPost(String setting) {
+		return setting == null || Boolean.parseBoolean(setting);
+	}
+
 	/**
 	 * A POST goes out once. The {@code HttpURLConnection} under Jersey sends
 	 * it a second time by itself when the connection ends without an answer,
-	 * and the provider then carries it out twice; it does not where the body
-	 * is streamed instead of held. That needs a body, so a POST without one
-	 * gets an empty one. The price: of a 401 to a POST only the status is
-	 * left, the JDK drops its text.
+	 * and the provider then carries it out twice. A JVM started with
+	 * {@code -Dsun.net.http.retryPost=false} does not. In every other one the
+	 * body is streamed instead of held, and one without a body gets an empty
+	 * one: that is not repeated either. It has a price: before each POST on a
+	 * connection used before the JDK tries for a millisecond or two whether
+	 * it is still open, and of a 401 only the status is left.
 	 */
 	private static void sendOnce(ClientRequestContext request) {
-		if (!HttpMethod.POST.equals(request.getMethod())) {
+		if (!HttpMethod.POST.equals(request.getMethod()) || !jdkRepeatsPost(System.getProperty(JDK_REPEATS_POST))) {
 			return;
 		}
 		if (!request.hasEntity()) {

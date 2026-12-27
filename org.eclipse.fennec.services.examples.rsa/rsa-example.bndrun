@@ -50,6 +50,7 @@ jersey.deps:
 # configs/config.json (port, public URL, version, update policy, replaces —
 # harness scenarios F/G run two instances) can never be delivered verbatim.
 -runproperties: \
+	sun.net.http.retryPost=false,\
 	org.osgi.service.http.port=-1,\
 	felix.cm.config.plugins=org.apache.felix.configadmin.plugin.interpolation
 

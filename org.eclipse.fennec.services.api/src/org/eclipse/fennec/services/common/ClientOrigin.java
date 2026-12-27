@@ -83,6 +83,9 @@ public final class ClientOrigin {
 
 	private static final char SEPARATOR = '/';
 
+	/** A label and an id are short; what is longer is cut before it reaches a log or the catalog. */
+	private static final int MAX_LENGTH = 200;
+
 	/** One id per JVM, for clients that do not run in a framework. */
 	private static final String JVM_RUNTIME_ID = UUID.randomUUID().toString();
 
@@ -134,10 +137,12 @@ public final class ClientOrigin {
 		String trimmed = token.trim();
 		int separator = trimmed.indexOf(SEPARATOR);
 		if (separator < 0) {
-			LOG.fine(() -> "[DDSR] origin '" + trimmed + "' carries no runtime id");
-			return new ClientOrigin(trimmed, "");
+			String label = sanitize(trimmed);
+			LOG.fine(() -> "[DDSR] origin '" + label + "' carries no runtime id");
+			return new ClientOrigin(label, "");
 		}
-		return new ClientOrigin(trimmed.substring(0, separator), trimmed.substring(separator + 1));
+		return new ClientOrigin(sanitize(trimmed.substring(0, separator)),
+				clean(trimmed.substring(separator + 1), false));
 	}
 
 	/** Which system this is, as the deployment named it. */
@@ -182,10 +187,15 @@ public final class ClientOrigin {
 	 * reads it afterwards.
 	 */
 	private static String sanitize(String value) {
-		StringBuilder clean = new StringBuilder(value.length());
-		for (int i = 0; i < value.length(); i++) {
+		return clean(value, true);
+	}
+
+	private static String clean(String value, boolean ofSeparators) {
+		int length = Math.min(value.length(), MAX_LENGTH);
+		StringBuilder clean = new StringBuilder(length);
+		for (int i = 0; i < length; i++) {
 			char c = value.charAt(i);
-			clean.append(c == SEPARATOR || c < ' ' || c == ',' ? '_' : c);
+			clean.append(ofSeparators && c == SEPARATOR || c < ' ' || c == ',' ? '_' : c);
 		}
 		return clean.toString();
 	}

@@ -107,4 +107,12 @@ class ClientOriginTest {
 		assertThat(origin.label()).isEqualTo("a-label");
 		assertThat(origin.runtimeId()).isEqualTo(UUID_LIKE + "/trailing");
 	}
+
+	@Test
+	void whatArrivesIsAsCleanAndShortAsWhatIsSent() {
+		ClientOrigin origin = ClientOrigin.parse("shop\nforged line/" + "x".repeat(8000));
+
+		assertThat(origin.label()).isEqualTo("shop_forged line");
+		assertThat(origin.runtimeId()).hasSize(200);
+	}
 }

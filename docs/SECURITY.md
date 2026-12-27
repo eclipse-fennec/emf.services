@@ -580,10 +580,24 @@ target: the client-credentials supplier requests the scope of that
 name, which the identity provider maps to the audience (Keycloak: an
 optional client scope with an audience mapper), and keeps one token per
 scope. The broker's token is asked for the same way (`scope=ddsr-broker`),
-so no token carries another target's audience. `RestServiceInvoker` and
-the TypeScript `RestFlavorPlugin` read the target flavor's bearer scheme
-and send a token of its audience; a guarded operation without a supplier
-fails saying why.
+so no token carries another target's audience. Every transport asks one
+rule which token a call carries, `ProviderTokens` in the api bundle and
+`providerToken` in `@ddsr/client`: one of an audience the target flavor's
+bearer scheme names, and never one of the node's own broker. What a
+provider announces is the provider's statement, so it does not decide
+alone what a node hands over. The node knows its broker's audiences from
+its token configuration: the configured `scope`, or, where none is
+configured, the `aud` of the token the broker is shown. A guarded operation
+fails before anything is sent, with a message that says what is missing,
+when the scheme names no audience, when it names only the broker's, or when
+the node has no supplier for providers; an open operation is then called
+without a token. A provider therefore needs an audience of its own.
+
+The contracts served beside the broker (`Tags`, `Conditions`) carry the
+broker's audience. They are called with the broker's token, by address:
+the REST clients send it to what lies under their `broker.url`
+(`brokerUrl`) and to nothing else. So the address the broker announces
+(`DDSR_PUBLIC_URL`) has to be the one its clients are configured with.
 
 **RSA** (§6, now built). `JavaContracts` turns `@RolesAllowed` /
 `@PermitAll` on the interface and its methods into the contract's
@@ -727,7 +741,7 @@ node holds both credentials:
 - the token supplier stays, and serves the providers per audience
   exactly as before (`provider.tokens.target=(fennec.tokens=oauth)`,
   `TokenSupplier.token(audience)`); its own `scope`
-  for the broker can stay empty;
+  for the broker can stay empty, because the broker is shown none;
 - a contract served in a mode from configuration announces the scheme
   its document cannot carry — the issuer and audiences the node trusts
   in `bearer`, the authorities in `mtls` — so a caller can tell from the

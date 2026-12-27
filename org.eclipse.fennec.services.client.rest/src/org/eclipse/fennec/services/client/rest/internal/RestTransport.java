@@ -28,7 +28,10 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.fennec.services.ServiceFlavor;
+import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.common.ClientOrigin;
+import org.eclipse.fennec.services.common.ProviderTokens;
 import org.eclipse.fennec.services.common.TlsContexts;
 import org.eclipse.fennec.services.common.ApiKeySupplier;
 import org.eclipse.fennec.services.common.TokenSupplier;
@@ -397,23 +400,33 @@ public final class RestTransport {
 		}
 	}
 
-	/**
-	 * The token a call to a provider carries, for the audience its
-	 * flavor names; null on a node that has none to give.
-	 */
-	String providerToken(String audience) {
-		return providerTokens.token(audience);
+	/** The token a call to a provider carries, by the rule of {@link ProviderTokens}. */
+	String providerToken(ServiceFlavor flavor, ServiceOperation operation) {
+		return ProviderTokens.tokenFor(flavor, operation, providerTokens, "REST transport");
 	}
 
-	/** Same scheme, host and port, and a path at or below the broker's. */
+	/** Whether an endpoint, path templates included, is served by this node's own broker. */
+	boolean isBroker(String url) {
+		try {
+			return isUnder(URI.create(url.replaceAll("\\{[^}]*\\}", "x")), baseUrl);
+		} catch (IllegalArgumentException unreadable) {
+			return false;
+		}
+	}
+
+	/**
+	 * Same scheme, host and port, and a path at or below the broker's. A
+	 * path that climbs is not under anything: where it ends is decided by
+	 * whoever resolves it.
+	 */
 	static boolean isUnder(URI target, URI broker) {
-		if (target == null || !Objects.equals(target.getScheme(), broker.getScheme())
+		if (target == null || broker == null || !Objects.equals(target.getScheme(), broker.getScheme())
 				|| !Objects.equals(target.getHost(), broker.getHost()) || target.getPort() != broker.getPort()) {
 			return false;
 		}
 		String base = broker.getPath() == null ? "" : broker.getPath().replaceFirst("/+$", "");
 		String path = target.getPath() == null ? "" : target.getPath();
-		return path.equals(base) || path.startsWith(base + "/");
+		return (path.equals(base) || path.startsWith(base + "/")) && !List.of(path.split("/")).contains("..");
 	}
 
 	/**

@@ -309,6 +309,22 @@ describe('RestFlavorPlugin bearer', () => {
     expect(seen().Authorization).toBe('Bearer token-for-payments');
   });
 
+  it('shows the broker\'s own contracts the broker\'s token, by address', async () => {
+    const { fetchFn, seen } = recording();
+    const providers = Object.assign(async (audience?: string) => `token-for-${audience}`,
+      { brokerAudiences: () => ['payments'] });
+    const plugin = new RestFlavorPlugin({ fetchFn, tokenSupplier: providers });
+    const { operation, flavor, opFlavor } = guarded();
+
+    await expect(plugin.invoke(operation, { amount: 10 }, flavor, opFlavor)).rejects.toThrow(/audience of its own/);
+    plugin.callsBroker(`${flavor.host}/elsewhere`, async () => 'broker-token');
+    await expect(plugin.invoke(operation, { amount: 10 }, flavor, opFlavor)).rejects.toThrow(/audience of its own/);
+
+    plugin.callsBroker(flavor.host, async () => 'broker-token');
+    await plugin.invoke(operation, { amount: 10 }, flavor, opFlavor);
+    expect(seen().Authorization).toBe('Bearer broker-token');
+  });
+
   it('calls a target without a scheme without a token', async () => {
     const { fetchFn, seen } = recording();
     const plugin = new RestFlavorPlugin({ fetchFn, tokenSupplier: async () => 'broker-token' });

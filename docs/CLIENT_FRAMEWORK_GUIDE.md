@@ -446,8 +446,9 @@ scheme's audience (`TokenSupplier.token(audience)`) — never the
 broker's. The client-credentials supplier requests the scope of that
 name and keeps one token per scope, so set `scope` to the broker's
 (`ddsr-broker`) and let the identity provider map a scope per provider
-audience. A guarded operation on a node without a supplier fails with
-that reason. Roles per operation, and how a Java interface says them
+audience. A provider that names no audience, or only the broker's, is not
+called with a token: its guarded operations fail before anything is sent,
+saying why, and so do those on a node without a supplier. Roles per operation, and how a Java interface says them
 with `@RolesAllowed`, are in [Security](SECURITY.md) §7b and
 [Remote Service Admin](RSA.md#who-may-call).
 
@@ -573,7 +574,9 @@ For the TSM integration: register the `DdsrClient` as a TSM service so consumer 
 the Java `TokenSupplier`; `clientCredentials(...)` implements it with
 the same grant, cache and renewal as the Java bundle. It goes on broker
 calls and the event stream, never on the fetch a flavor plugin invokes
-providers with. As in Java, `consumerId` has to be the client id on a
+providers with. The client tells its plugins the broker's address, so that
+a contract the broker serves itself (`Tags`, `Conditions`) is called with
+the broker's token too. As in Java, `consumerId` has to be the client id on a
 bearer broker:
 
 ```ts
@@ -585,6 +588,7 @@ const client = DdsrClientImpl.create({
         tokenUri: process.env.DDSR_OAUTH_TOKEN_URI,
         clientId: process.env.DDSR_OAUTH_CLIENT_ID!,
         clientSecret: process.env.DDSR_OAUTH_CLIENT_SECRET!,
+        scope: 'ddsr-broker',
       })
     : undefined,
   flavorPlugins: [new RestFlavorPlugin()],

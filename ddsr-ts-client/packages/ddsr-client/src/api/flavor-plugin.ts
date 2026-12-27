@@ -11,6 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
+import type { TokenSupplier } from '../internal/bearer-token.js';
 import type { ServiceFlavor, ServiceOperationFlavor, ServiceOperation } from '@ddsr/model';
 
 /**
@@ -34,6 +35,14 @@ export interface FlavorPlugin {
    * this - REST - is left to the calls answered once (#251).
    */
   readonly carriesStreams?: boolean;
+
+  /**
+   * Told by the client it is given to, once per client: calls under
+   * `brokerUrl` are the broker's own and carry the token `tokens` gives
+   * the broker, or none without it — never a provider's. For a transport
+   * the broker serves contracts over; others leave it out.
+   */
+  callsBroker?(brokerUrl: string, tokens: TokenSupplier | undefined): void;
 
   /**
    * Invokes a service operation over the transport this plugin provides.

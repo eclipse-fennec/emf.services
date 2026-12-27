@@ -42,7 +42,14 @@ export type CallerIdentity = (audience: string | undefined) => Promise<VerifiedP
  * provider, checked by the verifier the provider would check it with.
  */
 export function callerIdentity(tokens: TokenSupplier, verifier: JwtVerifier): CallerIdentity {
-  return async (audience) => verifier.verify(await tokens(audience));
+  return async (audience) => {
+    if (!audience?.trim()) {
+      throw new Error('the provider names no audience a token could be asked for');
+    }
+    // The token stays in this runtime, so the broker's own audience is no
+    // exception here: a contract served beside the broker names it.
+    return verifier.verify(await tokens(audience));
+  };
 }
 
 export interface LocalCallsOptions {

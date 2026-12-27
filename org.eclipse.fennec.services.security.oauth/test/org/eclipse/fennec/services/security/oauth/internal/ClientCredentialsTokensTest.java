@@ -30,13 +30,18 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.osgi.framework.BundleContext;
 
 import com.sun.net.httpserver.HttpServer;
@@ -55,6 +60,8 @@ class ClientCredentialsTokensTest {
 
 	private final AtomicInteger issued = new AtomicInteger();
 
+	private volatile Supplier<String> issue = () -> "token-" + issued.incrementAndGet();
+
 	private volatile int status = 200;
 
 	private volatile long expiresIn = 300;
@@ -68,7 +75,7 @@ class ClientCredentialsTokensTest {
 			authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
 			bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
 			String answer = status == 200
-					? "{\"access_token\":\"token-" + issued.incrementAndGet() + "\",\"token_type\":\"Bearer\",\"expires_in\":"
+					? "{\"access_token\":\"" + issue.get() + "\",\"token_type\":\"Bearer\",\"expires_in\":"
 							+ expiresIn + "}"
 					: "{\"error\":\"invalid_client\"}";
 			byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
@@ -133,6 +140,70 @@ class ClientCredentialsTokensTest {
 		assertThat(tokens.token("rsa-example")).as("kept like any other").isEqualTo(provider);
 		assertThat(tokens.token()).isEqualTo(broker);
 		assertThat(bodies).hasSize(2);
+	}
+
+	@Test
+	@Timeout(20)
+	void aSlowAnswerHoldsUpNobodyWhoNeedsAnotherToken() throws Exception {
+		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "ddsr-broker");
+		String broker = tokens.token();
+		CountDownLatch asked = new CountDownLatch(1);
+		CountDownLatch answer = new CountDownLatch(1);
+		issue = () -> {
+			asked.countDown();
+			try {
+				answer.await(10, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			return "ledger-token";
+		};
+
+		CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> tokens.token("ledger"));
+		assertThat(asked.await(10, TimeUnit.SECONDS)).isTrue();
+		CompletableFuture<String> second = CompletableFuture.supplyAsync(() -> tokens.token("ledger"));
+
+		assertThat(CompletableFuture.supplyAsync(tokens::token).get(5, TimeUnit.SECONDS)).isEqualTo(broker);
+		assertThat(first).as("still asking").isNotDone();
+		answer.countDown();
+		assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo("ledger-token");
+		assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo("ledger-token");
+		assertThat(bodies).as("asked for once").hasSize(2);
+	}
+
+	@Test
+	void theBrokersAudiencesAreTheConfiguredScopes() {
+		assertThat(configured("payments-node", "s3cr3t", "ddsr-broker  openid").brokerAudiences())
+				.containsExactlyInAnyOrder("ddsr-broker", "openid");
+	}
+
+	@Test
+	void withoutAScopeTheBrokersAudiencesAreThoseOfTheTokenItIsShown() {
+		String claims = Base64.getUrlEncoder().withoutPadding()
+				.encodeToString("{\"aud\":[\"ddsr-broker\",\"account\"]}".getBytes(StandardCharsets.UTF_8));
+		issue = () -> "e30." + claims + ".c2ln";
+		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "");
+
+		assertThat(tokens.brokerAudiences()).as("the broker is shown none").isEmpty();
+		tokens.token();
+		assertThat(tokens.brokerAudiences()).containsExactlyInAnyOrder("ddsr-broker", "account");
+	}
+
+	@Test
+	void anOpaqueTokenNamesNoAudience() {
+		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "");
+		tokens.token();
+
+		assertThat(tokens.brokerAudiences()).isEmpty();
+	}
+
+	@Test
+	void aProviderWithoutAnAudienceGetsNotTheBrokersToken() {
+		ClientCredentialsTokens tokens = configured("payments-node", "s3cr3t", "ddsr-broker");
+
+		assertThatThrownBy(() -> tokens.token(null)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> tokens.token(" ")).isInstanceOf(IllegalStateException.class);
+		assertThat(bodies).isEmpty();
 	}
 
 	@Test

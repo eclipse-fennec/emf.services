@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.Delivery;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceException;
@@ -49,7 +48,8 @@ import org.eclipse.fennec.services.cloudevents.CloudEventCodec;
 import org.eclipse.fennec.services.cloudevents.CloudEvents;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
-import org.eclipse.fennec.services.common.SecurityRequirements;
+import org.eclipse.fennec.services.common.ProviderTokens;
+import org.eclipse.fennec.services.common.ProviderTokens.NoTokenException;
 import org.eclipse.fennec.services.common.TlsContexts;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.eclipse.fennec.services.flavor.messaging.MessagingRoute;
@@ -408,28 +408,20 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 	 * The token a call carries in its envelope (#345): one of the audience
 	 * the flavor's bearer scheme names, or none when it names no scheme —
 	 * then the messaging broker checks, on the connection. A guarded
-	 * operation on a node configured without tokens fails here, saying why,
-	 * rather than as a bare 401 from the provider. The same rule as the
-	 * REST invoker's.
+	 * operation there is no token for fails here, saying why, rather than as
+	 * a bare 401 from the provider. The rule is {@link ProviderTokens}.
 	 */
 	String bearerFor(MessagingRoute route, ServiceOperation operation) {
-		BearerTokenScheme scheme = SecurityRequirements.bearerScheme(route.flavor());
 		// A broadcast sends nothing: a receiver subscribes, and only the
 		// messaging broker's ACL stands between it and the channel.
-		if (scheme == null || (operation.getReturnValue() != null
-				&& operation.getReturnValue().getDelivery() == Delivery.BROADCAST)) {
+		if (operation.getReturnValue() != null && operation.getReturnValue().getDelivery() == Delivery.BROADCAST) {
 			return null;
 		}
-		// For the audience the provider's flavor names, never the broker's:
-		// a provider must not receive a token it could replay there.
-		String audience = scheme.getAudiences().isEmpty() ? null : scheme.getAudiences().get(0);
-		String token = providerTokens.token(audience);
-		if ((token == null || token.isBlank()) && SecurityRequirements.demandsAuthentication(operation)) {
-			throw new DdsrException("'" + operation.getName() + "' needs a bearer token of " + scheme.getIssuer()
-					+ ", and this node is configured without tokens for providers — set "
-					+ "provider.tokens.target on its messaging invoker and configure its client credentials");
+		try {
+			return ProviderTokens.tokenFor(route.flavor(), operation, providerTokens, "messaging invoker");
+		} catch (NoTokenException refused) {
+			throw new DdsrException(refused.getMessage(), refused);
 		}
-		return token == null || token.isBlank() ? null : token;
 	}
 
 	@Override

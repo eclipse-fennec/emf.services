@@ -90,7 +90,7 @@ class RestServiceInvokerApiKeyTest {
 
 		RestFlavor both = flavor(op, ApiKeyLocation.HEADER, true);
 
-		assertThat(invoker.bearerFor(both, op, "getPetById")).as("the key is the other way in").isNull();
+		assertThat(invoker.bearerFor(both, op)).as("the key is the other way in").isNull();
 		assertThat(invoker.apiKeyFor(both, op, "getPetById", PETSTORE).value()).isEqualTo("k");
 	}
 

@@ -11,9 +11,14 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { FlavorPlugin } from '../src/api/flavor-plugin';
 import { BrokerHttp } from '../src/internal/broker-http';
-import { RENEW_BEFORE_SECONDS, clientCredentials, withBearer } from '../src/internal/bearer-token';
+import { DdsrClientImpl } from '../src/internal/ddsr-client-impl';
+import {
+  RENEW_BEFORE_SECONDS, clientCredentials, isUnderBroker, providerToken, withBearer, type TokenSupplier,
+} from '../src/internal/bearer-token';
+import type { ServiceFlavor, ServiceOperation } from '@ddsr/model';
 
 /**
  * The calling half of bearer authentication (SECURITY.md §4), held to
@@ -138,5 +143,86 @@ describe('clientCredentials', () => {
     expect(failure?.message).toContain('401');
     expect(failure?.message).toContain('invalid_client');
     expect(failure?.message).not.toContain('s3cr3t');
+  });
+});
+
+describe('providerToken', () => {
+  const asked: Array<string | undefined> = [];
+  const tokens: TokenSupplier = async (audience) => {
+    asked.push(audience);
+    return `for-${audience}`;
+  };
+  tokens.brokerAudiences = () => ['ddsr-broker', 'openid'];
+
+  const record = { name: 'record', security: { authenticated: true, scopes: [] } } as unknown as ServiceOperation;
+  const version = { name: 'version' } as unknown as ServiceOperation;
+  const flavor = (...audiences: string[]): ServiceFlavor =>
+    ({ securitySchemes: [{ issuer: 'http://issuer.test', audiences }] }) as unknown as ServiceFlavor;
+
+  beforeEach(() => { asked.length = 0; });
+
+  it('is one of the audience the provider names, never the broker\'s', async () => {
+    expect(await providerToken(flavor('ledger'), record, tokens)).toBe('for-ledger');
+    expect(await providerToken(flavor('ddsr-broker', 'ledger'), record, tokens)).toBe('for-ledger');
+    expect(asked).toEqual(['ledger', 'ledger']);
+  });
+
+  it('is not asked for when only the broker\'s audience is announced', async () => {
+    await expect(providerToken(flavor('ddsr-broker'), record, tokens)).rejects.toThrow(/audience of its own/);
+    expect(await providerToken(flavor('ddsr-broker'), version, tokens)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it('is not asked for without an audience, or for one that is several scopes', async () => {
+    await expect(providerToken(flavor(), record, tokens)).rejects.toThrow(/names no audience/);
+    await expect(providerToken(flavor(' '), record, tokens)).rejects.toThrow(/names no audience/);
+    await expect(providerToken(flavor('ledger ddsr-broker'), record, tokens)).rejects.toThrow(/is not called/);
+    expect(asked).toEqual([]);
+  });
+
+  it('knows the broker\'s audiences from the scope, or from the token the broker was shown', async () => {
+    const claims = btoa(JSON.stringify({ aud: ['ddsr-broker', 'account'] })).replace(/=+$/, '');
+    const fetchFn = (async () => new Response(JSON.stringify({ access_token: `e30.${claims}.c2ln` }))) as typeof fetch;
+    const options = { tokenUri: 'http://idp.test/token', clientId: 'a', clientSecret: 'b', fetchFn };
+
+    expect(clientCredentials({ ...options, scope: 'ddsr-broker  openid' }).brokerAudiences?.())
+      .toEqual(['ddsr-broker', 'openid']);
+    const defaults = clientCredentials(options);
+    expect(defaults.brokerAudiences?.()).toEqual([]);
+    await defaults();
+    expect(defaults.brokerAudiences?.()).toEqual(['ddsr-broker', 'account']);
+  });
+});
+
+describe('isUnderBroker', () => {
+  it('is the same origin and a path at or below the broker\'s', () => {
+    const broker = 'http://broker.test:8887/ddsr/rest';
+    expect(isUnderBroker('http://broker.test:8887/ddsr/rest/conditions/a', broker)).toBe(true);
+    expect(isUnderBroker('http://broker.test:9091/ddsr/rest/conditions', broker)).toBe(false);
+    expect(isUnderBroker('http://broker.test:8887/ddsr/restless', broker)).toBe(false);
+    expect(isUnderBroker('http://broker.test:8887/ddsr/rest/../../other', broker)).toBe(false);
+    expect(isUnderBroker('http://broker.test:8887/ddsr/rest/%2e%2e/other', broker)).toBe(false);
+  });
+});
+
+describe('a client', () => {
+  it('tells every plugin where its broker is and which token it is shown', async () => {
+    const told: unknown[] = [];
+    const plugin = (name: string): FlavorPlugin => ({
+      flavorKind: name, canHandle: () => false, invoke: async () => undefined,
+      callsBroker: (brokerUrl, tokenSupplier) => { told.push([name, brokerUrl, tokenSupplier]); },
+    });
+    const tokenSupplier: TokenSupplier = async () => 't0k3n';
+    const client = DdsrClientImpl.create({
+      brokerUrl: 'http://broker.test/ddsr/rest', tokenSupplier, flavorPlugins: [plugin('REST')],
+      sessionIntervalSeconds: 0, providerHeartbeatSeconds: 0, fetchFn: async () => new Response(''),
+    });
+    client.flavorAvailable(plugin('MQTT'));
+
+    expect(told).toEqual([
+      ['REST', 'http://broker.test/ddsr/rest', tokenSupplier],
+      ['MQTT', 'http://broker.test/ddsr/rest', tokenSupplier],
+    ]);
+    await client.close();
   });
 });

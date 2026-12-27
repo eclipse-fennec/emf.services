@@ -14,8 +14,8 @@
 import type { FlavorPlugin, TokenSupplier } from '@ddsr/client';
 import {
   CE_EXTENSION_CORRELATION_ID, CE_HEADER_PREFIX, CE_TYPE_INVOKE, DdsrClientError, DdsrServiceError,
-  DdsrTransportError, apiKeyScheme, bearerScheme, demandsAuthentication, describing, leavable, newEnvelope,
-  toArray, toHeaders,
+  DdsrTransportError, apiKeyScheme, bearerScheme, demandsAuthentication, describing, isUnderBroker, leavable,
+  newEnvelope, providerToken, toArray, toHeaders,
 } from '@ddsr/client';
 import type {
   ServiceFlavor,
@@ -113,6 +113,8 @@ export class RestFlavorPlugin implements FlavorPlugin {
   private readonly tracer: CallTracer;
   private readonly origin: string | undefined;
   private readonly tokenSupplier: TokenSupplier | undefined;
+  /** The brokers of the clients this plugin belongs to, and the token each is shown. */
+  private readonly brokers = new Map<string, TokenSupplier | undefined>();
   private readonly apiKeys: ApiKeySupplier | undefined;
 
   constructor(fetchFnOrOptions?: typeof fetch | RestFlavorPluginOptions) {
@@ -129,26 +131,25 @@ export class RestFlavorPlugin implements FlavorPlugin {
     this.apiKeys = options.apiKeys;
   }
 
+  callsBroker(brokerUrl: string, tokens: TokenSupplier | undefined): void {
+    this.brokers.set(brokerUrl, tokens);
+  }
+
   /**
-   * The token a call to this target carries: one of the audience its
-   * bearer scheme names, or none without a scheme. A guarded operation
-   * without a supplier fails here, saying why — the twin of the Java
-   * RestServiceInvoker.bearerFor.
+   * The token a call to this target carries: the broker's for what the
+   * broker serves itself, by address, and for a provider what
+   * `providerToken` decides — the twin of the Java RestServiceInvoker.
    */
-  private async bearerFor(flavor: ServiceFlavor, operation: ServiceOperation): Promise<string | undefined> {
-    const scheme = bearerScheme(flavor);
-    if (!scheme) {
+  private async bearerFor(flavor: ServiceFlavor, operation: ServiceOperation, url: string): Promise<string | undefined> {
+    if (!bearerScheme(flavor)) {
       return undefined;
     }
-    if (!this.tokenSupplier) {
-      if (demandsAuthentication(operation) && !apiKeyScheme(flavor)) {
-        throw new DdsrClientError(
-          `'${operation.name}' needs a bearer token of ${scheme.issuer}, and this node has no token supplier`);
+    for (const [brokerUrl, tokens] of this.brokers) {
+      if (isUnderBroker(url, brokerUrl)) {
+        return tokens?.();
       }
-      return undefined;
     }
-    const audiences = Array.from(scheme.audiences ?? []);
-    return this.tokenSupplier(audiences[0]);
+    return providerToken(flavor, operation, this.tokenSupplier);
   }
 
   /**
@@ -203,7 +204,7 @@ export class RestFlavorPlugin implements FlavorPlugin {
     // A stream (Parameter.delivery) comes back as Server-Sent Events,
     // sent when the first value is asked for (#252).
     const streamed = streams(operation);
-    const bearer = await this.bearerFor(flavor, operation);
+    const bearer = await this.bearerFor(flavor, operation, request.url);
     const key = bearer ? undefined : await this.apiKeyFor(flavor, operation, request.url);
     if (key?.in === 'QUERY') {
       const url = new URL(request.url);

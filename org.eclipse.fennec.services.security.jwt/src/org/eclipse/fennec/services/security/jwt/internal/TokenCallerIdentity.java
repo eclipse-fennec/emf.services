@@ -58,6 +58,11 @@ public final class TokenCallerIdentity implements CallerIdentity {
 
 	@Override
 	public Principal principal(String audience) {
+		if (audience == null || audience.isBlank()) {
+			throw new IllegalStateException("the provider names no audience a token could be asked for");
+		}
+		// The token stays in this framework, so the broker's own audience is
+		// no exception here: a contract served beside the broker names it.
 		String token = tokens.token(audience);
 		if (token == null || token.isBlank()) {
 			throw new IllegalStateException("no token for audience " + audience);

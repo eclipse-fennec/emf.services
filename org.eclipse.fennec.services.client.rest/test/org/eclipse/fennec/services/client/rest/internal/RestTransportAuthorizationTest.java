@@ -66,6 +66,19 @@ class RestTransportAuthorizationTest {
 				.as("a path that only starts with the broker's").isFalse();
 		assertThat(call(transport, "https://broker.test:8887/ddsr/rest/catalog").containsKey(HttpHeaders.AUTHORIZATION))
 				.as("another scheme").isFalse();
+		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/../../other/app").containsKey(HttpHeaders.AUTHORIZATION))
+				.as("a path that leaves the broker's again").isFalse();
+		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/%2e%2e/other").containsKey(HttpHeaders.AUTHORIZATION))
+				.as("the same, encoded").isFalse();
+	}
+
+	@Test
+	void anEndpointBesideTheBrokerIsTheBrokers() throws Exception {
+		RestTransport transport = transport(() -> "t0k3n");
+
+		assertThat(transport.isBroker("http://broker.test:8887/ddsr/rest/conditions/{id}")).isTrue();
+		assertThat(transport.isBroker("http://payments.test:9091/ddsr/rest/conditions/{id}")).isFalse();
+		assertThat(transport.isBroker("not a url")).isFalse();
 	}
 
 	@Test
@@ -74,11 +87,9 @@ class RestTransportAuthorizationTest {
 		// configuration targets the supplier without tokens for the
 		// broker and the real one for the providers.
 		RestTransport transport = transport(NO_TOKENS);
-		set(transport, "providerTokens", (TokenSupplier) () -> "t0k3n");
 
 		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/catalog/").containsKey(HttpHeaders.AUTHORIZATION))
 				.isFalse();
-		assertThat(transport.providerToken("ledger")).isEqualTo("t0k3n");
 	}
 
 	@Test
@@ -87,7 +98,6 @@ class RestTransportAuthorizationTest {
 
 		assertThat(call(transport, "http://broker.test:8887/ddsr/rest/catalog/").containsKey(HttpHeaders.AUTHORIZATION))
 				.isFalse();
-		assertThat(transport.providerToken("ledger")).isNull();
 	}
 
 	@Test

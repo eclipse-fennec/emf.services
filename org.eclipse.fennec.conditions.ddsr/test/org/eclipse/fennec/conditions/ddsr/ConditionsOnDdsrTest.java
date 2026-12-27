@@ -15,11 +15,15 @@ package org.eclipse.fennec.conditions.ddsr;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.InputStream;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
@@ -27,11 +31,13 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.conditions.ConditionsPackage;
 import org.eclipse.fennec.conditions.service.Expressions.Outcome;
 import org.eclipse.fennec.conditions.service.InvalidConditionException;
 import org.eclipse.fennec.conditions.service.ServiceSource.Offer;
+import org.eclipse.fennec.m2x.ocl.api.OclEngine;
 import org.eclipse.fennec.m2x.ocl.engine.OclEngines;
 import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
 import org.eclipse.fennec.services.Diagnostic;
@@ -70,7 +76,12 @@ class ConditionsOnDdsrTest {
 
 		@Override
 		public RemoteServiceRegistry getRegistry() {
-			return registry;
+			// As the broker does: a copy for every call.
+			Copier copier = new Copier();
+			RemoteServiceRegistry copy = (RemoteServiceRegistry) copier.copy(registry);
+			copier.copyAll(registry.getProviders());
+			copier.copyReferences();
+			return copy;
 		}
 
 		@Override
@@ -173,6 +184,55 @@ class ConditionsOnDdsrTest {
 		assertThat(expressions.evaluate("1 / 0 > 1", source.model()).problem()).isNotBlank();
 		assertThat(expressions.evaluate("self.implementations->exists(i | i.fulfils('(region'))", source.model()).problem())
 				.isNotBlank();
+	}
+
+	@Test
+	void aRegularExpressionEndsWithTheTimeLimit() {
+		String text = "a".repeat(400);
+		for (String operation : List.of("matches('a*a*a*a*a*a*b')", "match('a*a*a*a*a*a*b')",
+				"replaceAll('a*a*a*a*a*a*b', 'x') = 'x'", "replaceFirst('a*a*a*a*a*a*b', 'x') = 'x'")) {
+			Outcome outcome = assertTimeoutPreemptively(Duration.ofSeconds(20),
+					() -> expressions.evaluate("'" + text + "'." + operation, source.model()));
+
+			assertThat(outcome.holds()).as(operation).isFalse();
+			assertThat(outcome.problem()).as(operation).isNotBlank();
+		}
+	}
+
+	@Test
+	void regularExpressionsAnswerAsTheyDid() {
+		for (String right : List.of("'eu-west'.matches('eu-.*')", "'eu-west'.match('eu-.*')",
+				"not 'us'.matches('eu-.*')", "'a1b2'.replaceAll('[0-9]', '#') = 'a#b#'",
+				"'a1b2'.replaceFirst('([0-9])', '<$1>') = 'a<1>b2'")) {
+			expressions.check(right);
+			assertThat(expressions.evaluate(right, source.model())).as(right).isEqualTo(new Outcome(true, null));
+		}
+		assertThat(expressions.evaluate("'a'.matches('(')", source.model()).problem()).isNotBlank();
+	}
+
+	@Test
+	void anErrorIsAProblemOfTheExpression() {
+		OclEngine failing = (OclEngine) Proxy.newProxyInstance(OclEngine.class.getClassLoader(),
+				new Class<?>[] { OclEngine.class }, (proxy, method, arguments) -> {
+					throw new StackOverflowError();
+				});
+
+		Outcome outcome = new OclExpressions(failing).evaluate("true", source.model());
+
+		assertThat(outcome.holds()).isFalse();
+		assertThat(outcome.problem()).contains("StackOverflowError");
+	}
+
+	@Test
+	void aPropertyDoesNotSayWhoTheProviderIs() {
+		provide("one", "eu", "A");
+		StringProperty claim = ServicesFactory.eINSTANCE.createStringProperty();
+		claim.setName("DDSR.Provider.Name");
+		claim.setValue("somebody-else");
+		catalog.registry.getImplementations().get(0).getProperties().add(claim);
+
+		assertThat(source.offers().iterator().next().properties()).containsEntry("ddsr.provider.name", "one")
+				.doesNotContainValue("somebody-else");
 	}
 
 	@Test

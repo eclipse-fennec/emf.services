@@ -15,13 +15,10 @@ package org.eclipse.fennec.conditions.ddsr;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
 import org.eclipse.fennec.conditions.service.ServiceSource;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
 import org.eclipse.fennec.services.ServiceImplementation;
@@ -41,9 +38,6 @@ import org.osgi.service.component.annotations.Reference;
 @Component(service = ServiceSource.class)
 public final class RegistrySource implements ServiceSource {
 
-	/** How often a read that met a change is repeated. */
-	private static final int ATTEMPTS = 5;
-
 	private final BrokerCatalog catalog;
 
 	private final RegistryChanges changes;
@@ -56,54 +50,31 @@ public final class RegistrySource implements ServiceSource {
 
 	@Override
 	public Collection<Offer> offers() {
-		return read(registry -> {
-			List<Offer> offers = new ArrayList<>();
-			for (ServiceImplementation implementation : List.copyOf(registry.getImplementations())) {
-				Map<String, Object> properties = Implementations.propertiesOf(implementation);
-				for (ServiceInterface contract : List.copyOf(implementation.getServiceInterfaces())) {
-					if (contract.getName() != null) {
-						offers.add(new Offer(contract.getName(), properties));
-					}
+		List<Offer> offers = new ArrayList<>();
+		for (ServiceImplementation implementation : registry().getImplementations()) {
+			Map<String, Object> properties = Implementations.propertiesOf(implementation);
+			for (ServiceInterface contract : implementation.getServiceInterfaces()) {
+				if (contract.getName() != null) {
+					offers.add(new Offer(contract.getName(), properties));
 				}
 			}
-			return offers;
-		});
+		}
+		return offers;
 	}
 
-	/** A copy: the registry with its contracts, providers and implementations, and nothing that leads back into the live one. */
 	@Override
 	public EObject model() {
-		return read(registry -> {
-			Copier copier = new Copier(true, false);
-			EObject copy = copier.copy(registry);
-			copier.copyAll(List.copyOf(registry.getProviders()));
-			copier.copyReferences();
-			return copy;
-		});
+		return registry();
+	}
+
+	/** A copy the broker made for this call: nothing changes under it, and nothing in it leads into the live one. */
+	private RemoteServiceRegistry registry() {
+		RemoteServiceRegistry registry = catalog.getRegistry();
+		return registry == null ? ServicesFactory.eINSTANCE.createRemoteServiceRegistry() : registry;
 	}
 
 	@Override
 	public AutoCloseable onChange(Runnable changed) {
 		return changes.onChange(changed);
-	}
-
-	/**
-	 * The registry is the broker's live document and may change while it
-	 * is read. Reading again is cheaper than holding the broker.
-	 */
-	private <T> T read(Function<RemoteServiceRegistry, T> reader) {
-		RemoteServiceRegistry registry = catalog.getRegistry();
-		if (registry == null) {
-			return reader.apply(ServicesFactory.eINSTANCE.createRemoteServiceRegistry());
-		}
-		for (int attempt = 1;; attempt++) {
-			try {
-				return reader.apply(registry);
-			} catch (ConcurrentModificationException | IndexOutOfBoundsException changed) {
-				if (attempt == ATTEMPTS) {
-					throw changed;
-				}
-			}
-		}
 	}
 }

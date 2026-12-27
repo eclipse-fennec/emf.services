@@ -70,6 +70,17 @@ export interface DdsrClientOptions {
   eventFlavors?: string;
   /** Flat SSE reconnect delay in seconds; default 3 (Java parity). */
   reconnectSeconds?: number;
+  /**
+   * How long one call to the broker may take, in milliseconds; 0 for no
+   * limit. Default 30000.
+   */
+  brokerTimeoutMillis?: number;
+  /**
+   * How long the event stream may be silent before the client opens it
+   * again; 0 for no limit. Default 20: the broker sends a sign of life
+   * every five seconds.
+   */
+  eventIdleSeconds?: number;
   /** Injectable transport seam (tests). */
   fetchFn?: typeof fetch;
   /**
@@ -174,12 +185,14 @@ export class DdsrClientImpl implements DdsrClient {
       tokenSupplier: options.tokenSupplier,
       tracer: options.tracer,
       originRuntimeId: options.originRuntimeId,
+      timeoutMillis: options.brokerTimeoutMillis,
     });
     const eventSource = options.eventSource ?? new RestEventSource({
       brokerUrl: options.brokerUrl,
       originLabel: options.originLabel,
       flavors: options.eventFlavors ?? 'REST',
       reconnectSeconds: options.reconnectSeconds,
+      idleSeconds: options.eventIdleSeconds,
       fetchFn: options.fetchFn,
       tokenSupplier: options.tokenSupplier,
     });
@@ -212,7 +225,7 @@ export class DdsrClientImpl implements DdsrClient {
       // The current set of known reference ids IS the acquisition list,
       // so the first PUT carries whatever the lookups right after
       // construction found.
-      client.sessionTimer = repeat(interval, () => void client.renewSession());
+      client.sessionTimer = repeat(interval, () => client.renewSession());
       // And whenever the event stream comes back: a broker that restarted
       // has forgotten the session, and the interval is ten minutes.
       afterConnect = () => {
@@ -220,7 +233,7 @@ export class DdsrClientImpl implements DdsrClient {
       };
     }
     if (heartbeat > 0) {
-      client.heartbeatTimer = repeat(heartbeat, () => void client.heartbeatRegistrations(heartbeat));
+      client.heartbeatTimer = repeat(heartbeat, () => client.heartbeatRegistrations(heartbeat));
     }
     return client;
   }
@@ -304,9 +317,16 @@ interface Repeating {
  * schedule the Java client uses, `scheduleAtFixedRate(task,
  * min(interval, 5), interval)`. A bare setInterval first fires after a
  * whole interval, which for a session is 600 s in which the broker knows
- * nothing of this client (#170).
+ * nothing of this client (#170). A turn that finds the one before still
+ * running is left out, so a slow broker does not get them in heaps.
  */
-function repeat(intervalSeconds: number, task: () => void): Repeating {
+function repeat(intervalSeconds: number, work: () => Promise<unknown>): Repeating {
+  let running = false;
+  const task = (): void => {
+    if (running) return;
+    running = true;
+    void work().finally(() => { running = false; });
+  };
   let every: ReturnType<typeof setInterval> | undefined;
   const first = setTimeout(() => {
     task();

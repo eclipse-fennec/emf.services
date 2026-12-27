@@ -84,16 +84,14 @@ async function send(agent: HttpsAgent, input: string | URL | Request, init?: Req
       headers: Object.fromEntries(headers.entries()),
       ...(secure ? { agent } : {}),
     }, (response: IncomingMessage) => {
-      const status = response.statusCode ?? 0;
-      const responseHeaders = new Headers();
-      for (const [name, value] of Object.entries(response.headers)) {
-        if (value === undefined) continue;
-        for (const one of Array.isArray(value) ? value : [value]) responseHeaders.append(name, one);
+      try {
+        resolve(answerOf(response));
+      } catch (error) {
+        // An answer no Response can stand for, a status of 999 for one.
+        // Thrown here it would end the process.
+        request.destroy();
+        reject(new Error(`${url.origin} gave no valid HTTP answer: ${String(error)}`));
       }
-      const stream = NO_BODY.has(status) ? null
-        : (Readable.toWeb(response) as unknown as ReadableStream<Uint8Array>);
-      if (NO_BODY.has(status)) response.resume();
-      resolve(new Response(stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
     });
     const onAbort = () => request.destroy(abortReason(signal!));
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -102,6 +100,21 @@ async function send(agent: HttpsAgent, input: string | URL | Request, init?: Req
     if (body !== undefined) request.write(body);
     request.end();
   });
+}
+
+function answerOf(response: IncomingMessage): Response {
+  const status = response.statusCode ?? 0;
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(response.headers)) {
+    if (value === undefined) continue;
+    for (const one of Array.isArray(value) ? value : [value]) headers.append(name, one);
+  }
+  const init = { status, statusText: response.statusMessage, headers };
+  if (NO_BODY.has(status)) {
+    response.resume();
+    return new Response(null, init);
+  }
+  return new Response(Readable.toWeb(response) as unknown as ReadableStream<Uint8Array>, init);
 }
 
 async function bodyOf(body: BodyInit | null | undefined): Promise<Buffer | undefined> {

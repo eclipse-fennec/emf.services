@@ -51,7 +51,14 @@ export interface BrokerHttpOptions {
    * client is exactly what it was.
    */
   tracer?: CallTracer;
+  /**
+   * How long one call to the broker may take, in milliseconds; 0 for no
+   * limit. Default 30000.
+   */
+  timeoutMillis?: number;
 }
+
+const DEFAULT_TIMEOUT_MILLIS = 30_000;
 
 const REQUESTOR_HEADER = 'X-DDSR-Requestor';
 const SOURCE = 'org.gecko.ddsr.client.ts';
@@ -97,8 +104,10 @@ export class BrokerHttp {
     // both have to be on EVERY call, and this is the only place where
     // that is true by construction.
     this.fetchFn = withTracing(
-      withOrigin(withBearer(options.fetchFn ?? globalThis.fetch.bind(globalThis), options.tokenSupplier),
-        this.origin),
+      withLimit(
+        withOrigin(withBearer(options.fetchFn ?? globalThis.fetch.bind(globalThis), options.tokenSupplier),
+          this.origin),
+        options.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS),
       options.tracer ?? NO_TRACER,
       this.base,
       this.origin.token);
@@ -113,9 +122,18 @@ export class BrokerHttp {
     return this.base;
   }
 
-  /** POST /implementations — provider plus interface stubs as siblings. */
-  async publishImplementation(provider: ServiceProvider, interfaceStubs: ServiceInterface[]): Promise<Diagnostic> {
-    return this.sendImplementation('/implementations', provider, interfaceStubs);
+  /**
+   * POST /implementations — provider plus interface stubs as siblings.
+   *
+   * @param heartbeatIntervalSeconds what the provider promises: the broker
+   *   supervises it from this publish on, not only from its first
+   *   heartbeat. Left out by a provider that sends none.
+   */
+  async publishImplementation(
+    provider: ServiceProvider, interfaceStubs: ServiceInterface[], heartbeatIntervalSeconds = 0
+  ): Promise<Diagnostic> {
+    const promise = heartbeatIntervalSeconds > 0 ? `?heartbeatIntervalSeconds=${heartbeatIntervalSeconds}` : '';
+    return this.sendImplementation(`/implementations${promise}`, provider, interfaceStubs);
   }
 
   /**
@@ -274,7 +292,6 @@ export class BrokerHttp {
     return this.readDiagnostic(response);
   }
 
-  /** DELETE /consumers/{id} — shutdown-notify, releases all leases at once. */
   /**
    * Provider liveness (#52): `PUT /references/{id}/heartbeat?intervalSeconds=N`,
    * no body. The broker retires the registration with PROVIDER_LOST after
@@ -291,6 +308,7 @@ export class BrokerHttp {
     return this.readDiagnostic(response);
   }
 
+  /** DELETE /consumers/{id} — shutdown-notify, releases all leases at once. */
   async deleteConsumerSession(consumerId: string): Promise<Diagnostic> {
     const response = await this.fetchFn(`${this.base}/consumers/${encodeURIComponent(consumerId)}`, {
       method: 'DELETE',
@@ -324,7 +342,7 @@ export class BrokerHttp {
   }
 
   private async sendImplementation(
-    path: '/implementations' | '/implementations/withdraw',
+    path: string,
     provider: ServiceProvider,
     interfaceStubs: ServiceInterface[],
     method: 'POST' | 'PUT' = 'POST'
@@ -403,6 +421,20 @@ export function normalizeDiagnostic(diagnostic: Diagnostic): Diagnostic {
 export function isError(diagnostic: Diagnostic | undefined): boolean {
   const severity = diagnostic?.severity;
   return severity === 'ERROR' || severity === 'CANCEL';
+}
+
+/** A fetch that gives up after a while, whatever it is waiting for. */
+function withLimit(fetchFn: typeof fetch, millis: number): typeof fetch {
+  if (!(millis > 0)) return fetchFn;
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const signal = AbortSignal.timeout(millis);
+    // Raced as well: the token this call carries is fetched before it.
+    const limit = new Promise<never>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DdsrClientError(
+        `the broker gave no answer within ${millis}ms (brokerTimeoutMillis)`)), { once: true });
+    });
+    return Promise.race([fetchFn(input, { ...init, signal }), limit]);
+  }) as typeof fetch;
 }
 
 /** Query-string fragment addressing one of several coexisting contracts. */

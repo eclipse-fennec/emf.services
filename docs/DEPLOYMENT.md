@@ -74,6 +74,10 @@ interpolation plugin. The defaults are the ones
 | `DDSR_HTTP_HOST` | `0.0.0.0` | Interface the broker binds. |
 | `DDSR_MODELS_STRICT` | `false` | Refuse a contract whose slots are typed with a payload model it does not pin in its `models` (#256). Pinned models must resolve in the broker's model source either way; see [Security](SECURITY.md) (the gate). |
 | `DDSR_MODELS_MAX_BYTES` | `0` | The largest payload model `PUT /models` accepts, in bytes (`max.body.bytes` of the `BrokerModels` distribution, #355). `0` keeps the 1 MiB that bounds every other broker body; a larger model is refused with `413`. A model generated from a whole protocol can be several megabytes. The model is held in memory, so allow for it in the heap. The value is capped at 64 MiB (a larger one is logged at WARNING and clamped), and only one upload at a time may grow past 1 MiB; a second one is answered `503` with `Retry-After` (#333). |
+| `DDSR_MODELS_TOTAL_MAX_BYTES` | `268435456` | What the broker's own store of payload models takes in all; each model counts at least 4 KiB. When it is reached, models that no contract of the catalog uses and that were handed in more than an hour ago are dropped. If that is not enough, the next model is refused (240, `400`). `0` sets no limit. |
+| `DDSR_MODELS_PRINCIPAL_MAX_BYTES` | `134217728` | The same for what one principal handed in since the start of the broker. |
+| `DDSR_CATALOG_MAX_CONTRACTS` | `20000` | The most contracts in the catalog; a further one is refused (204). `0` sets no limit. |
+| `DDSR_CATALOG_PRINCIPAL_MAX_CONTRACTS` | `5000` | The most contracts one principal may add. |
 | `DDSR_MODELS` | `embedded` | The broker's source of payload models (#256): `embedded`, the store in the broker that providers hand their models to, or `atlas`, a Model Atlas that holds the released ones (the next three rows). |
 | `DDSR_MODELS_ATLAS_URI` | *(empty)* | Base URI of the Model Atlas REST API, e.g. `http://atlas:8080/atlas/rest`. Empty means no atlas source, without an error; with `DDSR_MODELS=atlas` the broker then waits for one. |
 | `DDSR_MODELS_ATLAS_SCOPE` | *(empty)* | The atlas scope the payload models are read from. Required with a URI. |
@@ -211,7 +215,7 @@ Which providers send heartbeats, and at what interval, is kept in
 `broker-state-liveness.properties` (#399). After a restart each of them
 has two intervals to be heard from; one that does not come back is
 retired as `PROVIDER_LOST` instead of staying listed.
-Who registered what (subject and issuer) is kept in
+Who registered what, and who added which contract (subject and issuer), is kept in
 `broker-state-owners.properties`, so that after a restart nobody else
 can change or take over a registration. A broker without authentication
 does not write it. If you change the issuer of the tokens, stop the

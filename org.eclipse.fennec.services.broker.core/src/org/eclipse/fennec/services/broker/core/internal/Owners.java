@@ -58,6 +58,8 @@ final class Owners {
 
 	private static final String ISSUER = ".issuer";
 
+	private static final String CONTRACT = "contract|";
+
 	/** Subject and issuer; roles are the token's and change with it. */
 	private record Owner(String subject, String issuer) {
 	}
@@ -90,6 +92,23 @@ final class Owners {
 
 	static String keyOf(ServiceRegistration registration) {
 		return keyOf(registration.getProvider(), registration.getImplementation());
+	}
+
+	/** Of a contract in the catalog, by its address. */
+	static String contractKey(String name, String fingerprint) {
+		return CONTRACT + key(name, fingerprint);
+	}
+
+	/** How many contracts of the catalog this principal added. */
+	long contractsOf(Principal principal) {
+		Owner owner = new Owner(principal.getSubject(), principal.getIssuer());
+		return current.entrySet().stream()
+				.filter(entry -> entry.getKey().startsWith(CONTRACT) && entry.getValue().equals(owner)).count();
+	}
+
+	/** Whether there is anything to look at after a start. */
+	boolean isEmpty() {
+		return current.isEmpty();
 	}
 
 	private static String providerKey(String name) {

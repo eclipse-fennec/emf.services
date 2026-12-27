@@ -28,6 +28,7 @@ import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.CatalogStatus;
 import org.eclipse.fennec.services.Diagnostic;
+import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.models.ModelSource;
@@ -37,6 +38,7 @@ import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.exception.CatalogEntryAmbiguous;
 import org.eclipse.fennec.services.broker.core.exception.CatalogEntryNotFound;
 import org.eclipse.fennec.services.common.CallOrigin;
+import org.eclipse.fennec.services.common.CallPrincipal;
 
 /**
  * The contracts the broker knows, and what a publish is measured
@@ -73,7 +75,10 @@ final class CatalogStore {
 		this.strictModels = strict;
 	}
 
-	CatalogStore(BrokerState state, ColdCache cold) {
+	private final BrokerLimits limits;
+
+	CatalogStore(BrokerState state, ColdCache cold, BrokerLimits limits) {
+		this.limits = limits;
 		this.state = state;
 		this.cold = cold;
 	}
@@ -96,6 +101,10 @@ final class CatalogStore {
 					return DdsrDiagnostics.ok("catalog entry already present (identical content), fingerprint="
 							+ sd1);
 				}
+			}
+			Optional<String> full = noRoomFor(CallPrincipal.current());
+			if (full.isPresent()) {
+				return DdsrDiagnostics.error(DdsrDiagnostics.CODE_CATALOG_ENTRY_INVALID, full.get());
 			}
 			// The gate: a contract enters the catalog only when it
 			// satisfies the model's invariants (semver, deprecation
@@ -130,6 +139,7 @@ final class CatalogStore {
 			serviceInterface.setAddedBy(CallOrigin.requestor(requestor));
 			try (Change change = state.change()) {
 				change.add(state.registry().getCatalog(), serviceInterface);
+				state.owners().set(Owners.contractKey(serviceInterface.getName(), sd1), CallPrincipal.current(), change);
 				Diagnostic d = change.save();
 				if (DdsrDiagnostics.isError(d)) {
 					return d;
@@ -145,6 +155,23 @@ final class CatalogStore {
 		} finally {
 			state.writeLock().unlock();
 		}
+	}
+
+	/** Why the catalog takes no further contract from this caller, if it does not. */
+	private Optional<String> noRoomFor(Principal caller) {
+		int contracts = state.registry().getCatalog().size();
+		if (contracts >= limits.contracts()) {
+			return Optional.of("the catalog is full, it has " + contracts + " contracts ("
+					+ BrokerLimits.CONTRACTS + "); remove some or raise the limit");
+		}
+		// Few catalogs are that large, and in most nobody has to be counted.
+		if (caller != null && contracts >= limits.contractsPerPrincipal()
+				&& state.owners().contractsOf(caller) >= limits.contractsPerPrincipal()) {
+			return Optional.of(caller.getSubject() + " has " + limits.contractsPerPrincipal()
+					+ " contracts in the catalog already (" + BrokerLimits.CONTRACTS_PER_PRINCIPAL
+					+ "); remove some or raise the limit");
+		}
+		return Optional.empty();
 	}
 
 	/**
@@ -265,6 +292,8 @@ final class CatalogStore {
 			Diagnostic d;
 			try (Change change = state.change()) {
 				change.remove(state.registry().getCatalog(), inCatalog);
+				state.owners().set(Owners.contractKey(inCatalog.getName(), ContractAddressing.fingerprint(inCatalog)),
+						null, change);
 				for (ServiceInterface other : state.registry().getCatalog()) {
 					if (BrokerState.unresolved(other, SERVICE_INTERFACE__REPLACED_BY) == inCatalog) {
 						// It would dangle in the snapshot.

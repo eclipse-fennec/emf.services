@@ -30,6 +30,10 @@
 	{
 		"domain": "$[env:DDSR_DOMAIN;default=]",
 		"heartbeat.interval.max.seconds": "$[env:DDSR_HEARTBEAT_INTERVAL_MAX_SECONDS;default=86400]",
+		"catalog.max.contracts": "$[env:DDSR_CATALOG_MAX_CONTRACTS;default=20000]",
+		"catalog.principal.max.contracts": "$[env:DDSR_CATALOG_PRINCIPAL_MAX_CONTRACTS;default=5000]",
+		"models.total.max.bytes": "$[env:DDSR_MODELS_TOTAL_MAX_BYTES;default=268435456]",
+		"models.principal.max.bytes": "$[env:DDSR_MODELS_PRINCIPAL_MAX_BYTES;default=134217728]",
 		"models.strict": "$[env:DDSR_MODELS_STRICT;default=false]",
 		"models.target": "(fennec.models=$[env:DDSR_MODELS;default=embedded])"
 	},

@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -59,6 +60,18 @@ class UndeclaredFailuresTest {
 			assertThat(entry.getMessage()).contains(number);
 			assertThat(entry.getThrown()).isSameAs(failure);
 		});
+	}
+
+	@Test
+	void aClassTheDeploymentNamesKeepsItsMessage() {
+		Set<String> readable = Set.of(IllegalArgumentException.class.getName());
+
+		assertThat(UndeclaredFailures.told("search", new IllegalArgumentException("at least 2 characters"), readable))
+				.isEqualTo("at least 2 characters");
+		assertThat(UndeclaredFailures.told("search", new NumberFormatException("For input string: x"), readable))
+				.as("derived from it, and written by the JDK").contains("in its log");
+		assertThat(UndeclaredFailures.told("search", new IllegalArgumentException(), readable))
+				.as("nothing to tell").contains("in its log");
 	}
 
 	@Test

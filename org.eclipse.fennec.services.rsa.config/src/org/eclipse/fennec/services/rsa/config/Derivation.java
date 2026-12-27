@@ -306,6 +306,7 @@ public final class Derivation {
 		if (settings.callTimes().answerTimeoutSeconds() != 0) {
 			rest.put("answer.timeout.seconds", String.valueOf(settings.callTimes().answerTimeoutSeconds()));
 		}
+		failuresTold(rest, settings);
 		plan.add(DerivedConfiguration.of(DISTRIBUTION_PID, Map.copyOf(rest)));
 	}
 
@@ -441,7 +442,14 @@ public final class Derivation {
 		invoker.put("credentials.brokers", settings.messagingBrokers().toArray(String[]::new));
 		plan.add(connection(INVOKER_MESSAGING_PID, invoker));
 		if (servesOverMessaging) {
+			failuresTold(connection, settings);
 			plan.add(connection(CONNECTION_MESSAGING_PID, connection));
+		}
+	}
+
+	private static void failuresTold(Map<String, Object> serving, RsaSettings settings) {
+		if (!settings.failuresTold().isEmpty()) {
+			serving.put(FAILURES_TOLD, settings.failuresTold().toArray(String[]::new));
 		}
 	}
 
@@ -475,6 +483,8 @@ public final class Derivation {
 	static final String MQTT_VERSION = "mqtt.version";
 
 	/** The largest body a node takes — the same key on every part that reads one. */
+	static final String FAILURES_TOLD = "failures.told";
+
 	static final String MAX_BODY_BYTES = "max.body.bytes";
 
 	/** What every part reads of a document when nobody names a limit. */

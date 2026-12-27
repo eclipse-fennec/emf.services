@@ -151,6 +151,13 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 						+ "once over all its messaging connections. One more is refused, and its caller told "
 						+ "so. Zero or less for no limit.")
 		int max_open_streams() default 256;
+
+		@AttributeDefinition(name = "Failures the caller may read", required = false,
+				description = "Exception classes, by their full name, whose message reaches the caller though the "
+						+ "contract does not declare them. Only the class itself counts, not one derived from it. "
+						+ "Name one only when its messages are written for whoever calls; the contract is the "
+						+ "better place to say so. Empty: a caller is told a number, the reason is in the log.")
+		String[] failures_told() default {};
 	}
 
 	/** Opens a connection; a test puts its own here. */
@@ -261,7 +268,8 @@ public class MessagingDistributionComponent implements MessagingDistribution {
 		MessagingLink link = connection.link;
 		MessagingOperationDispatcher dispatcher = new MessagingOperationDispatcher(flavor, service,
 				"/provider/" + (name == null ? flavor.getName() : name), resourceSets,
-				CallTracer.deferred(tracer::get), config.max_body_bytes(), verifier::get);
+				CallTracer.deferred(tracer::get), config.max_body_bytes(), verifier::get,
+				Set.of(config.failures_told()));
 
 		List<String> channels = new ArrayList<>();
 		List<AutoCloseable> subscriptions = new ArrayList<>();

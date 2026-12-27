@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.distribution.rest;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
@@ -127,6 +128,13 @@ public class RestDistributionProvider implements FlavorDistribution {
 						+ "503. Zero leaves the default of 10000, a negative number sets no limit.")
 		int max_streams() default 0;
 
+		@AttributeDefinition(name = "Failures the caller may read", required = false,
+				description = "Exception classes, by their full name, whose message reaches the caller though the "
+						+ "contract does not declare them. Only the class itself counts, not one derived from it. "
+						+ "Name one only when its messages are written for whoever calls; the contract is the "
+						+ "better place to say so. Empty: a caller is told a number, the reason is in the log.")
+		String[] failures_told() default {};
+
 	}
 
 	@Reference
@@ -219,7 +227,7 @@ public class RestDistributionProvider implements FlavorDistribution {
 
 		RestDistribution.Served served = distribution.serve(flavor, service, provider + ":" + contract.getName(),
 				new Limits(config.max_body_bytes(), config.body_timeout_seconds(), config.answer_timeout_seconds(),
-						config.max_streams()));
+						config.max_streams(), Set.of(config.failures_told())));
 
 		// Only now does the flavor say where it is: what was mounted is
 		// this deployment's business, what a consumer dials is the

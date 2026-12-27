@@ -546,6 +546,25 @@ raises what an answer may be that this node reads. Zero, the
 default, leaves the megabyte
 ([Transports](TRANSPORTS.md#how-large-a-body-may-be)).
 
+<a id="what-a-caller-learns-of-a-failure"></a>
+**What a caller learns of a failure.** An exception in the `throws`
+clause of the interface is part of the contract and keeps its message,
+an unchecked one as well. Any other is the provider's own affair: the
+caller is told a number, and the provider's log says why under that
+number. A node whose services write undeclared exceptions for whoever
+calls names their classes on the provider role, for all its exports:
+
+```json
+"failures.told": ["java.lang.IllegalArgumentException"]
+```
+
+Only the class itself counts, not one derived from it. Its message
+reaches the caller, and the log gets one line without a stack. Libraries
+throw these classes too, and their messages then go out as well; a class
+of your own in the `throws` clause is the better answer. Adding it
+changes the contract's fingerprint. A consumer that still has the old
+interface finds the service all the same, it is looked up by its name.
+
 **How long a call may take.** `reply.timeout.seconds`,
 `connect.timeout.seconds` and `broadcast.buffer` on either role reach the
 invoker that calls over a messaging broker, and mean what they mean there

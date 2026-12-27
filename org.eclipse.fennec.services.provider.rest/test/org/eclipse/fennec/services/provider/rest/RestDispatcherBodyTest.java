@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.emf.ecore.resource.Resource;
@@ -481,6 +482,25 @@ class RestDispatcherBodyTest {
 
 		assertThat(response.getStatus()).isBetween(200, 299);
 		assertThat(String.valueOf(response.getEntity())).isEqualTo("kept x");
+	}
+
+	@Test
+	void a_failure_the_deployment_names_keeps_its_message() {
+		Object refusing = new Object() {
+			@SuppressWarnings("unused")
+			public Object store(Object payload) {
+				throw new IllegalArgumentException("at least 2 characters");
+			}
+		};
+		RestDispatcher dispatcher = new RestDispatcher(contract(false), () -> new OneService(refusing), "Store",
+				new ResourceSetObjects(), CallTracer.NONE, false,
+				new Limits(0, 0, 0, 0, Set.of("java.lang.IllegalArgumentException")));
+
+		Response response = dispatcher.dispatch("POST", "/store", name -> List.of(), name -> null,
+				new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8)));
+
+		assertThat(response.getStatus()).isEqualTo(500);
+		assertThat(String.valueOf(response.getEntity())).contains("at least 2 characters");
 	}
 
 	@Test

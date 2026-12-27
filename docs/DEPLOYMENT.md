@@ -99,6 +99,7 @@ interpolation plugin. The defaults are the ones
 | `DDSR_TAGS_MAX_PER_TARGET` | `100` | How many of the tags one contract or implementation asks for are looked at. |
 | `DDSR_REPORT_GRACE_SECONDS` | `60` | How long after a start a condition that lacks nothing but [reports](CONDITIONS.md#reports) is unknown instead of not satisfied. Longer than reporters take to repeat theirs. |
 | `DDSR_SESSION_CONDITIONS` | `true` | `false`: consumers define no conditions of their own, only the role `condition-admin` does ([Conditions](CONDITIONS.md)). |
+| `DDSR_SESSION_CONDITIONS_MAX_ENTRIES` | `1000` | How many entries the conditions of one consumer session have together. |
 | `DDSR_MTLS_GATEWAY_HEADER` | *(empty)* | Mode `mtls` behind a gateway that ends TLS: the header it puts the client certificate in (PEM, URL-encoded PEM or base64 DER). |
 | `DDSR_MTLS_GATEWAY_ADDRESSES` | *(empty)* | The remote addresses that header is believed from, comma-separated. |
 
@@ -196,7 +197,11 @@ The tags beside the broker ([Tags](TAGS.md)) are kept in a file of their
 own on the same volume, `broker-tags.xmi` (`DDSR_TAGS_FILE` names
 another); a registry snapshot that cannot be read any more does not take
 them along. The definitions of [Conditions](CONDITIONS.md) are kept the
-same way in `broker-conditions.xmi` (`DDSR_CONDITIONS_FILE`).
+same way in `broker-conditions.xmi` (`DDSR_CONDITIONS_FILE`). A tag or
+condition file that cannot be read is moved to
+`<file>.unreadable-<timestamp>`, the log says so as SEVERE, and the broker
+starts without its content; to go back, put a repaired copy in its place
+while the broker is stopped.
 Which providers send heartbeats, and at what interval, is kept in
 `broker-state-liveness.properties` (#399). After a restart each of them
 has two intervals to be heard from; one that does not come back is

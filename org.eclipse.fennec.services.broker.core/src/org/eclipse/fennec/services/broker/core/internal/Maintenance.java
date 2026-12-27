@@ -13,7 +13,6 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
-import java.time.Instant;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -46,9 +45,12 @@ final class Maintenance implements AutoCloseable {
 
 	private final BrokerSettings settings;
 
+	private final SteadyClock clock;
+
 	private ScheduledExecutorService sweeps;
 
-	Maintenance(BrokerSettings settings) {
+	Maintenance(BrokerSettings settings, SteadyClock clock) {
+		this.clock = clock;
 		this.settings = settings;
 	}
 
@@ -69,23 +71,23 @@ final class Maintenance implements AutoCloseable {
 		});
 
 		schedule(settings.policySweepSeconds(), settings.policySweepSeconds(),
-				() -> broker.advanceUpdatePolicies(Instant.now()),
+				() -> broker.advanceUpdatePolicies(clock.now()),
 				"update policies retired %d superseded implementation(s)", Level.INFO, "update-policy");
 
 		schedule(settings.livenessSweepSeconds(), settings.livenessSweepSeconds(),
-				() -> broker.retireLostProviders(Instant.now()),
+				() -> broker.retireLostProviders(clock.now()),
 				"retired %d registration(s) of silent provider(s)", Level.WARNING, "provider-liveness");
 
 		// A quarter of the deadline: often enough that the overshoot is a
 		// fraction of it, rarely enough to stay cheap.
 		long expiry = settings.sessionExpirySeconds();
 		schedule(expiry, quarterOf(expiry),
-				() -> broker.expireSessions(Instant.now().minusSeconds(expiry)),
+				() -> broker.expireSessions(clock.now().minusSeconds(expiry)),
 				"expired %d consumer session(s) without renewal", Level.INFO, "session expiry");
 
 		long cold = settings.coldAfterSeconds();
 		schedule(cold, quarterOf(cold),
-				() -> broker.coldifyIdle(Instant.now().minusSeconds(cold)),
+				() -> broker.coldifyIdle(clock.now().minusSeconds(cold)),
 				"parked %d idle registration(s) in the cold cache", Level.INFO, "cold-cache");
 	}
 

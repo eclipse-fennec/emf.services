@@ -92,7 +92,7 @@ final class ColdCache {
 	 * something to measure from.
 	 */
 	void touch(ServiceRegistration registration) {
-		registrationSince.put(registration, Instant.now());
+		registrationSince.put(registration, state.clock().now());
 	}
 
 	/** Forgets a registration that is going away for good. */
@@ -178,7 +178,8 @@ final class ColdCache {
 		}
 		state.writeLock().lock();
 		try {
-			Instant now = Instant.now();
+			Instant now = state.clock().now();
+			lastLookupByInterface.values().removeIf(last -> last.isBefore(cutoff));
 			registrationSince.keySet().retainAll(new HashSet<>(state.registrations()));
 			int moved = 0;
 			for (ServiceRegistration reg : new ArrayList<>(state.registrations())) {
@@ -306,11 +307,18 @@ final class ColdCache {
 	 */
 	/** Lookup-path hook: record interface activity, then wake matching cold entries. */
 	void touchAndRehydrate(String interfaceName) {
-		if (interfaceName != null) {
-			lastLookupByInterface.put(interfaceName, Instant.now());
+		// Only names there is a contract for: anybody can ask for any other.
+		if (interfaceName != null && (lastLookupByInterface.containsKey(interfaceName) || isInCatalog(interfaceName))) {
+			lastLookupByInterface.put(interfaceName, state.clock().now());
 		}
 		rehydrateColdFor(interfaceName);
 	}
+
+	private boolean isInCatalog(String interfaceName) {
+		return state.read(() -> state.registry().getCatalog().stream()
+				.anyMatch(contract -> interfaceName.equals(contract.getName())));
+	}
+
 	void rehydrateColdFor(String interfaceName) {
 		if (interfaceName == null || coldEntries.isEmpty()) {
 			return;

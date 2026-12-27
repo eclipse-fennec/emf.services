@@ -123,7 +123,7 @@ final class UpdatePolicies {
 		case HARD_CUTOVER -> {
 			long own = successor.getImplementation().getCutoverGraceMillis();
 			long grace = own > 0 ? own : defaultCutoverGraceMillis;
-			superseded.put(predecessor, new Supersession(successor, policy, Instant.now().plusMillis(grace)));
+			superseded.put(predecessor, new Supersession(successor, policy, state.clock().now().plusMillis(grace)));
 			LOG.info("[DDSR] " + BrokerState.identityOf(successor) + " replaces " + BrokerState.identityOf(predecessor)
 					+ " under HARD_CUTOVER — retiring the predecessor in " + grace + " ms");
 		}

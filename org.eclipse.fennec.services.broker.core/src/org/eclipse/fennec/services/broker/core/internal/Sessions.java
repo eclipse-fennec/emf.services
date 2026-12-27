@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +63,12 @@ final class Sessions {
 	 * regular PUTs. Guarded by the broker lock.
 	 */
 	private final Map<String, ConsumerSession> sessions = new LinkedHashMap<>();
+
+	/**
+	 * When each session was renewed, to measure from; the session's own
+	 * {@code lastRenewal} is the time of day, for people to read.
+	 */
+	private final Map<String, Instant> renewedAt = new HashMap<>();
 
 	Diagnostic putSession(ConsumerSession session, Collection<String> acquiredReferenceIds) {
 		if (session == null || session.getConsumerId() == null || session.getConsumerId().isBlank()) {
@@ -109,6 +116,7 @@ final class Sessions {
 				}
 			}
 			sessions.put(consumerId, session);
+			renewedAt.put(consumerId, state.clock().now());
 			// A fresh session is a live consumer, whatever its connection
 			// did a moment ago.
 			disconnectedSince.remove(consumerId);
@@ -137,6 +145,8 @@ final class Sessions {
 				return DdsrDiagnostics.ok("no session for '" + consumerId + "' — nothing to release");
 			}
 			releaseAcquisitions(removed);
+			renewedAt.remove(consumerId);
+			disconnectedSince.remove(consumerId);
 			return DdsrDiagnostics.ok("session removed, all acquisitions released");
 		} finally {
 			state.writeLock().unlock();
@@ -179,7 +189,7 @@ final class Sessions {
 		if (cutoff == null) {
 			return 0;
 		}
-		Instant now = Instant.now();
+		Instant now = state.clock().now();
 		state.writeLock().lock();
 		try {
 			int expired = 0;
@@ -187,11 +197,10 @@ final class Sessions {
 			while (iterator.hasNext()) {
 				var entry = iterator.next();
 				ConsumerSession session = entry.getValue();
-				Date lastRenewal = session.getLastRenewal();
-				boolean silentTooLong = lastRenewal == null || lastRenewal.toInstant().isBefore(cutoff);
-				if (silentTooLong || goneTooLong(entry.getKey(), now)) {
+				if (renewedAt.get(entry.getKey()).isBefore(cutoff) || goneTooLong(entry.getKey(), now)) {
 					releaseAcquisitions(session);
 					iterator.remove();
+					renewedAt.remove(entry.getKey());
 					disconnectedSince.remove(entry.getKey());
 					expired++;
 				}
@@ -231,7 +240,9 @@ final class Sessions {
 		// putIfAbsent: several subscriptions of one consumer may end one
 		// after another, and the deadline should run from the first of
 		// them, not be pushed back by each.
-		disconnectedSince.putIfAbsent(consumerId, Instant.now());
+		// Without a session there is none to end, and a new one starts anew.
+		state.read(() -> sessions.containsKey(consumerId)
+				? disconnectedSince.putIfAbsent(consumerId, state.clock().now()) : null);
 	}
 
 	/** How long a consumer may be disconnected before its session goes; 0 disables. */

@@ -109,7 +109,10 @@ final class BrokerState {
 	/** Whose the registrations are, over a restart too. */
 	private final Owners owners;
 
-	BrokerState(Path snapshotPath, String domain) {
+	private final SteadyClock clock;
+
+	BrokerState(Path snapshotPath, String domain, SteadyClock clock) {
+		this.clock = clock;
 		this.snapshotPath = snapshotPath != null ? snapshotPath : Paths.get(DEFAULT_SNAPSHOT_PATH);
 		this.domain = domain == null || domain.isBlank() ? null : domain.trim();
 
@@ -251,6 +254,10 @@ final class BrokerState {
 		} finally {
 			lock.writeLock().unlock();
 		}
+	}
+
+	SteadyClock clock() {
+		return clock;
 	}
 
 	Owners owners() {

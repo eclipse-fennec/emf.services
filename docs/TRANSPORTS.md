@@ -689,6 +689,10 @@ The messaging distribution does the same; there the condition turns
 `true` once the messaging broker has the subscriptions.
 A whiteboard that refuses the application is reported once, with the
 runtime's own reason, and nothing is announced.
+A node that is to serve over REST and has no whiteboard at all says so
+once, thirty seconds after it was configured: whether the bundle is
+missing or only its configuration. That holds for a generic distribution
+and for an RSA node alike.
 
 ## How long a call may take, and how many streams may be open
 

@@ -30,7 +30,7 @@ cleanup() { [ -n "${BROKER_PID:-}" ] && kill "$BROKER_PID" 2>/dev/null || true; 
 trap cleanup EXIT
 
 echo "=== build + export the broker ==="
-( cd "$ROOT" && ./gradlew --quiet :org.eclipse.fennec.services.broker.rest:export.broker )
+( cd "$ROOT" && ./gradlew --quiet jar && ./gradlew --quiet :org.eclipse.fennec.services.broker.rest:export.broker )
 
 # Another broker on this port would answer instead of the one started here,
 # and the TCK would say something about that one.

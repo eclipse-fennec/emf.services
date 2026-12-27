@@ -24,10 +24,8 @@ import org.eclipse.fennec.services.ServiceReference;
  * and {@code getAllServiceReferences} calls to a {@code LookupBackend}.
  *
  * <p>An {@code InMemoryLookupBackend} ships with the core module and is
- * sufficient for a small catalog. A separate module
- * {@code org.eclipse.fennec.services.broker.lookup.lucene} provides a Lucene-indexed
- * backend for larger deployments; the broker picks it up via DS service
- * binding without code changes here.
+ * the only one there is. The interface is the seam for an index of
+ * another kind.
  *
  * <p>Implementations are responsible for:
  * <ul>

@@ -338,4 +338,53 @@ class JavaContractsTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("needs a version");
     }
+
+    interface Base<T> {
+        T get();
+    }
+
+    interface Narrowed extends Base<String> {
+        @Override
+        String get();
+    }
+
+    interface Left {
+        String name();
+    }
+
+    interface Right {
+        String name();
+    }
+
+    interface Both extends Left, Right {
+    }
+
+    interface Letters {
+        void put(char letter);
+    }
+
+    static class TimeoutException extends Exception {
+        private static final long serialVersionUID = 1L;
+    }
+
+    interface TwoTimeouts {
+        void first() throws TimeoutException;
+
+        void second() throws java.util.concurrent.TimeoutException;
+    }
+
+    @Test
+    void anInterfaceThatNarrowsOrJoinsOthersHasEachOperationOnce() {
+        assertThat(JavaContracts.contractOf(Narrowed.class, "1.0.0").getOperations()).singleElement()
+                .satisfies(get -> assertThat(get.getReturnValue().getType()).isEqualTo("string"));
+        assertThat(JavaContracts.contractOf(Both.class, "1.0.0").getOperations()).hasSize(1);
+    }
+
+    @Test
+    void whatAContractCannotSayIsRefused() {
+        assertThatThrownBy(() -> JavaContracts.contractOf(Letters.class, "1.0.0"))
+                .hasMessageContaining("no contract type for char");
+        assertThatThrownBy(() -> JavaContracts.contractOf(TwoTimeouts.class, "1.0.0"))
+                .hasMessageContaining("would be one error");
+    }
 }

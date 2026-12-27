@@ -16,6 +16,7 @@ package org.eclipse.fennec.services.invocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -91,5 +92,25 @@ class ServiceMethodsTest {
 		assertThatThrownBy(() -> ServiceMethods.call(failing, "x", Map.of()))
 				.isInstanceOf(InvocationTargetException.class)
 				.cause().hasMessage("boom");
+	}
+
+	public interface Sink<T> {
+		void put(T value);
+	}
+
+	public interface Numbers extends Sink<Long> {
+		@Override
+		void put(Long value);
+	}
+
+	/** The compiler adds a {@code put(Object)}, for which "5" would do. */
+	@Test
+	void theMethodTheInterfaceDeclaresIsFoundAndNotTheOneTheCompilerAdds() throws Exception {
+		Numbers numbers = value -> { };
+
+		Method put = ServiceMethods.require(numbers, "put", 1);
+
+		assertThat(put.isBridge()).isFalse();
+		assertThat(ServiceMethods.arguments(put, List.of("5"))).containsExactly(5L);
 	}
 }

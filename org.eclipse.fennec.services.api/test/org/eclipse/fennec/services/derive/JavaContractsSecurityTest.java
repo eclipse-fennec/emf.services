@@ -125,6 +125,90 @@ class JavaContractsSecurityTest {
 		assertThat(canonical).contains("payment-reader").contains("payment-writer");
 	}
 
+	// ---- interfaces that extend others ---------------------------------
+
+	interface ExtendsGuarded extends Payment {
+
+		String more();
+	}
+
+	@RolesAllowed("payment-reader")
+	interface SaysTheSame extends Payment {
+	}
+
+	@RolesAllowed("somebody-else")
+	interface SaysOtherwise extends Payment {
+	}
+
+	@PermitAll
+	interface Opens extends AnyCaller {
+	}
+
+	interface Decides extends SaysOtherwise {
+
+		@Override
+		@RolesAllowed("payment-writer")
+		double charge(double amount);
+
+		@Override
+		@RolesAllowed("payment-reader")
+		double getBalance(String account);
+
+		@Override
+		@PermitAll
+		String ping();
+	}
+
+	interface RepeatsWithoutAWord extends AnyCaller {
+
+		@Override
+		String whoAmI();
+	}
+
+	interface Typed<T> {
+
+		@RolesAllowed("typed")
+		void put(T value);
+	}
+
+	interface OfText extends Typed<String> {
+
+		@Override
+		void put(String value);
+	}
+
+	@Test
+	void aGuardedMethodStaysGuardedWhenItIsInherited() {
+		ServiceInterface contract = JavaContracts.contractOf(ExtendsGuarded.class, "1.0.0");
+
+		assertThat(contract.getSecurity()).isNull();
+		assertThat(operation(contract, "more").getSecurity()).isNull();
+		assertThat(operation(contract, "getBalance").getSecurity().getScopes()).containsExactly("payment-reader");
+		assertThat(operation(contract, "charge").getSecurity().getScopes()).containsExactly("payment-writer", "auditor");
+		assertThat(operation(contract, "ping").getSecurity().isAuthenticated()).isFalse();
+		assertThat(SecurityRequirements.demandsAuthentication(
+				operation(JavaContracts.contractOf(RepeatsWithoutAWord.class, "1.0.0"), "whoAmI"))).isTrue();
+		assertThat(operation(JavaContracts.contractOf(OfText.class, "1.0.0"), "put").getSecurity().getScopes())
+				.containsExactly("typed");
+	}
+
+	@Test
+	void annotationsThatContradictEachOtherAreRefused() {
+		for (Class<?> unclear : List.of(SaysOtherwise.class, Opens.class, SaysTheSame.class)) {
+			assertThatThrownBy(() -> JavaContracts.contractOf(unclear, "1.0.0"))
+					.isInstanceOf(IllegalArgumentException.class)
+					.hasMessageContaining("annotated differently").hasMessageContaining(unclear.getSimpleName());
+		}
+	}
+
+	@Test
+	void theMethodItselfDecidesBetweenThem() {
+		ServiceInterface contract = JavaContracts.contractOf(Decides.class, "1.0.0");
+
+		assertThat(operation(contract, "charge").getSecurity().getScopes()).containsExactly("payment-writer");
+		assertThat(operation(contract, "ping").getSecurity().isAuthenticated()).isFalse();
+	}
+
 	private static ServiceOperation operation(ServiceInterface contract, String name) {
 		return contract.getOperations().stream().filter(op -> name.equals(op.getName())).findFirst().orElseThrow();
 	}

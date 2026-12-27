@@ -85,7 +85,7 @@ describe('a list of primitive values (#361)', () => {
     expect(asDeclared(['1', '2'], 'long')).toEqual([1, 2]);
     expect(asDeclared(['true', 'false'], 'boolean')).toEqual([true, false]);
     expect(asDeclared(['a'], 'string')).toEqual(['a']);
-    expect(asDeclared('1', 'long')).toBe('1');
+    expect(asDeclared('1', 'long')).toBe(1);
   });
 
   it('carries null in its position (#362)', () => {

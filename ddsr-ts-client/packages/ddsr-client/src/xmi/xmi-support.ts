@@ -42,11 +42,18 @@ export function serializeToXmi(eObject: EObject, ...additionalRoots: EObject[]):
   const resourceSet = createResourceSet();
   const resource = new XMIResource(URI.createURI('temp://serialize.xmi'));
   resourceSet.getResources().push(resource);
-  resource.getContents().push(eObject);
-  for (const root of additionalRoots) {
-    resource.getContents().push(root);
+  const roots = [eObject, ...additionalRoots];
+  // The caller's objects are only borrowed: afterwards each says again
+  // what it said before. One left in this resource would count as owned
+  // in the next document it is referenced from, and be left out of it.
+  const owners = roots.map(root => (root.eContainer() ? null : root.eResource()));
+  try {
+    for (const root of roots) resource.getContents().push(root);
+    return resource.saveToString();
+  } finally {
+    roots.forEach((root, index) =>
+      (root as unknown as { eSetResource?: (resource: unknown) => void }).eSetResource?.(owners[index]));
   }
-  return resource.saveToString();
 }
 
 /**

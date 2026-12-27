@@ -23,6 +23,7 @@ import type {
   StringProperty,
 } from '@ddsr/model';
 import { DDSRFactory } from '@ddsr/model';
+import { exactInteger, literalOf } from './invocation/values.js';
 import { eClassName, toArray } from './internal/emf-util.js';
 
 const factory = DDSRFactory.eINSTANCE;
@@ -39,6 +40,12 @@ export type PropertyValue = string | number | boolean | string[];
 /** The broker-computed service-description fingerprint (D6/FR-P6). */
 export const FINGERPRINT_PROPERTY = 'ddsr.fingerprint';
 
+/**
+ * The value of a property along its type.
+ *
+ * @throws DdsrClientError for a whole number a JavaScript number cannot
+ *   hold exactly (beyond 2^53 - 1), rather than a rounded one
+ */
 export function propertyValue(property: Property): PropertyValue | undefined {
   const raw = (property as { value?: unknown }).value;
   switch (eClassName(property)) {
@@ -47,6 +54,7 @@ export function propertyValue(property: Property): PropertyValue | undefined {
     case 'IntProperty':
     case 'ShortProperty':
     case 'LongProperty':
+      return raw === undefined || raw === null || raw === '' ? 0 : exactInteger(raw, 'long');
     case 'DoubleProperty':
     case 'FloatProperty':
       return raw === undefined || raw === null || raw === '' ? 0 : Number(raw);
@@ -73,7 +81,14 @@ export function propertiesOf(holder: { properties?: unknown }): Map<string, Prop
   for (const property of toArray<Property>(holder.properties)) {
     const name = property.name;
     if (!name) continue;
-    const value = propertyValue(property);
+    let value: PropertyValue | undefined;
+    try {
+      value = propertyValue(property);
+    } catch {
+      // A whole number a JavaScript number cannot hold: its text, which
+      // is exact. One such property must not hide the others.
+      value = String((property as { value?: unknown }).value);
+    }
     if (value !== undefined) result.set(name, value);
   }
   return result;
@@ -101,10 +116,13 @@ export const props = {
     p.value = value;
     return p;
   },
-  long(name: string, value: number): LongProperty {
+  /** A 64-bit number; a `bigint` where a number does not hold it exactly. */
+  long(name: string, value: number | bigint): LongProperty {
     const p = factory.createLongProperty();
     p.name = name;
-    p.value = value;
+    // The generated model says number; the writer takes a bigint as well.
+    const exact = BigInt(literalOf(value, 'long'));
+    p.value = (Number.isSafeInteger(Number(exact)) ? Number(exact) : exact) as number;
     return p;
   },
   double(name: string, value: number): DoubleProperty {

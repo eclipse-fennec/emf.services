@@ -17,9 +17,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.fennec.services.Principal;
 import org.eclipse.fennec.services.ServiceEvent;
@@ -158,5 +161,57 @@ class BrokerEventsRestTest {
 		}
 		events.left("events", orders);
 		assertThat(sessionCalls).last().isEqualTo("consumerDisconnected orders");
+	}
+
+	@Test
+	void aStreamInTheNameOfAnotherSaysNothingAboutItsSession() {
+		BrokerEventsRest events = events();
+		Map<String, String> consumer = Map.of(BrokerEventsRest.CONSUMER_ID, "orders");
+
+		as("stranger", () -> events.joined("events", consumer));
+		assertThat(sessionCalls).isEmpty();
+		as("orders", () -> events.joined("events", consumer));
+		as("stranger", () -> events.left("events", consumer));
+		assertThat(sessionCalls).containsExactly("consumerConnected orders");
+
+		as("orders", () -> events.left("events", consumer));
+		assertThat(sessionCalls).containsExactly("consumerConnected orders", "consumerDisconnected orders");
+	}
+
+	private static void as(String subject, Runnable call) {
+		Principal caller = ServicesFactory.eINSTANCE.createPrincipal();
+		caller.setSubject(subject);
+		CallPrincipal.set(caller);
+		try {
+			call.run();
+		} finally {
+			CallPrincipal.clear();
+		}
+	}
+
+	@Test
+	void aStreamThatComesWhileTheLastOneGoesIsReportedAfterIt() throws InterruptedException {
+		BrokerEventsRest events = new BrokerEventsRest();
+		Map<String, String> consumer = Map.of(BrokerEventsRest.CONSUMER_ID, "orders");
+		List<String> reported = Collections.synchronizedList(new ArrayList<>());
+		CountDownLatch connected = new CountDownLatch(2);
+		Thread comes = new Thread(() -> events.joined("events", consumer));
+		events.setSessions((BrokerSessions) Proxy.newProxyInstance(getClass().getClassLoader(),
+				new Class<?>[] { BrokerSessions.class }, (proxy, method, args) -> {
+					if ("consumerDisconnected".equals(method.getName())) {
+						comes.start();
+						// Room for the other to overtake, if it can.
+						connected.await(200, TimeUnit.MILLISECONDS);
+					}
+					reported.add(method.getName());
+					connected.countDown();
+					return null;
+				}));
+		events.joined("events", consumer);
+
+		events.left("events", consumer);
+		comes.join();
+
+		assertThat(reported).containsExactly("consumerConnected", "consumerDisconnected", "consumerConnected");
 	}
 }

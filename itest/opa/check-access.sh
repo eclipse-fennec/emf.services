@@ -57,7 +57,10 @@ total=0
 failed=0
 cases=""
 started=$(date +%s.%N)
-while IFS=$'\t' read -r id caller method target expect check why; do
+# A tab is white space for read, which takes two in a row for one and so
+# drops an empty column; the unit separator is not. The last row may lack
+# its newline.
+while IFS=$'\037' read -r id caller method target expect check why || [ -n "$id" ]; do
   [ -z "$id" ] && continue
   case "$id" in \#*) continue ;; esac
   total=$((total + 1))
@@ -84,7 +87,18 @@ while IFS=$'\t' read -r id caller method target expect check why; do
   body=$(cat "$SESSION.body" 2>/dev/null || true)
 
   problem=""
-  case "$expect" in
+  # A row that cannot fail is a mistake in the row, and it fails.
+  case "$caller" in
+    none | header:?* | forged:?*) ;;
+    client:?*) [ -n "$(token "${caller#client:}")" ] || problem="no token for ${caller#client:}" ;;
+    *) problem="unknown caller '$caller'" ;;
+  esac
+  case "$check" in
+    "" | refs=[0-9]* | has:?* | lacks:?*) ;;
+    *) problem="unknown check '$check'" ;;
+  esac
+  [ -n "$why" ] || problem="the row does not say what it stands for"
+  [ -n "$problem" ] || case "$expect" in
     !*) [ "$status" = "${expect#!}" ] && problem="answered $status, which it must not" ;;
     ?xx) [ "${status:0:1}" = "${expect:0:1}" ] || problem="answered $status, expected $expect" ;;
     *) [ "$status" = "$expect" ] || problem="answered $status, expected $expect" ;;
@@ -111,7 +125,7 @@ while IFS=$'\t' read -r id caller method target expect check why; do
     cases+="      <failure message=\"$(xml "$problem")\">$(xml "$detail")</failure>"$'\n'
     cases+="    </testcase>"$'\n'
   fi
-done <"$MATRIX"
+done < <(tr '\t' '\037' <"$MATRIX")
 
 took=$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN { printf "%.3f", b - a }')
 {
@@ -124,4 +138,5 @@ took=$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN { printf "%.3f", b - a }
 } >"$REPORT"
 
 echo "  $((total - failed))/$total access checks hold — report: $REPORT"
-[ "$failed" -eq 0 ]
+[ "$total" -gt 0 ] || echo "  ✗ $MATRIX holds no row" >&2
+[ "$total" -gt 0 ] && [ "$failed" -eq 0 ]

@@ -22,8 +22,15 @@ jobs:
   verify:
     uses: eclipse-fennec/.github/.github/workflows/reusable-verify.yml@5b25efac2c99c0f88252d1a45302b8a1ae5876ce # v1.4.0
 
+  # The harness in both forms and the RSA TCK, on the very commit that is
+  # released. What they find cannot be taken back once it is on Central.
+  harness:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/harness.yml
+
   release:
-    needs: verify
+    needs: [verify, harness]
     uses: eclipse-fennec/.github/.github/workflows/reusable-release.yml@5b25efac2c99c0f88252d1a45302b8a1ae5876ce # v1.4.0
     with:
       do-release: true
@@ -38,6 +45,13 @@ jobs:
         org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar
         org.eclipse.fennec.services.broker.rest/generated/org.eclipse.fennec.services.broker.rest.jar
     secrets: inherit
+
+  # Fails the run when Central refused an upload, which bnd only logs (#261).
+  uploads:
+    needs: release
+    permissions:
+      actions: read
+    uses: ./.github/workflows/uploads.yml
 
   docs:
     needs: release

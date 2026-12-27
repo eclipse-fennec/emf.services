@@ -1,0 +1,13 @@
+# Dependencies that Eclipse Dash reports as "restricted" and that wait for
+# their IP review: group/artifact, one per line. A release needs this list
+# empty (docs/DEPLOYMENT.md, "What blocks a release").
+biz.aQute/biz.aQute.gogo.commands.provider
+org.apache.felix/org.apache.felix.configadmin
+org.apache.felix/org.apache.felix.http.jetty12
+org.geckoprojects.messaging/org.gecko.messaging.amqp
+org.geckoprojects.messaging/org.gecko.messaging.api
+org.geckoprojects.messaging/org.gecko.messaging.core
+org.geckoprojects.messaging/org.gecko.messaging.mqtt
+org.geckoprojects.messaging/org.gecko.messaging.mqtt3
+org.geckoprojects.paho/org.eclipse.paho.client.mqttv3
+org.geckoprojects.paho/org.eclipse.paho.mqttv5.client

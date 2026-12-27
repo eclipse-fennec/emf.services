@@ -38,3 +38,21 @@ updates:
       # `overrides` in package.json instead, which keeps mermaid on 11.
       - dependency-name: "mermaid"
         update-types: ["version-update:semver-major"]
+
+  # The TypeScript track (pnpm workspace).
+  - package-ecosystem: "npm"
+    directory: "/ddsr-ts-client"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+
+  # The base image of the broker.
+  - package-ecosystem: "docker"
+    directory: "/docker/broker"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"

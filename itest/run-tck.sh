@@ -32,6 +32,13 @@ trap cleanup EXIT
 echo "=== build + export the broker ==="
 ( cd "$ROOT" && ./gradlew --quiet :org.eclipse.fennec.services.broker.rest:export.broker )
 
+# Another broker on this port would answer instead of the one started here,
+# and the TCK would say something about that one.
+if (exec 3<>/dev/tcp/127.0.0.1/8887) 2>/dev/null; then
+  echo "port 8887 is in use; the broker of the TCK needs it" >&2
+  exit 1
+fi
+
 echo "=== start the broker ==="
 ( cd "$WORK/broker" && exec java -Dgosh.args=--nointeractive -jar "$BROKER_JAR" ) >"$WORK/broker.log" 2>&1 &
 BROKER_PID=$!

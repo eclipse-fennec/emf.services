@@ -571,6 +571,18 @@ admin only does as it is told. Three of them ship:
   framework is waiting for, and imports those
 - `ImportWhatIsDiscovered` — imports every endpoint discovery reports
 
+Not every interface somebody waits for can be somebody else's service.
+Interfaces of the platform (`org.osgi`, `org.eclipse.emf`, `jakarta`,
+`javax` and the like) and of this project's own parts
+(`org.eclipse.fennec.services`, `…conditions`, `…tags`) are never looked
+up at the broker and never imported from a description. What remains are
+the interfaces of applications, the examples, and
+`org.eclipse.fennec.conditions.client.api`. The references to services
+that check a caller or hold a credential refuse an imported service on
+their own as well; a component of yours that binds a `JwtVerifier`, a
+`TokenVerifier` or a `TokenSupplier` should do the same, with
+`target = LocalServices.TARGET`.
+
 A service that asks to be exported before any admin exists is not
 lost: when an admin arrives, it is offered everything that has been
 waiting. The same holds for endpoints discovery reported early. That

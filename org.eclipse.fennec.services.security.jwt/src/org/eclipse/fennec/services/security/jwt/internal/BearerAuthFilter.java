@@ -16,6 +16,7 @@ import java.security.Principal;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
 import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
@@ -65,7 +66,7 @@ public class BearerAuthFilter implements ContainerRequestFilter, ContainerRespon
 	private static final Logger LOG = Logger.getLogger(BearerAuthFilter.class.getName());
 	private static final String BEARER = "Bearer ";
 
-	@Reference
+	@Reference(target = LocalServices.TARGET)
 	JwtVerifier verifier;
 
 	@Override

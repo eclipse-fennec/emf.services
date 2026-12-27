@@ -77,20 +77,6 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 	/** {@code (ddsr.contract=Name)} inside a filter, when a listener says so. */
 	private static final Pattern CONTRACT = Pattern.compile("\\(" + RsaProperties.CONTRACT + "=([^)*]+)\\)");
 
-	/**
-	 * Interfaces that are never remote, however many listeners wait for
-	 * them. Framework and specification services are this framework's
-	 * own by definition, and the broker's own API is what discovery runs
-	 * over — importing a proxy of it beside the client's HTTP proxy would
-	 * give the SDK two of everything. The first run of this component
-	 * did exactly that.
-	 */
-	private static final List<String> NEVER_REMOTE = List.of(
-			"org.osgi.",
-			"org.apache.felix.",
-			"org.eclipse.fennec.services.broker.core.",
-			"org.eclipse.fennec.services.client.",
-			"org.eclipse.fennec.services.rsa.");
 
 	/**
 	 * Every admin in the framework.
@@ -189,7 +175,7 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			Matcher interfaces = OBJECT_CLASS.matcher(listener.getFilter());
 			while (interfaces.find()) {
 				String interfaceName = interfaces.group(1);
-				if (NEVER_REMOTE.stream().anyMatch(interfaceName::startsWith)) {
+				if (!RemoteInterfaces.mayBeRemote(interfaceName)) {
 					continue;
 				}
 				// The increment belongs with the lookup, not after it: the

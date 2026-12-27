@@ -13,6 +13,7 @@
 package org.eclipse.fennec.services.security.jwt.internal;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
 import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.osgi.service.component.annotations.Component;
@@ -51,7 +52,7 @@ import jakarta.ws.rs.container.PreMatching;
 @Priority(Priorities.AUTHENTICATION)
 public class OptionalBearerAuthFilter implements ContainerRequestFilter, ContainerResponseFilter {
 
-	@Reference
+	@Reference(target = LocalServices.TARGET)
 	JwtVerifier verifier;
 
 	@Override

@@ -11,6 +11,7 @@ package org.eclipse.fennec.services.m2t.example;
 
 import jakarta.ws.rs.Path;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.ws.rs.core.GenericEntity;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PathParam;
@@ -88,7 +89,7 @@ public class PersonDirectoryRestResource {
 			List<Person> result = service.list(offset, limit);
 			return result == null || result.isEmpty()
 					? Response.noContent().build()
-					: Response.ok(result).build();
+					: Response.ok(new GenericEntity<List<Person>>(result) { }).build();
 		} catch (RuntimeException failure) {
 			return Response.serverError().entity(failure.getMessage()).build();
 		}

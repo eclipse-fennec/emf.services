@@ -20,6 +20,7 @@ import java.util.List;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyReader;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
+import org.eclipse.fennec.services.xmi.codec.jakartars.XmiListMessageBodyWriter;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyWriter;
 import org.osgi.framework.BundleContext;
@@ -36,7 +37,7 @@ import jakarta.ws.rs.ext.MessageBodyReader;
 import jakarta.ws.rs.ext.MessageBodyWriter;
 
 /**
- * Registers the four XMI providers as Jakarta REST whiteboard extensions
+ * Registers the XMI providers as Jakarta REST whiteboard extensions
  * (#381), for resources the whiteboard serves directly. The providers
  * themselves are plain classes, so that a node that only calls needs no
  * whiteboard; this component is the one place that says it wants one.
@@ -58,6 +59,7 @@ public final class XmiExtensions {
 		register(context, MessageBodyWriter.class, new XmiBundleMessageBodyWriter(rsObjects), "ddsr-xmi-bundle-writer");
 		register(context, MessageBodyReader.class, new XmiMessageBodyReader(rsObjects), "ddsr-xmi-reader");
 		register(context, MessageBodyWriter.class, new XmiMessageBodyWriter(rsObjects), "ddsr-xmi-writer");
+		register(context, MessageBodyWriter.class, new XmiListMessageBodyWriter(rsObjects), "ddsr-xmi-list-writer");
 	}
 
 	private <T> void register(BundleContext context, Class<T> type, T provider, String name) {

@@ -57,6 +57,14 @@ export const REPLY_ERROR = 'replyerror';
  */
 export const SESSION_CREDIT = 'replysessioncredit';
 /**
+ * The application messages the other side may have sent in all since the
+ * session began. Unlike the increment above it repairs itself: a message
+ * that was lost or came twice changes nothing once the next one is there,
+ * and a `ping` carries it too. On an `open` it is 0 and only says that
+ * this end knows totals; a value of 0 or less never sets a limit.
+ */
+export const SESSION_GRANTED = 'replysessiongranted';
+/**
  * Of the last message of a session its responder ended with a reason of
  * the application (org.gecko.messaging#32): the reason. The requester
  * delivers the message and then fails the session with that reason.
@@ -75,11 +83,15 @@ export const SESSION_COUNT = 'replysessioncount';
 export const SESSION_REPLY_PREFIX = 'osgi/messaging/reply';
 
 export const DEFAULT_LEASE_MS = 10_000;
+const DEFAULT_WINDOW = 256;
 const MIN_LEASE_MS = 1_000;
 const MAX_LEASE_MS = 300_000;
 
 /** The type of the control messages this side writes; the messaging library reads none. */
 const CONTROL_TYPE = 'org.eclipse.fennec.services.session';
+
+/** What a requester is granted for messages of its own. */
+const REQUESTER_WINDOW = DEFAULT_WINDOW;
 
 export type SessionKind = 'open' | 'accept' | 'ready' | 'credit' | 'ping' | 'close';
 
@@ -109,6 +121,8 @@ export interface SessionMessage {
   lease?: number;
   /** The credit a `ready` or `credit` grants. */
   credit?: number;
+  /** What was granted in all; 0 where the message names no limit, absent from an older end. */
+  granted?: number;
   /** The values the responder sent, on its `close`; absent from an older one. */
   count?: number;
   /** The reason a responder ended the session with, on its last message. */
@@ -122,7 +136,10 @@ export function readSessionMessage(payload: Uint8Array): SessionMessage {
   const lease = extensions[SESSION_LEASE] !== undefined ? Number(extensions[SESSION_LEASE]) : undefined;
   const credit = extensions[SESSION_CREDIT] !== undefined ? Number(extensions[SESSION_CREDIT]) : undefined;
   const count = extensions[SESSION_COUNT] !== undefined ? Number(extensions[SESSION_COUNT]) : undefined;
+  const granted = extensions[SESSION_GRANTED];
   return {
+    granted: granted !== undefined && /^-?\d+$/.test(granted.trim())
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number(granted))) : undefined,
     count: count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined,
     credit: credit !== undefined && Number.isFinite(credit) && credit > 0 ? Math.floor(credit) : undefined,
     reason: extensions[SESSION_REASON],
@@ -155,7 +172,7 @@ export interface StreamBuffer {
   policy?: OverflowPolicy;
 }
 
-export const DEFAULT_STREAM_BUFFER: Required<StreamBuffer> = { size: 256, policy: 'FAIL' };
+export const DEFAULT_STREAM_BUFFER: Required<StreamBuffer> = { size: DEFAULT_WINDOW, policy: 'FAIL' };
 
 /** A queue with a bound and a rule for what does not fit. */
 export class BoundedQueue<T> {
@@ -282,18 +299,31 @@ async function* sessionMessages(session: RequestedSession, reader: { leave: () =
       .catch(() => undefined);
   };
   // The responder sends no more than this side can hold: the buffer when
-  // it fails on overflow, nothing when the latest wins anyway - as the
+  // it fails on overflow, no limit when the latest wins anyway - as the
   // messaging library grants it.
-  const credit = buffer.policy === 'FAIL' ? buffer.size : 0;
+  const window = buffer.policy === 'FAIL' ? buffer.size : 0;
+  let knowsTotals = false;
   let taken = 0;
+  // `taken` when the total was last told, and when the last increment was.
+  let toldAt = 0;
+  let incrementedAt = 0;
+  /** What a `ready`, `credit` or `ping` says about the credit. */
+  const grants = (kind: 'ready' | 'credit' | 'ping'): Record<string, string> => {
+    if (window === 0) return {};
+    toldAt = taken;
+    const total = { [SESSION_GRANTED]: String(window + taken) };
+    if (kind === 'ping') return total;
+    const increment = kind === 'ready' ? window : taken - incrementedAt;
+    incrementedAt = taken;
+    return { ...total, [SESSION_CREDIT]: String(increment) };
+  };
   const took = (): void => {
-    if (credit === 0) return;
+    if (window === 0) return;
     taken++;
-    if (taken >= Math.max(1, Math.floor(credit / 2))) {
-      const n = taken;
-      taken = 0;
-      if (!ended) sendControl('credit', { [SESSION_CREDIT]: String(n) });
-    }
+    // A responder that knows no totals learned nothing from a ping: for
+    // it only the increments count, or it would wait for one for ever.
+    const since = taken - (knowsTotals ? toldAt : incrementedAt);
+    if (since >= Math.max(1, Math.floor(window / 2)) && !ended) sendControl('credit', grants('credit'));
   };
 
   reader.leave = () => end();
@@ -343,6 +373,7 @@ async function* sessionMessages(session: RequestedSession, reader: { leave: () =
           return;
         }
         sendChannel = message.channel;
+        knowsTotals = message.granted !== undefined;
         // A longer one than the messaging library grants is no lease.
         if (message.lease) lease = Math.min(MAX_LEASE_MS, message.lease);
         arrived.notify();
@@ -390,7 +421,7 @@ async function* sessionMessages(session: RequestedSession, reader: { leave: () =
     if (early?.error) throw early.error;
     if (early) return;
 
-    sendControl('ready', credit > 0 ? { [SESSION_CREDIT]: String(credit) } : {});
+    sendControl('ready', grants('ready'));
     const period = Math.max(1, Math.floor(lease / 3));
     keeper = setInterval(() => {
       const now = Date.now();
@@ -400,7 +431,7 @@ async function* sessionMessages(session: RequestedSession, reader: { leave: () =
           : `${session.describe}: nothing from the provider within the lease of ${lease}ms`));
         return;
       }
-      if (now - lastSent >= period) sendControl('ping');
+      if (now - lastSent >= period) sendControl('ping', grants('ping'));
     }, period);
     keeper.unref?.();
 
@@ -434,6 +465,8 @@ export interface RespondedSession {
   replyTo: string;
   /** The lease the requester asked for. */
   askedLease?: number;
+  /** Whether the `open` said that the requester knows totals; only then is it granted and held to one. */
+  knowsTotals?: boolean;
   owner: string;
   /**
    * Where this side listens for the requester's messages: below the
@@ -479,17 +512,23 @@ export async function respondSession(session: RespondedSession): Promise<void> {
   let sent = 0;
   let iterator: AsyncIterator<unknown> | undefined;
   let keeper: ReturnType<typeof setInterval> | undefined;
-  // The requester's credit, once it granted any: messages it may still
-  // receive. A requester that grants none gets as fast as this side goes.
-  let credited = false;
-  let credit = 0;
+  // The messages the requester may have been sent in all, once it granted
+  // any. A requester that grants none gets as fast as this side goes.
+  let limit: number | undefined;
   const granted = new Signal();
-  const grant = (n: number | undefined): void => {
-    if (!n) return;
-    credited = true;
-    credit += Math.min(n, 1 << 20);
+  const grant = (message: SessionMessage): void => {
+    if (message.granted !== undefined) {
+      if (message.granted > 0) limit = Math.max(limit ?? 0, message.granted);
+    } else if (message.credit) {
+      // An older end: more, on top of what it granted before.
+      limit = Math.min(Number.MAX_SAFE_INTEGER, (limit ?? 0) + message.credit);
+    }
     granted.notify();
   };
+  // The other direction: what the requester may send. Nothing here takes
+  // its messages yet (#248), so the first grant is all there is.
+  const window: Record<string, string> = session.knowsTotals ? { [SESSION_GRANTED]: String(REQUESTER_WINDOW) } : {};
+  let received = 0;
 
   const publish = async (payload: Uint8Array, to = session.replyTo): Promise<void> => {
     lastSent = Date.now();
@@ -521,16 +560,15 @@ export async function respondSession(session: RespondedSession): Promise<void> {
       // The requester may have left while the service was asked.
       if (ended) stop(iterator, session.log);
       while (!ended) {
-        if (credited) {
+        if (limit !== undefined) {
           // Holds the handler back while the requester is behind.
-          while (credit <= 0 && !ended) {
+          while (sent >= limit && !ended) {
             let timer: ReturnType<typeof setTimeout> | undefined;
             await Promise.race([granted.wait(),
               new Promise<void>(resolve => { timer = setTimeout(resolve, Math.max(1, Math.floor(lease / 3))); })]);
             clearTimeout(timer);
           }
           if (ended) break;
-          credit--;
         }
         const next = await iterator.next();
         if (next.done || ended) break;
@@ -561,17 +599,24 @@ export async function respondSession(session: RespondedSession): Promise<void> {
     }
     if (message.correlationId !== id) return;
     lastSeen = Date.now();
-    if (message.kind === 'credit') {
-      grant(message.credit);
+    if (message.kind === 'credit' || message.kind === 'ping') {
+      grant(message);
     } else if (message.kind === 'ready' && !started) {
       started = true;
-      grant(message.credit);
+      grant(message);
       void run();
     } else if (message.kind === 'close') {
       // The requester left: nothing more to tell it.
       void end(false);
     }
-    // A message of the requester's own: a stream argument, not carried yet (#248).
+    // A message of the requester's own: a stream argument, not carried
+    // yet (#248). One with a reason is its last and does not count.
+    if (session.knowsTotals && message.kind === undefined && message.reason === undefined
+        && ++received > REQUESTER_WINDOW && !ended) {
+      session.log(`session ${id}: the requester sent more than the ${REQUESTER_WINDOW} messages granted; ended`);
+      void control('close', { [REPLY_ERROR]: 'more messages than granted' });
+      void end(false);
+    }
   });
   session.stopped?.addEventListener('abort', broken);
   try {
@@ -589,8 +634,8 @@ export async function respondSession(session: RespondedSession): Promise<void> {
       void end(false);
       return;
     }
-    if (now - lastSent >= period) void control('ping');
+    if (now - lastSent >= period) void control('ping', window);
   }, period);
   keeper.unref?.();
-  await control('accept', { [SESSION_CHANNEL]: channel, [SESSION_LEASE]: String(lease) });
+  await control('accept', { [SESSION_CHANNEL]: channel, [SESSION_LEASE]: String(lease), ...window });
 }

@@ -45,7 +45,7 @@ import {
 import { DEFAULT_CONNECT_TIMEOUT_MS } from './amqp-client.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
 import { endConnection, shown } from './limits.js';
-import { BoundedQueue, DEFAULT_STREAM_BUFFER, SESSION, SESSION_LEASE, requestSession } from './messaging-session.js';
+import { BoundedQueue, DEFAULT_STREAM_BUFFER, SESSION, SESSION_GRANTED, SESSION_LEASE, requestSession } from './messaging-session.js';
 import type { StreamBuffer } from './messaging-session.js';
 
 export interface MqttFlavorPluginOptions {
@@ -251,7 +251,8 @@ export class MqttFlavorPlugin implements FlavorPlugin {
         leaseMs: this.options.sessionLeaseMs,
         buffer: this.options.streamBuffer,
         open: (sessionId, replyChannel, lease) => encodeRequest(operation, params, replyChannel, source, mqttOp,
-          { ...carrying, [CE_EXTENSION_CORRELATION_ID]: sessionId, [SESSION]: 'open', [SESSION_LEASE]: String(lease) })
+          { ...carrying, [CE_EXTENSION_CORRELATION_ID]: sessionId, [SESSION]: 'open', [SESSION_LEASE]: String(lease),
+            [SESSION_GRANTED]: '0' })
           .payload,
         register: (sessionId, deliver, fail) => { 
           this.waiting.set(sessionId, { deliver, fail });

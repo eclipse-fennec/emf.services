@@ -518,14 +518,31 @@ in either direction.
 
 | Step | From | To | Envelope |
 | --- | --- | --- | --- |
-| open | caller | the operation's request channel | the call (`invoke`, its `ServiceInvocation` as the document), `correlationid` = the session id, `replyto` = the caller's session channel, `replysession` = `open`, `replysessionlease` = the lease asked for |
-| accept | provider | `replyto` | `replysession` = `accept`, `replysessionchannel` = the provider's session channel, `replysessionlease` = the lease granted (1 s to 5 min) |
+| open | caller | the operation's request channel | the call (`invoke`, its `ServiceInvocation` as the document), `correlationid` = the session id, `replyto` = the caller's session channel, `replysession` = `open`, `replysessionlease` = the lease asked for, `replysessiongranted` = `0`: this end knows totals |
+| accept | provider | `replyto` | `replysession` = `accept`, `replysessionchannel` = the provider's session channel, `replysessionlease` = the lease granted (1 s to 5 min), `replysessiongranted` = the messages the caller may send, if the `open` carried it |
 | ready | caller | `replysessionchannel` | `replysession` = `ready`, `replysessioncredit` = the values the caller can hold; the provider starts sending |
 | credit | caller | `replysessionchannel` | `replysession` = `credit`, `replysessioncredit` = as many more as the caller's application took |
 | a value | provider | `replyto` | `invoke.reply`, `correlationid` = the session id, a `ServiceInvocationResult` holding that one value |
 | a failure | provider | `replyto` | the same, holding the `Diagnostic`, its `code` as for a single answer, and `replysessionreason` = `declared:<code>` or `failed`; the caller delivers it, ends the session with that reason and sends `close` |
 | ping | either | the other's channel | `replysession` = `ping`, when it has sent nothing for a third of the lease |
 | close | either | the other's channel | `replysession` = `close`; from the provider after the last value, with `replysessioncount` = the values it sent; from the caller when it leaves |
+
+The credit is told twice. `replysessioncredit` is an increment: what the
+caller's application took since the last `ready` or `credit`.
+`replysessiongranted` is the total: how many values the provider may
+have sent since the session began. `ready` and `credit` carry both, a
+`ping` the total only. A provider that finds the total goes by it, takes
+the highest it was told and ignores the increment beside it, so a credit
+message that was lost or came twice is put right by the next message. A
+value of 0 or less in either sets no limit.
+
+Older ends know the increments only, and both work together: a provider
+adds up the increments of a caller that names no total, and grants and
+checks nothing in the other direction unless the `open` carried
+`replysessiongranted`. A caller whose provider's `accept` names no total
+counts its next `credit` from the last increment and not from the last
+ping, since that provider learns nothing from a ping. A caller that keeps
+only the latest value grants nothing, in none of its messages.
 
 Every message of the session carries its id as `correlationid`, and
 every message renews the lease. A side that hears nothing for a lease

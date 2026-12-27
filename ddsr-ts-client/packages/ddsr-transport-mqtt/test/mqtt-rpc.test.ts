@@ -650,6 +650,9 @@ describe('a stream a service returns travels over the messaging broker', () => {
       const kind = message.extensions.replysession ?? (message.type.endsWith('invoke.reply') ? 'value' : 'call');
       seen.push(kind);
       topics[kind] = topic;
+      // The sign of an end that knows totals, and no limit by itself.
+      if (kind === 'open') expect(message.extensions.replysessiongranted).toBe('0');
+      if (kind === 'accept') expect(message.extensions.replysessiongranted).toBe('256');
       if (kind === 'close') counts.push(message.extensions.replysessioncount);
     });
     const server = new MqttOperationServer(flavor, { count: () => upTo(2) }, { clientFactory, log: () => undefined });
@@ -765,7 +768,9 @@ describe('a stream a service returns travels over the messaging broker', () => {
     const credits: string[] = [];
     broker.onPublish((_topic, payload) => {
       const extensions = readStructured(payload).attributes.extensions;
-      if (extensions.replysessioncredit) credits.push(`${extensions.replysession}:${extensions.replysessioncredit}`);
+      if (extensions.replysessioncredit) {
+        credits.push(`${extensions.replysession}:${extensions.replysessioncredit}:${extensions.replysessiongranted}`);
+      }
     });
     const plugin = new MqttFlavorPlugin({ clientFactory, log: () => undefined, streamBuffer: { size: 4 } });
 
@@ -777,8 +782,9 @@ describe('a stream a service returns travels over the messaging broker', () => {
     }
 
     expect(seen).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-    expect(credits[0]).toBe('ready:4');
-    expect(credits.slice(1).every(grant => grant === 'credit:2')).toBe(true);
+    // The increment, and what was granted in all.
+    expect(credits[0]).toBe('ready:4:4');
+    expect(credits.slice(1, 4)).toEqual(['credit:2:6', 'credit:2:8', 'credit:2:10']);
     expect(mostAhead).toBeLessThanOrEqual(5);
     await plugin.close();
     await server.stop();

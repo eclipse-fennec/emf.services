@@ -85,6 +85,10 @@ public final class RemoteCondition {
 				properties.put(name.substring(PROPERTIES.length()), value);
 			}
 		});
+		Object node = configured.get(FennecNode.PROPERTY);
+		if (node != null) {
+			properties.put(FennecNode.PROPERTY, node);
+		}
 		this.local = new LocalCondition(context, id, FennecNode.of(configured), properties);
 		boolean own = config.match_all().length > 0 || config.match_none().length > 0;
 		local.follows(own ? conditions.declare(definition(config), local) : conditions.watch(id, local));

@@ -21,6 +21,10 @@ import java.util.ArrayList;
 import java.util.Dictionary;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.fennec.conditions.ConditionDefinition;
 import org.eclipse.fennec.conditions.ConditionState;
@@ -96,6 +100,46 @@ class RemoteConditionTest {
 		listener.changed(state(true));
 		assertThat(registered).as("what arrives after the end counts for nothing").isEmpty();
 		assertThat(watched).isNull();
+	}
+
+	@Test
+	void theConditionSaysWhichNodeItBelongsTo() {
+		component(Map.of("condition.id", "shop", "fennec.node", "office"));
+		listener.changed(state(true));
+
+		assertThat(registered).singleElement()
+				.satisfies(properties -> assertThat(properties.get("fennec.node")).isEqualTo("office"));
+	}
+
+	@Test
+	void whatIsActivatedByAConditionCanWaitForItsEnd() throws Exception {
+		AtomicReference<LocalCondition> condition = new AtomicReference<>();
+		AtomicBoolean ended = new AtomicBoolean();
+		AtomicInteger there = new AtomicInteger();
+		BundleContext framework = fake(BundleContext.class, (operation, args) -> {
+			there.incrementAndGet();
+			// A component that is activated and waits for another thread, which takes the condition away.
+			Thread closing = new Thread(() -> {
+				condition.get().close();
+				ended.set(true);
+			});
+			closing.start();
+			try {
+				closing.join(TimeUnit.SECONDS.toMillis(10));
+			} catch (InterruptedException interrupted) {
+				throw new IllegalStateException(interrupted);
+			}
+			return fake(ServiceRegistration.class, (what, none) -> {
+				there.decrementAndGet();
+				return null;
+			});
+		});
+		condition.set(new LocalCondition(framework, "shop", null, Map.of()));
+
+		condition.get().changed(state(true));
+
+		assertThat(ended).as("closing came through").isTrue();
+		assertThat(there).as("and the condition is gone").hasValue(0);
 	}
 
 	@Test

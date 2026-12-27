@@ -25,8 +25,11 @@ import java.util.logging.Logger;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
+import org.eclipse.emf.ecore.xmi.impl.URIHandlerImpl;
 
 /**
  * What a {@link ModelSource} does with a package it reads from somewhere
@@ -135,12 +138,33 @@ public final class PinnedModels {
 	 * The Ecore document of a package, written as a copy under its nsURI:
 	 * the references inside it become fragments of that one document, and
 	 * whoever reads it computes the fingerprint computed here.
+	 *
+	 * <p>A reference into another package is written with that package's
+	 * full nsURI, never relative to this one (#374): EMF would write
+	 * {@code ../../types/1.0#//Uint16} for a package on the same host, and
+	 * whoever reads the document under another URI would look elsewhere.
 	 */
 	public static byte[] ecoreOf(EPackage ePackage) throws IOException {
 		Resource resource = new EcoreResourceFactoryImpl().createResource(URI.createURI(ePackage.getNsURI()));
+		// the handler of a resource is told the document's URI only in a set
+		new ResourceSetImpl().getResources().add(resource);
 		resource.getContents().add(EcoreUtil.copy(ePackage));
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		resource.save(bytes, Map.of());
+		resource.save(bytes, Map.of(XMLResource.OPTION_URI_HANDLER, new Absolute()));
 		return bytes.toByteArray();
+	}
+
+	/**
+	 * A reference inside the document as its fragment, every other one as
+	 * it is: nothing relative to the document's URI.
+	 */
+	private static final class Absolute extends URIHandlerImpl {
+		@Override
+		public URI deresolve(URI uri) {
+			if (baseURI != null && uri.hasFragment() && uri.trimFragment().equals(baseURI)) {
+				return URI.createURI("#" + uri.fragment());
+			}
+			return uri;
+		}
 	}
 }

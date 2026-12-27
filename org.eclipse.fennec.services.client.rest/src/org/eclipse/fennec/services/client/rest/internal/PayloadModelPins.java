@@ -13,9 +13,7 @@
 
 package org.eclipse.fennec.services.client.rest.internal;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -23,14 +21,9 @@ import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
-import org.eclipse.emf.ecore.xmi.impl.URIHandlerImpl;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.models.ContractPins;
+import org.eclipse.fennec.services.models.PinnedModels;
 
 /**
  * A provider's half of payload models (#256): before a contract goes to
@@ -119,11 +112,6 @@ final class PayloadModelPins {
 	 * different from the generated fingerprint.
 	 */
 	static byte[] ecoreOf(EPackage ePackage) throws IOException {
-		Resource resource = new EcoreResourceFactoryImpl().createResource(URI.createURI(ePackage.getNsURI()));
-		new ResourceSetImpl().getResources().add(resource);
-		resource.getContents().add(EcoreUtil.copy(ePackage));
-		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		resource.save(out, Map.of(XMLResource.OPTION_URI_HANDLER, new Absolute()));
-		return out.toByteArray();
+		return PinnedModels.ecoreOf(ePackage);
 	}
 }

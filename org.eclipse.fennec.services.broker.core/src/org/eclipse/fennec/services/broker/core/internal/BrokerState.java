@@ -31,9 +31,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.RegistryKind;
 import org.eclipse.fennec.services.RemoteServiceRegistry;
@@ -44,6 +42,7 @@ import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
+import org.eclipse.fennec.services.xmi.codec.ConfinedResourceSet;
 
 /**
  * What every part of the broker shares: the registry model, the lock
@@ -105,15 +104,13 @@ final class BrokerState {
 		this.snapshotPath = snapshotPath != null ? snapshotPath : Paths.get(DEFAULT_SNAPSHOT_PATH);
 		this.domain = domain == null || domain.isBlank() ? null : domain.trim();
 
-		// EMF setup: register the DDSR package and an XMI resource factory
-		// for the .xmi extension. This has to work both in OSGi (where
-		// emf.osgi may have registered already) and in plain Java tests.
+		// EMF setup: register the DDSR package. This has to work both in
+		// OSGi (where emf.osgi may have registered already) and in plain
+		// Java tests. The set opens the snapshot and nothing else: what it
+		// holds came from providers, and so did every reference in it.
 		ServicesPackage.eINSTANCE.eClass();
-		this.resourceSet = new ResourceSetImpl();
-		resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
-				.put("xmi", new XMIResourceFactoryImpl());
-
 		URI uri = URI.createFileURI(this.snapshotPath.toAbsolutePath().toString());
+		this.resourceSet = new ConfinedResourceSet(uri);
 		Resource loaded = null;
 		if (Files.isRegularFile(this.snapshotPath)) {
 			try {

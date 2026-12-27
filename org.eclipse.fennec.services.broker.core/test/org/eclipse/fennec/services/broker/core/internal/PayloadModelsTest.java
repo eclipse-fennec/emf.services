@@ -18,6 +18,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -26,6 +30,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -134,6 +139,55 @@ class PayloadModelsTest {
 		Diagnostic accepted = broker.addCatalogEntry(contract, "provider-a");
 
 		assertThat(accepted.getSeverity()).as(accepted.getMessage()).isEqualTo(DiagnosticSeverity.OK);
+	}
+
+	@Test
+	void aModelHandedInMakesTheBrokerOpenNothing() throws IOException {
+		try (ServerSocket listening = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+			String elsewhere = "http://127.0.0.1:" + listening.getLocalPort() + "/other.ecore#//Other";
+			String typed = new String(ecoreOf(readings), StandardCharsets.UTF_8).replace("name=\"Reading\"",
+					"name=\"Reading\" eSuperTypes=\"" + elsewhere + "\"");
+
+			ModelDocument kept = store.store(typed.getBytes(StandardCharsets.UTF_8));
+
+			assertThat(typed).contains(elsewhere);
+			assertThat(kept.fingerprint()).startsWith("fp1:");
+			assertNobodyCalled(listening);
+		}
+	}
+
+	@Test
+	void aModelWithADoctypeIsRefused() throws IOException {
+		String expanding = new String(ecoreOf(readings), StandardCharsets.UTF_8).replaceFirst("\\?>",
+				"?><!DOCTYPE x [<!ENTITY a \"aaaa\">]>");
+
+		assertThatThrownBy(() -> store.store(expanding.getBytes(StandardCharsets.UTF_8)))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void aTypeThatLiesElsewhereIsNeverFetched() throws IOException {
+		try (ServerSocket listening = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+			EClass elsewhere = EcoreFactory.eINSTANCE.createEClass();
+			((InternalEObject) elsewhere)
+					.eSetProxyURI(URI.createURI("http://127.0.0.1:" + listening.getLocalPort() + "/x.xmi#//Foo"));
+			for (int i = 0; i < 2; i++) {
+				ServiceInterface contract = contractPinning(null);
+				contract.getModels().clear();
+				contract.getOperations().get(0).getReturnValue().setEType(elsewhere);
+				broker.addCatalogEntry(contract, "provider-a");
+			}
+
+			EcoreUtil.resolveAll(broker.getRegistry());
+
+			assertNobodyCalled(listening);
+		}
+	}
+
+	/** Whoever had connected would be waiting to be accepted by now. */
+	private static void assertNobodyCalled(ServerSocket listening) throws IOException {
+		listening.setSoTimeout(50);
+		assertThatThrownBy(listening::accept).isInstanceOf(SocketTimeoutException.class);
 	}
 
 	@Test

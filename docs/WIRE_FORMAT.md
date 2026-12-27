@@ -133,6 +133,30 @@ reason a consumer can address it at all.
   properties plus `ddsr.fingerprint`(`.…`) and `ddsr.impl.fingerprint`
   ([FINGERPRINTS.md](FINGERPRINTS.md)).
 
+### What a reader does not do for a document
+
+A document that arrives is data. The Java codec, the broker's model
+store and snapshot, and a consumer that fetches a payload model all read
+with the same rules:
+
+- **Nothing is fetched.** A reference is resolved when the document
+  itself or a registered package answers it, and otherwise stays an
+  unresolved reference. `xsi:schemaLocation` is ignored.
+- **A namespace is the nsURI of a registered package**, and nothing else.
+- **No class is loaded because a document names it.** A payload model
+  may name any Java class as the instance class of a data type; it is
+  loaded only for ordinary value types (`java.lang`, `java.math`,
+  `java.time`, dates and collections, what Ecore and the XML types use)
+  and for a class that a generated package of this framework uses. The
+  name stays in the model either way, so its fingerprint is what it was;
+  only values of such a type cannot be made.
+- **Values of `EJavaObject` and `EJavaClass` are refused**, also as the
+  default value of an attribute.
+- **A DOCTYPE is refused**, and elements may nest 200 deep.
+- The size limit is `max.body.bytes`, 1 MiB unless configured; a model
+  fetched from the broker may have 64 MiB, and one lookup brings at most
+  1000 of them.
+
 ## SSE event stream
 
 The broker's events are a contract since #252: `BrokerEvents`

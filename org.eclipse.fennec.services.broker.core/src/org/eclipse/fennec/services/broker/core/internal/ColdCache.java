@@ -32,10 +32,7 @@ import java.util.logging.Logger;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.ServiceEventType;
@@ -48,6 +45,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
+import org.eclipse.fennec.services.xmi.codec.ConfinedResourceSet;
 
 /**
  * Registrations nobody has looked at for a while, parked in a file
@@ -326,12 +324,8 @@ final class ColdCache {
 		}
 	}
 	Diagnostic rehydrate(ColdEntry entry) {
-		ResourceSet coldSet = new ResourceSetImpl();
-		coldSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
-				.put("xmi", new XMIResourceFactoryImpl());
 		try {
-			Resource coldResource = coldSet.getResource(
-					URI.createFileURI(entry.file().toAbsolutePath().toString()), true);
+			Resource coldResource = open(entry.file());
 			for (EObject root : coldResource.getContents()) {
 				if (root instanceof ServiceProvider provider && !provider.getImplementations().isEmpty()) {
 					return republication.republish(provider, provider.getImplementations().get(0));
@@ -357,12 +351,8 @@ final class ColdCache {
 		}
 	}
 	void loadColdStub(Path file) {
-		ResourceSet coldSet = new ResourceSetImpl();
-		coldSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
-				.put("xmi", new XMIResourceFactoryImpl());
 		try {
-			Resource coldResource = coldSet.getResource(
-					URI.createFileURI(file.toAbsolutePath().toString()), true);
+			Resource coldResource = open(file);
 			for (EObject root : coldResource.getContents()) {
 				if (!(root instanceof ServiceProvider provider) || provider.getImplementations().isEmpty()) {
 					continue;
@@ -383,6 +373,11 @@ final class ColdCache {
 		} catch (RuntimeException parseFailure) {
 			LOG.warning("[DDSR] unreadable cold file ignored: " + file + " — " + parseFailure);
 		}
+	}
+	/** One cold file and nothing it refers to. */
+	private static Resource open(Path file) {
+		URI uri = URI.createFileURI(file.toAbsolutePath().toString());
+		return new ConfinedResourceSet(uri).getResource(uri, true);
 	}
 	Path coldDir() {
 		Path parent = state.snapshotPath().toAbsolutePath().getParent();

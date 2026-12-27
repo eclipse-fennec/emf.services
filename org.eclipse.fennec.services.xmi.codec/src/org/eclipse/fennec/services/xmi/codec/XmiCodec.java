@@ -19,22 +19,27 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.URIHandler;
 import org.eclipse.emf.ecore.resource.impl.URIHandlerImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.InternalEList;
+import org.eclipse.emf.ecore.xmi.IllegalValueException;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.osgi.service.component.ComponentServiceObjects;
 
 
@@ -54,7 +59,10 @@ import org.osgi.service.component.ComponentServiceObjects;
  *       a DTD;</li>
  *   <li>no reference in the document is ever fetched. Cross-document
  *       {@code href}s stay unresolved proxies, so a caller-supplied URI
- *       cannot make us issue a request (SSRF).</li>
+ *       cannot make us issue a request (SSRF);</li>
+ *   <li>no class is loaded because the document names one, nesting is
+ *       bounded, and values that would have to be deserialised are
+ *       refused (see {@link GuardedResource}).</li>
  * </ul>
  * Leaving cross-document refs unresolved is not a behavioural loss: the
  * broker reads the catalog name from the proxy URI's last path segment
@@ -92,6 +100,8 @@ public final class XmiCodec {
 
 	private static final Logger LOG = Logger.getLogger(XmiCodec.class.getName());
 
+	private static final URI WIRE_URI = URI.createURI("ddsr-wire.xmi");
+
 	private XmiCodec() {
 	}
 
@@ -104,9 +114,9 @@ public final class XmiCodec {
 	 * TypeScript loader, like the wire format spec, knows paths only
 	 * (WIRE_FORMAT.md, XMI conventions).
 	 */
-	static final class WireResource extends XMIResourceImpl {
+	static class WireResource extends GuardedResource {
 		WireResource(URI uri) {
-			super(uri);
+			super(uri, MAX_DEPTH);
 		}
 
 		/**
@@ -238,16 +248,46 @@ public final class XmiCodec {
 	public static XmiBundle readBundle(InputStream in, ComponentServiceObjects<ResourceSet> rsObjects,
 			String contentType, long maxBytes) throws IOException {
 		return readGuarded(in, rsObjects, contentType, maxBytes, res -> {
-			// resolveAll settles proxies that can be reached without I/O.
-			// The deny-all URI handler is still installed at this point, so
-			// every external fetch fails and EcoreUtil leaves such a
-			// reference as a proxy instead of propagating the failure —
-			// which is the state the broker's rewiring logic expects.
-			EcoreUtil.resolveAll(res);
+			// Settles what a registered package or the document itself
+			// answers. Any other reference stays a proxy — which is the
+			// state the broker's rewiring logic expects.
+			resolveKnown(res);
 			List<EObject> roots = new ArrayList<>(res.getContents());
 			res.getContents().clear();
 			return new XmiBundle(roots);
 		});
+	}
+
+	/**
+	 * Resolves the references whose target is at hand: in the document, or
+	 * in a package the resource set knows. Nothing else is asked for, so a
+	 * document full of references to elsewhere costs no more than any
+	 * other.
+	 */
+	private static void resolveKnown(Resource res) {
+		ResourceSet rs = res.getResourceSet();
+		Map<URI, Boolean> known = new HashMap<>();
+		Predicate<Object> resolvable = target -> target instanceof InternalEObject proxy && proxy.eIsProxy()
+				&& known.computeIfAbsent(proxy.eProxyURI().trimFragment(), document -> document.equals(res.getURI())
+						|| rs.getPackageRegistry().getEPackage(document.toString()) != null);
+		for (Iterator<EObject> all = EcoreUtil.getAllProperContents(res, false); all.hasNext();) {
+			EObject object = all.next();
+			for (EReference reference : object.eClass().getEAllReferences()) {
+				if (reference.isContainer() || reference.isDerived() || !object.eIsSet(reference)) {
+					continue;
+				}
+				Object value = object.eGet(reference, false);
+				if (value instanceof InternalEList<?> several) {
+					for (int i = 0; i < several.size(); i++) {
+						if (resolvable.test(several.basicGet(i))) {
+							several.get(i);
+						}
+					}
+				} else if (resolvable.test(value)) {
+					object.eGet(reference, true);
+				}
+			}
+		}
 	}
 
 	/** What a read path does with the loaded resource before it is released. */
@@ -285,7 +325,9 @@ public final class XmiCodec {
 				// The size cap covers every encoding; the parser features
 				// are XML's own and would mean nothing to another format.
 				InputStream body = WireBody.limited(in, maxBytes);
-				if (res instanceof XMLResource) {
+				if (res instanceof GuardedResource guarded) {
+					guarded.loadGuarded(body);
+				} else if (res instanceof XMLResource) {
 					WireParsers.OneRead read = WireParsers.shared().reading(body);
 					res.load(read.in(), Map.of(XMLResource.OPTION_PARSER_FEATURES, WireParsers.FEATURES,
 							XMLResource.OPTION_USE_PARSER_POOL, read));
@@ -298,7 +340,10 @@ public final class XmiCodec {
 				// local paths or the URI a rejected entity pointed at, and
 				// echoing that back would hand an attacker a probing
 				// oracle (S5).
-				LOG.log(Level.WARNING, "rejected wire body", parseError);
+				// Without the stack: a caller decides how often this is
+				// written. And without a value that did not fit: what an
+				// operation is called with may be a secret.
+				LOG.log(Level.WARNING, () -> "rejected wire body: " + reasonOf(parseError));
 				throw new XmiCodecException(XmiCodecException.Reason.MALFORMED,
 						"malformed or unacceptable request body");
 			}
@@ -307,6 +352,18 @@ public final class XmiCodec {
 			handlers.remove(denyAll);
 			rsObjects.ungetService(rs);
 		}
+	}
+
+	private static String reasonOf(IOException parseError) {
+		Throwable reason = parseError instanceof Resource.IOWrappedException && parseError.getCause() != null
+				? parseError.getCause()
+				: parseError;
+		if (reason instanceof IllegalValueException unfit) {
+			return "a value that does not fit "
+					+ (unfit.getFeature() == null ? "its attribute" : unfit.getFeature().getName()) + " at line "
+					+ unfit.getLine() + ", column " + unfit.getColumn();
+		}
+		return reason.toString();
 	}
 
 	/**
@@ -359,7 +416,7 @@ public final class XmiCodec {
 	 */
 	private static Resource wireResource(ResourceSet rs, String contentType) {
 		if (contentType == null || contentType.isBlank() || isXml(contentType)) {
-			return new WireResource(URI.createURI("ddsr-wire.xmi"));
+			return new WireResource(WIRE_URI);
 		}
 		Object registered = rs.getResourceFactoryRegistry().getContentTypeToFactoryMap().get(contentType);
 		if (registered == null) {
@@ -404,7 +461,7 @@ public final class XmiCodec {
 
 		@Override
 		public InputStream createInputStream(URI uri, Map<?, ?> options) throws IOException {
-			LOG.log(Level.WARNING, () -> "refused to resolve external reference in an XMI body: " + uri);
+			LOG.log(Level.FINE, () -> "refused to resolve external reference in an XMI body: " + uri);
 			throw new IOException("external reference resolution is disabled");
 		}
 

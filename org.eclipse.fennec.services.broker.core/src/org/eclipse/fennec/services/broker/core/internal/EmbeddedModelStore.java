@@ -13,7 +13,6 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -34,16 +33,13 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
-import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.fennec.emf.osgi.fingerprint.FingerprintService;
 import org.eclipse.fennec.services.models.ModelDocument;
 import org.eclipse.fennec.services.models.ModelSource;
 import org.eclipse.fennec.services.models.ModelStore;
+import org.eclipse.fennec.services.xmi.codec.ConfinedResourceSet;
+import org.eclipse.fennec.services.xmi.codec.EcoreDocuments;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -223,24 +219,6 @@ public final class EmbeddedModelStore implements ModelStore {
 
 	/** The one package an Ecore document defines. */
 	static EPackage packageOf(byte[] ecore) {
-		if (ecore == null || ecore.length == 0) {
-			throw new IllegalArgumentException("an empty document defines no package");
-		}
-		ResourceSet resources = new ResourceSetImpl();
-		resources.getResourceFactoryRegistry().getExtensionToFactoryMap().put("*", new EcoreResourceFactoryImpl());
-		Resource resource = resources.createResource(URI.createURI("model.ecore"));
-		try {
-			resource.load(new ByteArrayInputStream(ecore), Map.of());
-		} catch (IOException | RuntimeException unreadable) {
-			throw new IllegalArgumentException("not an Ecore document: " + unreadable.getMessage(), unreadable);
-		}
-		EObject root = resource.getContents().isEmpty() ? null : resource.getContents().get(0);
-		if (!(root instanceof EPackage ePackage)) {
-			throw new IllegalArgumentException("the document defines no package");
-		}
-		if (ePackage.getNsURI() == null || ePackage.getNsURI().isBlank()) {
-			throw new IllegalArgumentException("the package " + ePackage.getName() + " names no nsURI");
-		}
-		return ePackage;
+		return EcoreDocuments.read(ecore, URI.createURI("model.ecore"), new ConfinedResourceSet());
 	}
 }

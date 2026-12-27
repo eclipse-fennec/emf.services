@@ -13,8 +13,9 @@
 
 package org.eclipse.fennec.services.client.rest.internal;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -37,17 +38,17 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.InternalEObject;
-import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.InternalEList;
-import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.fennec.emf.osgi.configurator.EPackageConfigurator;
 import org.eclipse.fennec.emf.osgi.constants.EMFNamespaces;
 import org.eclipse.fennec.services.ModelReference;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.xmi.codec.ConfinedResourceSet;
+import org.eclipse.fennec.services.xmi.codec.EcoreDocuments;
+import org.eclipse.fennec.services.xmi.codec.WireBody;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.InvalidSyntaxException;
@@ -108,6 +109,12 @@ import jakarta.ws.rs.core.Response;
 @Component(service = PayloadModelFetch.class, configurationPid = RestTransport.PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 public final class PayloadModelFetch {
+
+	/** The largest model a broker may take in ({@code max.body.bytes} goes no further). */
+	private static final long MAX_MODEL_BYTES = 64L * 1024 * 1024;
+
+	/** How many models one lookup may bring, with everything they refer to. */
+	static final int MAX_MODELS = 1000;
 
 	private static final Logger LOG = Logger.getLogger(PayloadModelFetch.class.getName());
 
@@ -288,7 +295,11 @@ public final class PayloadModelFetch {
 					request -> request.get());
 			try {
 				if (r.getStatus() == Response.Status.OK.getStatusCode()) {
-					return Optional.ofNullable(r.readEntity(byte[].class));
+					try (InputStream ecore = r.readEntity(InputStream.class)) {
+						return Optional.of(WireBody.readFully(ecore, MAX_MODEL_BYTES));
+					} catch (IOException broken) {
+						throw new UncheckedIOException(broken);
+					}
 				}
 				if (r.getStatus() != Response.Status.NOT_FOUND.getStatusCode()) {
 					LOG.warning(() -> "[DDSR-Client] the broker answered " + r.getStatus() + " for the payload model "
@@ -431,18 +442,23 @@ public final class PayloadModelFetch {
 		if (wanted.isEmpty()) {
 			return Map.of();
 		}
-		ResourceSet resources = new ResourceSetImpl();
-		resources.setPackageRegistry(new EPackageRegistryImpl(EPackage.Registry.INSTANCE));
-		resources.getResourceFactoryRegistry().getExtensionToFactoryMap()
-				.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new EcoreResourceFactoryImpl());
+		// Opens nothing: what a package refers to comes from this framework
+		// or from the broker, or it stays a reference.
+		ConfinedResourceSet resources = new ConfinedResourceSet();
 		Map<String, EPackage> batch = new LinkedHashMap<>();
 		Map<String, Set<String>> references = new LinkedHashMap<>();
 		Deque<Map.Entry<String, String>> queue = new ArrayDeque<>(wanted.entrySet());
+		int asked = 0;
 		while (!queue.isEmpty()) {
 			Map.Entry<String, String> next = queue.poll();
 			String nsURI = next.getKey();
 			if (batch.containsKey(nsURI)) {
 				continue;
+			}
+			if (++asked > MAX_MODELS) {
+				LOG.warning(() -> "[DDSR-Client] more than " + MAX_MODELS + " payload models at once, for "
+						+ wanted.keySet() + "; the others are not fetched");
+				break;
 			}
 			Optional<EPackage> ePackage = fetch(resources, nsURI, next.getValue());
 			if (ePackage.isEmpty()) {
@@ -492,7 +508,7 @@ public final class PayloadModelFetch {
 		return own != null ? own : known.apply(nsURI);
 	}
 
-	private Optional<EPackage> fetch(ResourceSet resources, String nsURI, String fingerprint) {
+	private Optional<EPackage> fetch(ConfinedResourceSet resources, String nsURI, String fingerprint) {
 		String pin = fingerprint == null || fingerprint.isBlank() ? null : fingerprint;
 		Optional<byte[]> ecore;
 		try {
@@ -509,19 +525,17 @@ public final class PayloadModelFetch {
 			}
 			return Optional.empty();
 		}
-		Resource resource = resources.createResource(URI.createURI(nsURI));
+		EPackage ePackage;
 		try {
-			resource.load(new ByteArrayInputStream(ecore.get()), Map.of());
-		} catch (IOException unreadable) {
+			ePackage = EcoreDocuments.read(ecore.get(), URI.createURI(nsURI), resources);
+		} catch (IllegalArgumentException unreadable) {
 			LOG.log(Level.WARNING, "[DDSR-Client] the payload model " + nsURI + " from the broker is not readable",
 					unreadable);
-			resources.getResources().remove(resource);
 			return Optional.empty();
 		}
-		if (resource.getContents().isEmpty() || !(resource.getContents().get(0) instanceof EPackage ePackage)
-				|| !nsURI.equals(ePackage.getNsURI())) {
+		if (!nsURI.equals(ePackage.getNsURI())) {
 			LOG.warning(() -> "[DDSR-Client] the broker's answer for " + nsURI + " is not that package");
-			resources.getResources().remove(resource);
+			resources.getResources().remove(ePackage.eResource());
 			return Optional.empty();
 		}
 		return Optional.of(ePackage);

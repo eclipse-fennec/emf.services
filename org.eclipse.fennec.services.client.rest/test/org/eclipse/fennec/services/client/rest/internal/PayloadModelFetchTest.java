@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -21,6 +22,10 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -109,6 +114,23 @@ class PayloadModelFetchTest {
 		assertThat(asked).containsExactly(READINGS + " fp1:readings");
 		EClass reading = (EClass) EPackage.Registry.INSTANCE.getEPackage(READINGS).getEClassifier("Reading");
 		assertThat(reading.getESuperTypes().get(0)).isSameAs(packages.get(UNITS).getEClassifier("Quantity"));
+	}
+
+	@Test
+	void whatTheBrokerLacksIsNotLookedForElsewhere() throws IOException {
+		try (ServerSocket listening = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+			String elsewhere = "http://127.0.0.1:" + listening.getLocalPort() + "/units";
+			broker.put(READINGS, new String(ecoreOf(readingsAndUnits().get(READINGS)), StandardCharsets.UTF_8)
+					.replaceAll("[^\"# ]*#//Quantity", elsewhere + "#//Quantity").getBytes(StandardCharsets.UTF_8));
+
+			fetch.ensure(List.of(contractPinning(READINGS, "fp1:readings")));
+
+			assertThat(asked).containsExactly(READINGS + " fp1:readings", elsewhere);
+			EClass reading = (EClass) EPackage.Registry.INSTANCE.getEPackage(READINGS).getEClassifier("Reading");
+			assertThat(reading.getESuperTypes().get(0).eIsProxy()).isTrue();
+			listening.setSoTimeout(50);
+			assertThatThrownBy(listening::accept).isInstanceOf(SocketTimeoutException.class);
+		}
 	}
 
 	@Test

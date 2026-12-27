@@ -182,4 +182,71 @@ describe('remote services in a TSM registry', () => {
     expect(registry.get(id)).toBeUndefined();
     expect(consumer.unsubscribed).toBe(true);
   });
+
+  /** From now on lookups wait for the test to answer them. */
+  function held(): Array<(locators: ServiceLocator[]) => void> {
+    const answers: Array<(locators: ServiceLocator[]) => void> = [];
+    consumer.find = () => new Promise(resolve => { answers.push(resolve); });
+    return answers;
+  }
+
+  it('does not bring back what ended while it was looked up', async () => {
+    consumer.locators = [locator('ref-1', {})];
+    const mirror = await mirrorRemoteServices({ registry, consumer, interfaceName: 'Payment' });
+    const answers = held();
+
+    const refreshed = mirror.refresh();
+    consumer.emit('UNREGISTERING', 'ref-1');
+    answers[0]([locator('ref-1', {}), locator('ref-2', {})]);
+    await refreshed;
+
+    expect(mirror.mirrored()).toEqual(['ref-2']);
+  });
+
+  it('looks up once at a time, and once more for all who asked meanwhile', async () => {
+    const mirror = await mirrorRemoteServices({ registry, consumer, interfaceName: 'Payment' });
+    const answers = held();
+
+    const asked = [mirror.refresh(), mirror.refresh(), mirror.refresh()];
+    expect(answers).toHaveLength(1);
+    answers[0]([locator('ref-1', {})]);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]([locator('ref-2', {})]);
+    await Promise.all(asked);
+
+    expect(answers).toHaveLength(2);
+    expect(mirror.mirrored()).toEqual(['ref-2']);
+  });
+
+  it('registers nothing after close()', async () => {
+    const mirror = await mirrorRemoteServices({ registry, consumer, interfaceName: 'Payment' });
+    const answers = held();
+    const refreshed = mirror.refresh();
+    await mirror.close();
+    answers[0]([locator('ref-1', {})]);
+    await refreshed;
+    await mirror.refresh();
+
+    expect(answers).toHaveLength(1);
+    expect(registry.countProviders(id)).toBe(0);
+  });
+
+  it('listens no longer when it could not start', async () => {
+    consumer.find = async () => { throw new Error('broker away'); };
+    await expect(mirrorRemoteServices({ registry, consumer, interfaceName: 'Payment' })).rejects.toThrow(/broker away/);
+    expect(consumer.unsubscribed).toBe(true);
+  });
+
+  it('follows the properties and the ranking of a provider that changes them', async () => {
+    consumer.locators = [locator('ref-1', { 'service.ranking': 5 }), locator('ref-2', { 'service.ranking': 1 })];
+    const mirror = await mirrorRemoteServices({ registry, consumer, interfaceName: 'Payment' });
+    const second = registry.getMatching(id, '(ddsr.reference.id=ref-2)');
+
+    consumer.locators = [consumer.locators[0], locator('ref-2', { 'service.ranking': 9, region: 'eu' })];
+    consumer.emit('MODIFIED', 'ref-2');
+
+    await vi.waitFor(() => expect(registry.getMatching(id, '(region=eu)')).toBeDefined());
+    expect(registry.get(id)).toBe(second);
+    expect(mirror.mirrored()).toEqual(['ref-1', 'ref-2']);
+  });
 });

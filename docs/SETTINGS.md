@@ -570,7 +570,7 @@ Whether services are exported and imported automatically, or left to whoever cal
 
 | Setting | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `import.policy` | String | `promiscuous` | promiscuous: import every endpoint a discovery reports. manual: import nothing on your own. One of `promiscuous`, `manual`. |
+| `import.policy` | String | `promiscuous` | promiscuous: import what is waited for and every endpoint a discovery reports. manual: import nothing on your own. One of `promiscuous`, `manual`. |
 | `policy` | String | `promiscuous` | promiscuous: export what asks, import what is waited for. manual: do nothing on your own. One of `promiscuous`, `manual`. |
 
 ### Fennec Services RSA REST Distribution

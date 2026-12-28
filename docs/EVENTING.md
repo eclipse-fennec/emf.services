@@ -120,7 +120,10 @@ proxy once a provider exists. It acts on an event, and the event was
 missed. So the SDK compares what it reads with what it knew and
 delivers the difference to the listeners: `REGISTERED` for a reference
 that is new, `UNREGISTERING` with reason `RESYNCED` for one that is no
-longer listed (#271, Java and TypeScript alike). The Java client also
+longer listed (#271, Java and TypeScript alike). New means that no
+listener was told of it: a reference that a call or a lookup found
+meanwhile is reported all the same, so a listener may hear of one it
+has looked up itself. The Java client also
 delivers `MODIFIED` for a reference whose implementation has another
 fingerprint than before, which is how a locator learns of a new address
 it missed; in TypeScript that shows up on the next lookup.

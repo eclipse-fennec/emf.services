@@ -319,7 +319,7 @@ export class DdsrConsumerImpl implements DdsrConsumer {
         const id = registration.reference.id;
         if (!id) continue;
         listed.add(id);
-        if (!known.has(id)) {
+        if (!known.has(id) || this.listeners.isUntold(id)) {
           this.listeners.onEvent(missedEvent('REGISTERED', registration.reference));
         }
       }

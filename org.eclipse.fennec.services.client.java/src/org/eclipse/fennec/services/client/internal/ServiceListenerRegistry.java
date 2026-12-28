@@ -80,8 +80,10 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 * @param claimed whether it counts as acquired. A consumer that let go
 	 *        of a reference still knows it: it is no news with the next
 	 *        snapshot, and its withdrawal still goes to the right listeners
+	 * @param told whether the listeners heard that it is there. What a lookup
+	 *        found is known to whoever asked, and to nobody else
 	 */
-	private record Known(Set<String> interfaces, String implementation, boolean claimed) {
+	private record Known(Set<String> interfaces, String implementation, boolean claimed, boolean told) {
 	}
 
 	/** Guards what is known and what is still to be delivered; nobody's code runs under it. */
@@ -203,7 +205,7 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 */
 	void forgetReference(String referenceId) {
 		synchronized (state) {
-			known.computeIfPresent(referenceId, (id, what) -> new Known(what.interfaces(), what.implementation(), false));
+			known.computeIfPresent(referenceId, (id, what) -> new Known(what.interfaces(), what.implementation(), false, what.told()));
 		}
 	}
 
@@ -211,6 +213,12 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 	 * Remembers a reference this consumer looked up, and claims it. What was
 	 * known of its implementation stays: locators bound to the earlier one
 	 * still have to hear that it changed.
+	 *
+	 * <p>Whoever listens for one of its interfaces is told with the next
+	 * snapshot, unless an event does so before: the lookup may have been
+	 * somebody else's, such as a call that failed while the stream was down
+	 * and went to another implementation. Hearing of one twice is harmless,
+	 * never hearing of it is not.
 	 */
 	void noteReference(String referenceId, Set<String> interfaceNames, String implementation) {
 		if (referenceId == null || interfaceNames == null || interfaceNames.isEmpty()) {
@@ -222,8 +230,13 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 				revision++;
 			}
 			known.put(referenceId, new Known(Set.copyOf(interfaceNames),
-					before != null && before.implementation() != null ? before.implementation() : implementation, true));
+					before != null && before.implementation() != null ? before.implementation() : implementation, true,
+					before != null ? before.told() : !isListenedFor(interfaceNames)));
 		}
+	}
+
+	private boolean isListenedFor(Set<String> interfaceNames) {
+		return entries.stream().anyMatch(entry -> interfaceNames.contains(entry.interfaceName()));
 	}
 
 	/** One reference of a snapshot. */
@@ -261,11 +274,12 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 				Set<String> interfaces = one.interfaces().isEmpty() ? Set.of(interfaceName) : one.interfaces();
 				known.put(id, new Known(interfaces,
 						one.implementation() != null || before == null ? one.implementation() : before.implementation(),
-						before == null || before.claimed()));
-				if (before == null) {
+						before == null || before.claimed(), true));
+				if (before == null || !before.told()) {
 					pending.add(new Delivery(event(ServiceEventType.REGISTERED, one.reference(), null), interfaces));
 					missed++;
-				} else if (one.implementation() != null && before.implementation() != null
+				}
+				if (before != null && one.implementation() != null && before.implementation() != null
 						&& !one.implementation().equals(before.implementation())) {
 					pending.add(new Delivery(event(ServiceEventType.MODIFIED, one.reference(), null), interfaces));
 					missed++;
@@ -425,7 +439,8 @@ final class ServiceListenerRegistry implements EventSource.Handler {
 		if (!fromDocument.isEmpty()) {
 			if (event.getType() == ServiceEventType.REGISTERED || event.getType() == ServiceEventType.MODIFIED) {
 				known.put(referenceId, new Known(fromDocument, implementationOf(reference),
-						remembered == null || remembered.claimed()));
+						remembered == null || remembered.claimed(),
+						event.getType() == ServiceEventType.REGISTERED || remembered != null && remembered.told()));
 			}
 			return fromDocument;
 		}

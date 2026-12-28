@@ -335,6 +335,42 @@ class ConsumerImplSnapshotTest {
 		assertThat(payment).isEmpty();
 	}
 
+	/** A call that fails while the stream is down binds its locator anew; an import that waits for the contract has to hear of it all the same. */
+	@Test
+	void whatACallFoundWhileTheStreamWasDownIsStillNewsForTheListeners() {
+		broker.publish("Payment", "ref-1");
+		ConsumerImpl consumer = consumer();
+		ServiceLocator inUse = consumer.find("Payment", null).get(0);
+		List<ServiceEvent> payment = new ArrayList<>();
+		consumer.addServiceListener("Payment", null, payment::add);
+		source.handler.onStreamEstablished();
+		assertThat(payment).isEmpty();
+
+		broker.withdraw("Payment", "ref-1");
+		broker.publish("Payment", "ref-2");
+		((ServiceLocatorImpl) inUse).rebindFrom("ref-1");
+		assertThat(inUse.reference().getId()).isEqualTo("ref-2");
+		source.handler.onStreamEstablished();
+		source.handler.onStreamEstablished();
+
+		assertThat(payment).extracting(event -> event.getType() + " " + event.getReference().getId())
+				.containsExactly("REGISTERED ref-2", "UNREGISTERING ref-1");
+	}
+
+	@Test
+	void whatSomebodyElseLookedUpBeforeTheStreamCameUpIsStillNewsForTheListeners() {
+		ConsumerImpl consumer = consumer();
+		List<ServiceEvent> payment = new ArrayList<>();
+		consumer.addServiceListener("Payment", null, payment::add);
+		broker.publish("Payment", "ref-1");
+		consumer.find("Payment", null);
+
+		source.handler.onStreamEstablished();
+		source.handler.onStreamEstablished();
+
+		assertThat(payment).extracting(ServiceEvent::getType).containsExactly(ServiceEventType.REGISTERED);
+	}
+
 	@Test
 	void theSnapshotCreatesNoLocators() {
 		broker.publish("Payment", "ref-1");
@@ -363,7 +399,8 @@ class ConsumerImplSnapshotTest {
 		source.handler.onStreamEstablished();
 		source.handler.onStreamEstablished();
 
-		assertThat(payment).extracting(ServiceEvent::getType).as("once").containsExactly(ServiceEventType.MODIFIED);
+		assertThat(payment).extracting(ServiceEvent::getType).as("each once: that it is there, and that it changed")
+				.containsExactly(ServiceEventType.REGISTERED, ServiceEventType.MODIFIED);
 		assertThat(locator.implementation()).as("and the locator does not call the old one").isNotSameAs(before);
 	}
 
@@ -411,7 +448,7 @@ class ConsumerImplSnapshotTest {
 	}
 
 	@Test
-	void whatWasReleasedStaysReleasedAndIsNoNews() {
+	void whatWasReleasedStaysReleased() {
 		broker.publish("Payment", "ref-1");
 		ConsumerImpl consumer = consumer();
 		List<ServiceEvent> payment = new ArrayList<>();
@@ -420,9 +457,11 @@ class ConsumerImplSnapshotTest {
 		consumer.release("ref-1");
 
 		source.handler.onStreamEstablished();
+		source.handler.onStreamEstablished();
 
 		assertThat(consumer.knownReferenceIds()).isEmpty();
-		assertThat(payment).isEmpty();
+		assertThat(payment).as("the listener hears of it once, whoever looked it up")
+				.extracting(ServiceEvent::getType).containsExactly(ServiceEventType.REGISTERED);
 
 		consumer.find("Payment", null);
 		assertThat(consumer.knownReferenceIds()).as("looked up again").containsExactly("ref-1");

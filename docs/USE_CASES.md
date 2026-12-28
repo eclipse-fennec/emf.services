@@ -19,6 +19,7 @@ something does not work, start with [Troubleshooting](TROUBLESHOOTING.md).
 | offer it over a messaging broker, or over several transports | [Offer over MQTT or AMQP](#offer-over-mqtt-or-amqp) |
 | offer a service for a contract that exists as a document | [Serve a contract document](#serve-a-contract-document) |
 | offer something whose operations are only known at runtime | [Serve a contract without a Java interface](#serve-a-contract-without-a-java-interface) |
+| offer services that come and go at runtime, one per device say | [Offer services from code](#offer-services-from-code) |
 | offer a service written in TypeScript | [Offer from TypeScript](#offer-from-typescript) |
 | offer from behind a reverse proxy, or beside an HTTP server you already have | [Offer from behind a gateway](#offer-from-behind-a-gateway) |
 | answer later, or with many values | [Answer later, stream, broadcast](#answer-later-stream-broadcast) |
@@ -232,6 +233,38 @@ operation and the arguments by name. The document can come from a URL
 a declared error is that error to the caller.
 
 More: [Transports](TRANSPORTS.md#providermessaging--serving-a-contract-over-a-messaging-broker).
+
+### Offer services from code
+
+**When.** How many services there are is known only at runtime: a bridge that offers
+several per device, a tool that loads plug-ins. There is a component for none of them, so
+the code does what a distribution does by itself. In this order:
+
+1. **Contract.** Derive it from a Java interface with `JavaContracts`, or read it from a
+   document. `ContractPins` pins the payload models. `BrokerCatalog.addCatalogEntry` puts it
+   into the catalog; publishing does it as well.
+2. **Flavor.** Say how it is reached. If the contract demands a caller, call
+   `BearerSchemes.announce(flavor, issuer, audiences, jwksUri, scopeClaim)`. **Nobody does
+   that for you here**, and without it such a contract is refused.
+3. **Serve.** `MessagingDistribution.serve(flavor, service, name)` for MQTT and AMQP. It
+   does not wait for the connection.
+4. **Publish when it can be reached**: in `served.whenListening(…)`, with
+   `client.provider().publish(self, implementation)`.
+5. **On the way down** close the registration first, then what serves.
+
+What describes the single device goes into the properties of the implementation. They can
+be changed later on the same registration: change the model, then call
+`registration.update()`. A consumer hears `MODIFIED` and keeps its binding.
+
+**Good to know**
+
+- `whenListening` is called again after every interruption. Publish once.
+- `served.whenGivenUp` says that the connection does not come back. Withdraw then.
+- Give each implementation a name that is the same after a restart, made from the serial
+  number say. The registration of the run before is then taken over instead of standing
+  beside the new one.
+- If the services exist as OSGi services anyway, [export](#export-an-osgi-service) them
+  instead: a service registered at runtime with `service.exported.*` needs none of this.
 
 ### Offer from TypeScript
 
@@ -638,6 +671,19 @@ More: [Client framework](CLIENT_FRAMEWORK_GUIDE.md#payload-models-in-java).
 sessions, listeners, and the state of every connection to a messaging broker.
 They are OSGi services with a change count, meant for a health check or a
 console. A link in state `gave-up` is a node that needs a restart.
+
+#### Can I be reached?
+
+`serving … over MQTT` in the log says that a service is set up, not that the connection
+stands. A container that calls itself healthy because of it gets no calls. Ask instead:
+
+- **Over a messaging broker**: every connection is a service `LinkState`, whose property
+  `fennec.link.state` is `connected` when it works. `connecting` and `reconnecting` are not
+  ready yet, `gave-up` is not alive any more. That is the difference between a readiness and
+  a liveness check.
+- **Announced**: `ClientRuntime` lists what this node published, with `live` and the reason
+  of a `failure`.
+- **From outside**: the lookup at the broker names it.
 
 More: [Runtime services](RUNTIME.md), [Telemetry](TELEMETRY.md).
 

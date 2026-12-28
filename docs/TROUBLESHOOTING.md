@@ -1,6 +1,6 @@
 # Troubleshooting
 
-By symptom. All log lines of Fennec Services begin with `[DDSR]`, `[DDSR-Client]` or, in
+By symptom. All log lines of Fennec Services begin with `[DDSR]`, `[DDSR-Client]`, `[DDSR-MSG]` or, in
 TypeScript, `[ddsr…]`, so `grep -i "\[ddsr"` is the first thing to do, at the node as well as at the broker.
 
 ## First, three questions
@@ -64,7 +64,7 @@ g! scr:info <id>
 
 | Unsatisfied | Reason |
 | --- | --- |
-| no configuration | `org.eclipse.fennec.services.client` and `…client.rest` are required, an empty one is enough |
+| no configuration | `org.eclipse.fennec.services.client`, `…client.rest` and `…client.rest.events` are required; an empty one is enough for the last ([setting it up](CLIENT_FRAMEWORK_GUIDE.md#setting-up-the-java-client)) |
 | `invokers` | a transport in `supported.flavors` has no invoker: `client.messaging` is missing for MQTT and AMQP |
 | `broker.tokens`, `provider.tokens` | the node is to show tokens, but there is no supplier: `token.uri` is empty, or `security.oauth` is not in the launch |
 | a proxy of the broker | `…client.rest` has no configuration, or its key store cannot be read |
@@ -140,6 +140,22 @@ to it.
   arrives in the last row, as `HTTP 502: …`.
 - An unexpected failure in the provider is only a number to the caller; its log has the
   reason under this number.
+### What the caller is told
+
+| In the provider | The caller gets |
+| --- | --- |
+| an error the contract declares (`throws`, or a `DeclaredFailure`) | that error: its class or code, and its message unchanged |
+| an exception whose class is in `failures.told` | a failure with that message, after the name of the operation. No code, no class to catch |
+| any other exception | `… failed at the provider (3f2a91c0 in its log)`; the log of the provider has the reason under this number |
+| a role is missing | `403`, naming the role |
+| a token is refused | `401`, without the reason; that is in the log of the provider |
+| the argument cannot be read | what is wrong with it, never the value |
+
+If callers are to react to something, declare it. `failures.told` is for texts a person
+reads.
+
+### After a failure
+
 - The next call goes to another implementation if there is one. The reference need not
   be looked up again.
 
@@ -154,6 +170,9 @@ to it.
 | **the broker lost its state** | providers announce again with their next heartbeat | tags and conditions are files of their own; restore them if they are gone as well |
 | **a provider stops properly** | it withdraws, consumers hear it at once | – |
 | **a provider dies** | calls fail; the registration goes after two missed heartbeats, about a minute by default | `provider.heartbeat.seconds` smaller, if that is too long. `0` means never |
+| **a provider went and left something behind** | the same provider takes its registration over when it comes back under the same name and version | what comes back under another name leaves the old one until its heartbeats are missed |
+| **the provider was set back to an older version** | its contract is another one again; both are in the catalog | nothing. A consumer that insists on the newer fingerprint finds none |
+| **a reader is slower than a stream** | it holds the provider back, nothing is lost | – |
 | **the messaging broker is away** | calls over it fail, connections come back by themselves | after 100 failed attempts a connection gives up: restart the node, or `reconnect.max.attempts=0` |
 | **a certificate expires** | open connections go on, new ones fail | [renew in time](SECURITY_SETUP.md#renew-a-certificate) |
 | **two nodes with the same MQTT client id** | they throw each other out, in turns | leave `client.id` out; the default is unique |

@@ -1,5 +1,8 @@
 # Security — who may publish, look up, and call
 
+To set one up, with commands and configurations, read
+[Securing a setup](SECURITY_SETUP.md). This page says how it is built and why.
+
 The registry has three parties and the broker is never on the call
 path: a consumer asks the broker who serves a contract, then calls the
 provider directly. Security therefore splits into two questions with

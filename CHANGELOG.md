@@ -23,6 +23,10 @@ The first release. There is nothing to migrate from; this is what it contains.
   heartbeat are retired when it stops ([Eventing](docs/EVENTING.md)).
 - A container image, configured by environment variables
   ([Deployment](docs/DEPLOYMENT.md)).
+- A user guide by [use case](docs/USE_CASES.md), with pages of its own for
+  [security](docs/SECURITY_SETUP.md), [conditions](docs/CONDITIONS_USE_CASES.md),
+  [tags](docs/TAGS_USE_CASES.md) and [troubleshooting](docs/TROUBLESHOOTING.md), and a
+  reference of every [rule and code](docs/CONTRACT_RULES.md).
 
 ### Calls
 

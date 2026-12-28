@@ -23,6 +23,9 @@ Inhalt lebt in `docs/`, nicht hier. Bei Widerspruch gilt: **ARCHITECTURE → CLI
 
 - [docs/OVERVIEW.md](docs/OVERVIEW.md) — Einstieg: welche Seite fuer welche Aufgabe
 - [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — vom frischen Checkout zu Broker, Provider und Consumer
+- [docs/USE_CASES.md](docs/USE_CASES.md) — alle Use Cases mit Konfiguration und Randfällen; eigene Seiten: [Absicherung](docs/SECURITY_SETUP.md) (Schritt für Schritt), [Conditions](docs/CONDITIONS_USE_CASES.md), [Tags](docs/TAGS_USE_CASES.md). Ein neues Feature bekommt dort seinen Eintrag
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — nach Symptom: Logzeilen, 401/403/404/503, was ein fehlgeschlagener Aufruf bedeutet
+- [docs/CONTRACT_RULES.md](docs/CONTRACT_RULES.md) — jede Modellregel und jeder Diagnose-Code; `tools/check-docs.py` (CI) verlangt jede Regel der drei Ecores und jeden `CODE_*` dort und prüft alle Links und Anker in `docs/`
 - [docs/TRANSPORTS.md](docs/TRANSPORTS.md) — was mitgeliefert wird, was ein Deployment konfigurieren muss, und seit #100: wie der Vertrag die Payload-Kodierung waehlt
 - [docs/EVENTING.md](docs/EVENTING.md) — SSE und MQTT, was ein Consumer garantiert sieht und was nicht
 - [docs/FINGERPRINTS.md](docs/FINGERPRINTS.md) — sd1 und im1, was einen Fingerprint bewegt

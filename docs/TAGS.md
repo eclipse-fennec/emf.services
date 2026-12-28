@@ -8,6 +8,9 @@ broker API, keep their own state, and change nothing about what a
 contract or an implementation is — no fingerprint moves when something
 is tagged ([Fingerprints](FINGERPRINTS.md)).
 
+This page says how tags work. What they are used for, step by step, is in
+[Tags: use cases](TAGS_USE_CASES.md).
+
 The design is collected in issue #272; this page grows with its
 sub-issues. What exists today: the model (#273), the tag service (#274),
 the `Tags` contract served beside the broker (#275) and the tags a
@@ -426,6 +429,7 @@ of their own once the atlas uses them.
 
 ## Read next
 
+- [Tags: use cases](TAGS_USE_CASES.md) — what they are for, step by step
 - [Overview](OVERVIEW.md) — the three parties
 - [Code generation](CODE_GENERATION.md) — the tag model beside the services model
 - [Fingerprints](FINGERPRINTS.md) — why tags never move a hash

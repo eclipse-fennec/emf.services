@@ -61,8 +61,8 @@ importers:
         specifier: 0.1.0-next.1
         version: 0.1.0-next.1
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
       mqtt:
         specifier: ^5.15.2
         version: 5.15.2
@@ -142,8 +142,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-telemetry
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@types/node':
         specifier: ^24.13.3
@@ -177,8 +177,8 @@ importers:
         specifier: 0.1.0-next.1
         version: 0.1.0-next.1
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
       '@types/node':
         specifier: ^24.13.3
         version: 24.13.3
@@ -220,8 +220,8 @@ importers:
   packages/ddsr-conditions-model:
     dependencies:
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
@@ -248,8 +248,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-model
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@ddsr/codegen':
         specifier: workspace:*
@@ -264,8 +264,8 @@ importers:
   packages/ddsr-example-model:
     dependencies:
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
@@ -292,8 +292,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-model
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@ddsr/codegen':
         specifier: workspace:*
@@ -317,8 +317,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-telemetry
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       sax:
         specifier: ^1.4.3
@@ -333,8 +333,8 @@ importers:
   packages/ddsr-model:
     dependencies:
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
@@ -367,8 +367,8 @@ importers:
         specifier: 0.1.0-next.1
         version: 0.1.0-next.1
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@ddsr/codegen':
         specifier: workspace:*
@@ -386,8 +386,8 @@ importers:
   packages/ddsr-tags-model:
     dependencies:
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
@@ -414,8 +414,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-tags-model
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
     devDependencies:
       '@ddsr/codegen':
         specifier: workspace:*
@@ -482,8 +482,8 @@ importers:
         specifier: workspace:*
         version: link:../ddsr-model
       '@emfts/core':
-        specifier: 0.3.0-next.4
-        version: 0.3.0-next.4(sax@1.6.0)
+        specifier: 0.3.0-next.7
+        version: 0.3.0-next.7(sax@1.6.0)
       amqplib:
         specifier: ^2.4.4
         version: 2.4.5
@@ -536,8 +536,8 @@ packages:
     resolution: {integrity: sha512-CTsyGT7hlna6Q8cyqZU8R7NP4YModfYLEV1JKw3LzrZobOBwtOYgM/zgSCWvZUpg1x00NGquKwku2AkldOT14A==}
     hasBin: true
 
-  '@emfts/core@0.3.0-next.4':
-    resolution: {integrity: sha512-2nV/ya92uDfGSmlofExx2mMA9+OxebY/+Mtw5FUNE3y53wzk/SwTNYGRPT4p2rYuTNmGOC/2N7luHgtWqx1FQw==}
+  '@emfts/core@0.3.0-next.7':
+    resolution: {integrity: sha512-A8liVDhNGCz4H/T1CPDrMsKe0NvH4r5xl327/cGSxjOwYhkABPV38KVgyP+SdL2bDtTnG1uVSNFN9Si74AvxJA==}
     peerDependencies:
       sax: ^1.4.3
 
@@ -1775,12 +1775,12 @@ snapshots:
 
   '@emfts/codegen@0.0.2-next.8':
     dependencies:
-      '@emfts/core': 0.3.0-next.4(sax@1.6.0)
+      '@emfts/core': 0.3.0-next.7(sax@1.6.0)
       commander: 12.1.0
       ejs: 3.1.10
       sax: 1.6.0
 
-  '@emfts/core@0.3.0-next.4(sax@1.6.0)':
+  '@emfts/core@0.3.0-next.7(sax@1.6.0)':
     dependencies:
       sax: 1.6.0
 

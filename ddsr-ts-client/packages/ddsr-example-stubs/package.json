@@ -19,7 +19,7 @@
     "@ddsr/client": "workspace:*",
     "@ddsr/example-model": "workspace:*",
     "@ddsr/model": "workspace:*",
-    "@emfts/core": "0.3.0-next.4"
+    "@emfts/core": "0.3.0-next.7"
   },
   "devDependencies": {
     "@ddsr/codegen": "workspace:*",

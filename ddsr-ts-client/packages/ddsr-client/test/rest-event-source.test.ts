@@ -57,7 +57,9 @@ describe('RestEventSource', () => {
   // #252: the events are one stream every receiver shares; the receiver
   // filters what it cannot call.
   it('does not deliver an event about a service this consumer cannot call', async () => {
-    const mqttOnly = registeredEventXmi('Payment', 'ref-9').replace('kind="REST"', 'kind="MQTT"');
+    // REST is the first literal, so a document does not write it.
+    const mqttOnly = registeredEventXmi('Payment', 'ref-9').replace('<flavors ', '<flavors kind="MQTT" ');
+    expect(mqttOnly).toContain('<flavors kind="MQTT" ');
     const { fetchFn } = streamingFetch([[sseFrame(lifecycleMessage(mqttOnly)), sseFrame(lifecycleMessage(UNREGISTERING_XMI))]]);
     const events: ServiceEvent[] = [];
     const source = new RestEventSource({

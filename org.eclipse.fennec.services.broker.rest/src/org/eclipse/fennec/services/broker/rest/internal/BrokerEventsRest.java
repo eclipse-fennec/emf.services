@@ -27,6 +27,7 @@ import org.eclipse.fennec.services.broker.core.BrokerSessions;
 import org.eclipse.fennec.services.broker.core.EventDocument;
 import org.eclipse.fennec.services.broker.core.EventSink;
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.common.LogText;
 import org.eclipse.fennec.services.invocation.Broadcast;
 import org.eclipse.fennec.services.invocation.BroadcastReceivers;
 import org.osgi.service.component.annotations.Component;
@@ -143,7 +144,7 @@ public class BrokerEventsRest implements EventSink, BroadcastReceivers {
 				// It hears the events, as any verified caller does; whether
 				// another consumer is connected is not its to say. Without a
 				// session nothing hangs on that, hence no warning.
-				LOG.info("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + named
+				LOG.info("[DDSR] an event stream of '" + CallPrincipal.subject() + "' names consumer '" + LogText.oneLine(named)
 						+ "' — it hears the events, but is not counted as that consumer's connection; that matters only for"
 						+ " a session, whose id is the caller's name in its token");
 			}

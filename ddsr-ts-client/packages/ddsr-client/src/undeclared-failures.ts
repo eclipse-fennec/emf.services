@@ -19,6 +19,7 @@
  * files and answers of other systems. An error the contract declares keeps
  * its message (declared-errors.ts).
  */
+import { oneLine } from './log-text.js';
 
 /** A failure of the serving side itself whose message is meant for the caller. */
 export class FailureForCaller extends Error {
@@ -36,6 +37,6 @@ export function undeclaredFailure(
     return failure.message;
   }
   const number = crypto.randomUUID().slice(0, 8);
-  log(`${what} failed (${number}): ${String(failure)}`);
+  log(oneLine(`${what} failed (${number}): ${String(failure)}`));
   return `${what} failed at the provider (${number} in its log)`;
 }

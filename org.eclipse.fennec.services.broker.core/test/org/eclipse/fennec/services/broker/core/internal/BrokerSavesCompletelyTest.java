@@ -23,14 +23,22 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.services.ComponentDescription;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
+import org.eclipse.fennec.services.Property;
+import org.eclipse.fennec.services.ServiceFlavor;
+import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.UpdatePolicy;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
+import org.eclipse.fennec.services.common.CallOrigin;
+import org.eclipse.fennec.services.common.ClientOrigin;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -320,5 +328,66 @@ class BrokerSavesCompletelyTest extends BrokerTestBase {
 			assertThat(files.map(f -> f.getFileName().toString())).singleElement()
 					.asString().contains(".xmi.unreadable-");
 		}
+	}
+
+	@Test
+	void aModificationReachesEverythingButTheContract() {
+		publish("1.0.0");
+
+		assertOk(modify(changed()));
+
+		assertChanged(broker.liveRegistry().getImplementations().get(0));
+		restart();
+		assertChanged(broker.liveRegistry().getImplementations().get(0));
+	}
+
+	private static void assertChanged(ServiceImplementation live) {
+		assertThat(live.getDescription()).isEqualTo("changed");
+		assertThat(live.getImplementationId()).isEqualTo("org.example.changed");
+		assertThat(live.getUpdatePolicy()).isEqualTo(UpdatePolicy.HARD_CUTOVER);
+		assertThat(live.getCutoverGraceMillis()).isEqualTo(4711);
+		assertThat(live.getTags()).containsExactly("changed");
+		assertThat(live.getProperties()).extracting(Property::getName).containsExactly("changed");
+		assertThat(live.getFlavors()).extracting(ServiceFlavor::getName).containsExactly("changed");
+	}
+
+	private static ServiceProvider changed() {
+		ServiceProvider provider = provider("1.0.0");
+		ServiceImplementation implementation = provider.getImplementations().get(0);
+		implementation.setDescription("changed");
+		implementation.setImplementationId("org.example.changed");
+		implementation.setUpdatePolicy(UpdatePolicy.HARD_CUTOVER);
+		implementation.setCutoverGraceMillis(4711);
+		implementation.getTags().add("changed");
+		StringProperty property = ServicesFactory.eINSTANCE.createStringProperty();
+		property.setName("changed");
+		property.setValue("yes");
+		implementation.getProperties().add(property);
+		implementation.getFlavors().get(0).setName("changed");
+		return provider;
+	}
+
+	@Test
+	void aModificationThatCannotBeSavedDidNotHappen() throws Exception {
+		publish("1.0.0");
+		ServiceImplementation live = broker.liveRegistry().getImplementations().get(0);
+		ServiceImplementation before = EcoreUtil.copy(live);
+		ServiceReference shown = reference();
+		sink.clear();
+		CallOrigin.set(ClientOrigin.parse("somebody-else"));
+
+		try (AutoCloseable restored = unwritable()) {
+			Diagnostic answer = as("late-owner", () -> modify(changed()));
+			assertThat(answer.getCode()).isEqualTo(DdsrDiagnostics.CODE_PERSISTENCE_FAILED);
+		} finally {
+			CallOrigin.clear();
+		}
+
+		assertThat(broker.liveRegistry().getImplementations().get(0)).isSameAs(live);
+		assertThat(EcoreUtil.equals(live, before)).as("the implementation is as it was").isTrue();
+		assertThat(EcoreUtil.equals(reference().getProperties(), shown.getProperties()))
+				.as("so is what a lookup shows").isTrue();
+		assertThat(sink.signatures()).isEmpty();
+		assertOk(as("another-owner", () -> modify(changed())));
 	}
 }

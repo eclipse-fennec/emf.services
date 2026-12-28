@@ -14,10 +14,16 @@ package org.eclipse.fennec.services.provider.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.BearerTokenScheme;
@@ -30,16 +36,23 @@ import org.eclipse.fennec.services.SecurityRequirement;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.CallOrigin;
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.component.ComponentServiceObjects;
 
+import jakarta.ws.rs.container.AsyncResponse;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 
 /**
  * The contract's requirements held against the verified caller, operation
@@ -107,6 +120,33 @@ class RestDispatcherSecurityTest {
 	@Test
 	void inModeNoneTheRequirementsArePassedOver() {
 		assertThat(call(false, "/charge").getStatus()).isEqualTo(200);
+	}
+
+	@Test
+	@DisplayName("the thread of a request that is answered later goes back without its caller")
+	void theNextRequestOnThisThreadIsNobodys() {
+		CompletableFuture<String> promised = new CompletableFuture<>();
+		RestDispatcher dispatcher = new RestDispatcher(flavor(), () -> new One(new Object() {
+			@SuppressWarnings("unused")
+			public CompletableFuture<String> getBalance() {
+				return promised;
+			}
+		}), "Payment", new NoResourceSets(), CallTracer.NONE, true);
+		UriInfo uri = mock(UriInfo.class);
+		when(uri.getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
+		AsyncResponse response = mock(AsyncResponse.class);
+		CallPrincipal.set(principal("payment-reader"));
+		CallOrigin.set(ClientOrigin.parse("payments-node"));
+
+		dispatcher.get("/balance", uri, mock(HttpHeaders.class), response);
+
+		assertThat(CallPrincipal.current()).isNull();
+		assertThat(CallOrigin.current()).isNull();
+		verifyNoInteractions(response);
+		promised.complete("1234");
+		ArgumentCaptor<Object> answer = ArgumentCaptor.captor();
+		verify(response, timeout(5000)).resume(answer.capture());
+		assertThat(((Response) answer.getValue()).getStatus()).isEqualTo(200);
 	}
 
 	// ------------------------------------------------------------------

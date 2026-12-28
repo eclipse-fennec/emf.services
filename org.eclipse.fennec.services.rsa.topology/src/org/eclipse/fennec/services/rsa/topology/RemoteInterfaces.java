@@ -42,6 +42,7 @@ final class RemoteInterfaces {
 			"org.eclipse.equinox.",
 			"org.eclipse.osgi.",
 			"org.eclipse.osgitech.",
+			"org.eclipse.jetty.",
 			"org.eclipse.emf.",
 			"org.eclipse.fennec.emf.",
 			"org.eclipse.fennec.codec.",

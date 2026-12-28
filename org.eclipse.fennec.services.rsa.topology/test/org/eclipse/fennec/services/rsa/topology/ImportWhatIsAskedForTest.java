@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.rsa.topology;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.annotation.Annotation;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -196,6 +197,7 @@ class ImportWhatIsAskedForTest {
 				listenerFor("(objectClass=org.eclipse.fennec.services.security.jwt.JwtVerifier)"),
 				listenerFor("(&(objectClass=org.eclipse.fennec.services.common.TokenSupplier)(fennec.tokens=oauth))"),
 				listenerFor("(objectClass=org.eclipse.fennec.tags.service.TagStore)"),
+				listenerFor("(objectClass=org.eclipse.jetty.server.RequestLog)"),
 				listenerFor("(objectClass=org.eclipse.fennec.conditions.client.RemoteConditions)"),
 				listenerFor("(objectClass=org.eclipse.emf.ecore.resource.ResourceSet)"),
 				listenerFor("(objectClass=jakarta.ws.rs.client.ClientBuilder)")));
@@ -308,6 +310,40 @@ class ImportWhatIsAskedForTest {
 		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
 		implementation.setImplementationId(id);
 		return implementation;
+	}
+
+	private static TopologyPolicy policy(String exporting, String importing) {
+		return new TopologyPolicy() {
+			@Override
+			public Class<? extends Annotation> annotationType() {
+				return TopologyPolicy.class;
+			}
+
+			@Override
+			public String policy() {
+				return exporting;
+			}
+
+			@Override
+			public String import_policy() {
+				return importing;
+			}
+		};
+	}
+
+	@Test
+	@DisplayName("a node that exports but imports nothing looks nothing up; one that is all manual neither")
+	void theImportPolicyIsTheOneForImports() {
+		for (String exporting : List.of(TopologyPolicy.PROMISCUOUS, TopologyPolicy.MANUAL)) {
+			RecordingDiscovery discovery = new RecordingDiscovery();
+			ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery);
+			topology.modified(policy(exporting, TopologyPolicy.MANUAL));
+			topology.added(List.of(listenerFor("(objectClass=com.acme.Thing)")));
+			assertThat(discovery.watched).as("policy " + exporting).isEmpty();
+
+			topology.modified(policy(TopologyPolicy.PROMISCUOUS, TopologyPolicy.PROMISCUOUS));
+			assertThat(discovery.watched).as("asked for before, and heard once").containsExactly("Thing");
+		}
 	}
 
 	@Test

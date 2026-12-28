@@ -44,7 +44,9 @@ public @interface TopologyPolicy {
 	String policy() default PROMISCUOUS;
 
 	/**
-	 * What to do with an endpoint a discovery reports.
+	 * Whether anything is imported: what somebody here waits for, and the
+	 * endpoints a discovery reports. With {@link #policy()} manual, only the
+	 * latter are.
 	 *
 	 * <p>Separate from {@link #policy()} because exporting and importing
 	 * are separate decisions, and a deployment often wants one without
@@ -53,7 +55,7 @@ public @interface TopologyPolicy {
 	 * arrive.
 	 */
 	@AttributeDefinition(name = "Import policy",
-			description = "promiscuous: import every endpoint a discovery reports. manual: import nothing "
+			description = "promiscuous: import what is waited for and every endpoint a discovery reports. manual: import nothing "
 					+ "on your own.",
 			options = { @Option(label = "promiscuous", value = PROMISCUOUS),
 					@Option(label = "manual", value = MANUAL) })

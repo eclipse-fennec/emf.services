@@ -176,6 +176,7 @@ reads.
 | **the provider was set back to an older version** | its contract is another one again; both are in the catalog | nothing. A consumer that insists on the newer fingerprint finds none |
 | **a reader is slower than a stream** | it holds the provider back, nothing is lost | – |
 | **the messaging broker is away** | calls over it fail, connections come back by themselves | after 100 failed attempts a connection gives up: restart the node, or `reconnect.max.attempts=0` |
+| **a provider is gone after a minute, though it runs** | its account lacks the role `service-consumer`: it cannot look up its own registration, so it sends no heartbeat. The log says `cannot be looked up at the broker` | give it both roles |
 | **a certificate expires** | open connections go on, new ones fail | [renew in time](SECURITY_SETUP.md#renew-a-certificate) |
 | **two nodes with the same MQTT client id** | they throw each other out, in turns | leave `client.id` out; the default is unique |
 | **two nodes with the same consumer id** | sessions and own conditions go astray, `403` on a secured broker | a name for each |
@@ -188,6 +189,7 @@ reads.
 | the first call over MQTT takes long, or fails | it opens the connection. `connect.timeout.seconds`, 30 by default |
 | components hang at the start | a call from `activate`. Call from a thread of your own |
 | `413` | the document is above 1 MiB: `max.body.bytes` |
+| `the answer to … is larger than …` | the answer is above the limit of the caller, 1 MiB for a document: `max.body.bytes` at `…client.rest`, or on its RSA role |
 | `414`, or a long text is cut off | plain arguments travel in the query. Use a model object, or a messaging broker |
 | a stream ends when nothing happens | a gateway with an idle timeout below 5 seconds, or one that buffers |
 | values are missing in a broadcast | its contract says `DISCARD_OLDEST`; `broadcast.buffer` is the room a listener has |

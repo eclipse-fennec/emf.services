@@ -1,7 +1,5 @@
 Bundle-Name: Fennec Services M2T Templates
-Bundle-Description: MOFM2T templates that turn a ServiceInterface into language bindings, \
- plus the example that exercises them. The templates are the deliverable; the generated \
- sources are here to prove they compile.
+Bundle-Description: MOFM2T templates that turn a ServiceInterface into language bindings.
 
 src=${^src},src-gen,src-gen-rest,src-gen-publisher
 
@@ -50,15 +48,14 @@ src=${^src},src-gen,src-gen-rest,src-gen-publisher
 	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot,\
 	org.glassfish.jersey.core.jersey-common;version=latest
 
+# The bundle is the templates. What the project generates and compiles from its
+# example contracts proves that they work and stays here: it needs the example
+# model, which is not published, and a component of an example has no place in
+# someone else's framework.
+-resourceonly: true
+# No dependencies in the pom either: templates are read, not linked.
+-maven-dependencies:
 -includeresource.templates: templates=templates
-
-# The generated resources carry @RolesAllowed/@PermitAll. Any annotation API
-# from 2.1 on has them unchanged; the range admits the 2.1 Jersey 3.1
-# launches carry, the buildpath brings a newer one.
-Import-Package: \
-	jakarta.ws.rs.*;version="[3.1,5)",\
-	jakarta.annotation.security;version="[2.1,4)",\
-	*
 
 # The transport side, from the flavor, into its own output directory: bnd
 # empties the output of a generation before it runs, so two generations must

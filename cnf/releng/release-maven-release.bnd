@@ -1,0 +1,14 @@
+# Included by cnf/ext/snapshot-release.bnd for a release only (DO_RELEASE=true).
+#
+# bnd runs the javadoc tool without a class path. It stops at the first import,
+# bnd says nothing and publishes a javadoc jar with no page in it. The class path
+# is the build path of the project.
+#
+# The instruction replaces the one of the fennec workspace library, so it repeats
+# the signature. Without a passphrase bnd does not sign, which is what a dry run
+# wants (tools/release-dry-run.sh).
+-maven-release: \
+	pom,\
+	sources,\
+	javadoc;packages=EXPORT;-classpath="${replacestring;${p_buildpath};,;:}",\
+	sign;passphrase='${env;GPG_PASSPHRASE;}'

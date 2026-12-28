@@ -355,12 +355,27 @@ Prerequisites on the repository:
   uses the run's `GITHUB_TOKEN`, which is why the calling workflows
   raise `packages: write`.
 
+### Trying a release without releasing
+
+```
+tools/release-dry-run.sh
+```
+
+builds this checkout as a release into a directory below `build/`, about a
+minute. Nothing is signed or sent, and `~/.m2` stays as it is. Then
+`tools/check-release.py` looks at the result the way Central and a user
+will: release versions, complete poms, sources and javadoc with something in
+them, and every dependency present on Central. It fails with the list of
+what is wrong; the changes of a release are in
+[CHANGELOG.md](https://github.com/eclipse-fennec/emf.services/blob/snapshot/CHANGELOG.md).
+
 ### What blocks a release
 
-- **Snapshots among what our bundles need at runtime**
-  (`cnf/ext/central.mvn`): Gecko Messaging 2.0.0, EMF OSGi 1.1.0
-  (`eobject.registry`), Fennec protobuf 0.1.0 and the Model Atlas client
-  0.1.0. A released bundle must not name them.
+- **Snapshots among what our bundles need**, as the dry run lists them: EMF
+  OSGi 1.1.0, Gecko Messaging 2.0.0, m2x 0.1.0 (its OCL, for the
+  conditions), the CloudEvents model 1.0.2 of common.models, Fennec protobuf
+  0.1.0 and the Model Atlas client 0.1.0. A released bundle must not name
+  them.
 - **OSGi Technology REST 1.3.0** is a build of our own in
   `cnf/osgitech-local/`, which nobody outside can resolve. The step to
   SJRWS ([#425](https://github.com/eclipse-fennec/emf.services/issues/425))

@@ -17,6 +17,11 @@ not built, the page says so and names the issue.
 | You want to | Read |
 | --- | --- |
 | get a broker and a provider running | [Getting started](GETTING_STARTED.md) |
+| **find out how to do something**, with what to configure and what to look out for | [Use cases](USE_CASES.md) |
+| set up tokens, certificates and roles | [Securing a setup](SECURITY_SETUP.md) |
+| find out why something does not work | [Troubleshooting](TROUBLESHOOTING.md) |
+| know what a refusal or a code means | [Contract rules](CONTRACT_RULES.md) |
+| run a broker as a container | [Deployment](DEPLOYMENT.md) |
 | use Fennec Services from another bnd workspace | [bnd libraries](BND_LIBRARIES.md) |
 | look up a setting and its default | [Settings](SETTINGS.md) |
 | understand who talks to whom | this page |
@@ -29,10 +34,10 @@ not built, the page says so and names the issue.
 | know why a Java client does not start, or what it waits for | [How the Java client is wired](CLIENT_COMPONENTS.md) |
 | watch what a broker or a client holds | [Runtime services](RUNTIME.md) |
 | trace a call across consumer, broker and provider | [Telemetry](TELEMETRY.md) |
-| know who may publish, look up, and call | [Security](SECURITY.md) |
-| put services into categories and find them by them | [Tags](TAGS.md) |
+| know how security is built, and why | [Security](SECURITY.md) |
+| put services into categories and find them by them | [Tags: use cases](TAGS_USE_CASES.md), [Tags](TAGS.md) |
 | decide who sees which tag, with OPA and a gateway | [Who sees which tag](TAGS_OPA.md) |
-| start something once the services it needs are there | [Conditions](CONDITIONS.md) |
+| start something once the services it needs are there | [Conditions: use cases](CONDITIONS_USE_CASES.md), [Conditions](CONDITIONS.md) |
 | see all of it in Grafana | [the demo](../demo/observability/README.md) |
 
 
@@ -141,6 +146,9 @@ never edit them by hand.
 
 **The model**
 - `…services.model` — generated from `model/services.ecore`
+- `…services.api` — what everything else agrees on: the interfaces of the
+  broker, codes, the fingerprints sd1 and im1, and deriving a contract
+  from a Java interface
 - `org.eclipse.fennec.tags.model` — the tag overlay's model (#273),
   free of any services type
 - `org.eclipse.fennec.conditions.model` — conditions over services and
@@ -169,28 +177,46 @@ never edit them by hand.
 - `…broker.core` — the registry itself. `DdsrBroker` is the façade over
   nine components, one concern each (#110).
 - `…broker.rest` — JAX-RS endpoints and the SSE stream
-- `…broker.mqtt` — publishes the same events to an MQTT broker
+- `…broker.mqtt` — publishes the same events to an MQTT or AMQP broker
+- `…models.atlas`, `…models.atlas.local` — payload models from a Model Atlas
 
 **Talking to it**
 - `…client.java` — the SDK, transport-agnostic
 - `…client.rest`, `…client.messaging` — the transports: REST, and everything that travels over a messaging broker (MQTT, AMQP)
-- `…xmi.codec` — the wire codec and the fingerprints
+- `…xmi.codec` — the wire codec; `…xmi.codec.jakartars` and
+  `….whiteboard` bring it to Jakarta REST
+- `…cloudevents` — the envelope of events and calls over messaging
+- `…flavor.messaging`, `…messaging` — how channels are named, and the
+  connection to a messaging broker
 
 **Serving**
 - `…flavor.rest` — the REST placement rules, shared by consumer,
   dispatcher and template. No JAX-RS in it.
 - `…provider.rest` — serves a contract straight from its model, with no
   generated code (#84)
-- `…derive` — builds a contract from a Java interface by reflection,
-  deterministically
+- `…provider.messaging` — the same over MQTT and AMQP
+- `…m2t` — templates that generate interfaces, resources and publishers
+
+**Security** — see [Securing a setup](SECURITY_SETUP.md)
+- `…security.jwt` — checks tokens, on any transport
+- `…security.rest` — the same for Jakarta REST, and roles
+- `…security.mtls` — client certificates
+- `…security.oauth` — gets the tokens a node shows
 
 **Remote Service Admin** — see [Remote Service Admin](RSA.md)
-- `…rsa`, `…rsa.distribution.rest`, `…rsa.discovery.rest`,
-  `…rsa.discovery.local`, `…rsa.topology`, `…rsa.config`
+- `…rsa`, `…rsa.topology`, `…rsa.config` — the admin, what is exported and
+  imported, and the two roles a node is configured with
+- `…rsa.distribution.rest`, `…rsa.distribution.messaging` — serving
+- `…rsa.discovery.rest`, `…rsa.discovery.mqtt`, `…rsa.discovery.local` —
+  hearing what is there
 
 **Watching**
+- `…runtime` — what a broker or a client holds
 - `…telemetry` — OpenTelemetry behind the `CallTracer` seam and the
   runtime services (#126); out of the build for now
+
+**For other workspaces** — see [bnd libraries](BND_LIBRARIES.md)
+- `…bnd.library.workspace`, `…bnd.library.project`
 
 **Examples and tests**
 - `…examples.payment`, `…examples.model`, `…examples.rsa*`
@@ -209,6 +235,7 @@ to end. When a document and the harness disagree, the harness is right.
 
 ## Read next
 
+- [Use cases](USE_CASES.md) — what you can do with it, one by one
 - [Getting started](GETTING_STARTED.md) — a broker and a
   provider running, from a fresh checkout
 - [Eventing](EVENTING.md) — what a consumer is told, and when

@@ -34,7 +34,7 @@ docker run -d -p 8887:8887 -v ddsr-broker-data:/opt/services/data \
 
 The image is secured unless told otherwise; `DDSR_AUTH_MODE=none` opens it, for development only ([Deployment](docs/DEPLOYMENT.md)).
 
-Requires Java 21 and Node 24. The TypeScript packages are not published on npm; they are used from this repository. Start with the [overview](docs/OVERVIEW.md); [CLAUDE.md](CLAUDE.md) is the workspace map, and what changed is in the [changelog](CHANGELOG.md).
+Requires Java 21 and Node 24. The TypeScript packages are not published on npm; they are used from this repository. Start with the [overview](docs/OVERVIEW.md), or look up what you want to do in the [use cases](docs/USE_CASES.md); [CLAUDE.md](CLAUDE.md) is the workspace map, and what changed is in the [changelog](CHANGELOG.md).
 
 ## License
 

@@ -10,6 +10,12 @@
 export const GUIDES = [
   { file: 'OVERVIEW.md', slug: 'overview', title: 'Overview' },
   { file: 'GETTING_STARTED.md', slug: 'getting-started', title: 'Getting started' },
+  { file: 'USE_CASES.md', slug: 'use-cases', title: 'Use cases' },
+  { file: 'SECURITY_SETUP.md', slug: 'security-setup', title: 'Securing a setup' },
+  { file: 'CONDITIONS_USE_CASES.md', slug: 'conditions-use-cases', title: 'Conditions: use cases' },
+  { file: 'TAGS_USE_CASES.md', slug: 'tags-use-cases', title: 'Tags: use cases' },
+  { file: 'TROUBLESHOOTING.md', slug: 'troubleshooting', title: 'Troubleshooting' },
+  { file: 'CONTRACT_RULES.md', slug: 'contract-rules', title: 'Contract rules and codes' },
   { file: 'EVENTING.md', slug: 'eventing', title: 'Eventing' },
   { file: 'FINGERPRINTS.md', slug: 'fingerprints', title: 'Fingerprints (sd1/im1)' },
   { file: 'TRANSPORTS.md', slug: 'transports', title: 'Transports' },
@@ -24,6 +30,9 @@ export const GUIDES = [
   { file: 'HARNESS.md', slug: 'harness', title: 'Cross-language harness' },
   { file: 'DEPLOYMENT.md', slug: 'deployment', title: 'Deployment (container image)' },
   { file: 'BND_LIBRARIES.md', slug: 'bnd-libraries', title: 'Using it from a bnd workspace' },
+  { file: 'CONDITIONS.md', slug: 'conditions', title: 'Conditions' },
+  { file: 'TAGS.md', slug: 'tags', title: 'Tags' },
+  { file: 'TAGS_OPA.md', slug: 'tags-opa', title: 'Who sees which tag (OPA)' },
   { file: 'SETTINGS.md', slug: 'settings', title: 'All settings' },
 ];
 

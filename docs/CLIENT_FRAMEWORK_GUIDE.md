@@ -14,6 +14,26 @@ What the SDK exchanges with the broker is in [Wire format](WIRE_FORMAT.md),
 how leases and sessions work in [Acquisition](ACQUISITION.md), and which
 components a Java node consists of in [Client components](CLIENT_COMPONENTS.md).
 
+## What the client does
+
+| | Java | TypeScript | |
+| --- | --- | --- | --- |
+| publish, change, withdraw | `client.provider().publish` → `Registration` | `client.provider.publish` | [Publishing](#publishing) |
+| look up | `client.consumer().find`, `findFirst` | `client.consumer.find`, `findOne` | [Looking up](#looking-up-and-calling) |
+| look up a contract over a transport this client does not name | `findFirst(name, filter, FlavorKind.REST)` | add the plugin | for what the broker itself serves, on a node that speaks only MQTT |
+| call through an interface | `ServiceProxyFactory.newProxy` | `client.consumer.getService<T>` | |
+| call by name | `InvokerProvider.invokerFor(kind).invoke` | `locator.invoke` | [without knowing the contract](USE_CASES.md#call-without-knowing-the-contract) |
+| hear of changes | `addServiceListener` | `addServiceListener` | [Eventing](EVENTING.md) |
+| give a reference back | `release(id)` | `release(id)` | [Acquisition](ACQUISITION.md) |
+| manage contracts | `BrokerCatalog` | `client.catalog` | [The catalog](#the-catalog) |
+| follow, define, report conditions | `RemoteConditions` | `RemoteConditions.of(client)` | [Conditions](CONDITIONS.md) |
+| read and change tags | the contract `Tags` | `getTags(client.consumer)` | [Tags](TAGS.md) |
+| see what the client holds | `ClientRuntime` | `client.runtime` | [Runtime services](RUNTIME.md) |
+
+By itself it keeps a session, sends heartbeats for what it published, reconnects the
+event stream and catches up, publishes again if the broker lost something, fetches
+missing payload models, and calls services of the same process directly.
+
 ## Setting up the Java client
 
 `DdsrClient` is an OSGi service. It appears when the bundles of the
@@ -203,6 +223,32 @@ failure, and its message says that the call may have been carried out.
 Whether to make it again is then the application's decision. So bind an
 operation that only reads to `GET`, and one that writes the same state
 however often to `PUT`.
+
+### The catalog
+
+A provider rarely needs it: publishing adds the contract. The service `BrokerCatalog`
+is for tools that manage contracts, `requestor` is a name for the broker's log:
+
+```java
+@Reference
+BrokerCatalog catalog;
+
+Diagnostic added = catalog.addCatalogEntry(contract, "contract-tool");
+Diagnostic old = catalog.deprecateCatalogEntry(previous, "contract-tool");      // service-admin
+Diagnostic gone = catalog.removeCatalogEntry(previous, "contract-tool");        // service-admin
+if (DdsrDiagnostics.isError(gone)) {
+	LOG.warning(gone.getCode() + ": " + gone.getMessage());                     // 200: still in use
+}
+```
+
+A refusal is the returned `Diagnostic`, not an exception; the numbers are in
+[Contract rules](CONTRACT_RULES.md#codes). Adding a contract that is there already is
+accepted.
+
+### Failures
+
+What each failure means, and which may be repeated, is a table in
+[Troubleshooting](TROUBLESHOOTING.md#what-a-failed-call-means).
 
 A failure reaches the caller as `DdsrException`: `isTransportFailure()`
 tells a missing answer from one that is an error, `isRepeatable()` says
@@ -395,6 +441,45 @@ body included). Whether the call is then **made again** says
 it may have been carried out; the next call already goes to the other
 provider.
 
+**All options** of `DdsrClientImpl.create`; only `brokerUrl` is required, and a consumer
+needs a plugin for each transport it calls over:
+
+| Option | Default | |
+| --- | --- | --- |
+| `flavorPlugins` | none | the transports this client can call over; a lookup finds only what one of them carries |
+| `consumerId` | generated | the name of the session. On a secured broker the name in the proof |
+| `requestor` | – | who asks, for the log of the broker |
+| `originLabel` | `unnamed` | the name of this system in calls and traces (`X-DDSR-Origin`) |
+| `originRuntimeId` | generated | tells two running instances of one system apart |
+| `sessionIntervalSeconds` | 600 | how often the session is renewed, half of what the broker waits. `0`: no session, so no protection from draining and no conditions of one's own |
+| `providerHeartbeatSeconds` | 30 | the heartbeat for what is published. `0`: none, and a crash is not noticed |
+| `eventFlavors` | `REST` | comma-separated: of which flavors events are heard |
+| `eventSource` | SSE at the broker | another source of events, over MQTT or AMQP |
+| `reconnectSeconds` | 3 | the pause before the event stream is opened again |
+| `greedyRebind` | `false` | move to a new version as soon as it is announced |
+| `tokenSupplier`, `fetchFn` | none | proof by token, by certificate ([below](#a-secured-broker-in-typescript)) |
+| `tracer` | none | [Telemetry](TELEMETRY.md) |
+| `local` | on | calls within the process; `false` sends them over the network as well ([Client components](CLIENT_COMPONENTS.md)) |
+
+**The plugins:** `new RestFlavorPlugin({ … })` takes `timeoutMillis`, `maxEventSize`,
+`tokenSupplier`, `apiKeys`, `fetchFn`, `originLabel`, `tracer`.
+`new MqttFlavorPlugin({ … })` of `@ddsr/transport-mqtt` takes
+
+| Option | Default | |
+| --- | --- | --- |
+| `protocol` | `MQTT` | or `AMQP`; one plugin for each |
+| `brokerUrl` | what the service announces | an address of your own, if the announced one is not reachable from here |
+| `username`, `password`, `tls` | none | proof at the messaging broker |
+| `consumer` | generated | the name answers are addressed to; with an ACL the CN of the certificate |
+| `timeoutMs`, `connectTimeoutMs` | 10000, 30000 | waiting for the answer, and for the connection |
+| `sessionLeaseMs` | 10000 | how long a stream may be silent before it counts as broken |
+| `streamBuffer` | 256, `FAIL` | values held for a slow reader, and what happens beyond |
+| `tokenSupplier` | none | tokens for providers that check them |
+
+`new MqttOperationServer({ brokerUrl, … })` is the serving side, with the same proofs,
+`stopTimeoutMs` (5000) for calls under way when it stops, and `verifier` for checking
+tokens.
+
 What `find()` returned is followed for as long as the application holds
 it; nothing has to be given back for the memory's sake.
 
@@ -419,6 +504,7 @@ reconnect the listeners hear what they missed (`REGISTERED`, or
 fingerprint; `removeEntry` returns the refusal (code 200) while
 something still implements the contract.
 
+<a id="a-secured-broker-in-typescript"></a>
 **A secured broker.** `DdsrClientOptions.tokenSupplier` is the twin of
 the Java `TokenSupplier`; `clientCredentials(...)` implements it with
 the same grant, cache and renewal as the Java bundle. It goes on broker

@@ -11,6 +11,9 @@ and is there for everybody. A node's own condition belongs to its session
 and goes with it. In Java either becomes an OSGi `Condition` through a
 configuration, in TypeScript a callback ([below](#in-java)).
 
+This page says how conditions work. What they are used for, with everything to
+configure, is in [Conditions: use cases](CONDITIONS_USE_CASES.md).
+
 ## A definition
 
 ```xml
@@ -297,6 +300,9 @@ found is not told by itself. Nothing is sent on connect, so:
 2. ask `getState`,
 3. of two states, keep the one with the larger `revision`.
 
+The clients do this for you. The changes travel as server-sent events over HTTP
+only, also where the registry's own events come over MQTT or AMQP.
+
 When the stream ends, start over and forget the revision. After a restart
 it goes on from the time of the start, so it is larger than before as long
 as the broker's clock did not go back.
@@ -374,7 +380,26 @@ Every `Condition` carries `fennec.node` where the node has a name, so that
 a component can say in its target whose it waits for.
 
 In code the same is the service `RemoteConditions`: `watch(id, listener)`
-and `declare(definition, listener)`.
+for a condition at the broker and `declare(definition, listener)` for one of
+the node's own. Closing what they return ends it.
+
+```java
+AutoCloseable following = conditions.watch("shop", new ConditionListener() {
+
+	@Override
+	public void changed(ConditionState state) {   // the first state, and every newer one
+		if (state.isSatisfied()) {
+			start();
+		} else {
+			stop();                               // state.isRemoved(): nobody defines it any more
+		}
+	}
+
+	@Override
+	public void unknown() {                       // the broker does not answer: leave everything as it is
+	}
+});
+```
 
 ## In TypeScript
 

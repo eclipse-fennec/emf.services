@@ -72,6 +72,8 @@ jobs:
         run: ./gradlew build
       - name: The settings page says what the bundles say
         run: tools/settings.py --check
+      - name: The documentation names every rule and code, and its links lead somewhere
+        run: tools/check-docs.py
 
   build-ts:
     name: npm build + TS unit tests (gate)

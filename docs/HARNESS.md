@@ -242,7 +242,7 @@ its own service — otherwise the self-lease would stall scenario G's drain.
 
 ## CI
 
-`.github/workflows/harness.yml` runs on every push and pull request:
+`.github/workflows/harness.yml` runs for every pull request, after a merge to `snapshot` and before a release. A push to another branch only gets the build; open a draft pull request to have the harness earlier:
 two gate jobs (full Java build, npm build + TS unit tests) must pass
 first, then the host and the podman harness run at the same time, each
 as a job on its own runner. A red gate

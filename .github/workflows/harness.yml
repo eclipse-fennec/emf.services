@@ -1,19 +1,21 @@
 name: Cross-Language Harness
 
 # The FR-P4 end-to-end proof: Java broker + providers/consumers in BOTH
-# languages against each other (see itest/README.md). Runs on every
-# branch push and every PR, and release.yml waits for it —
+# languages against each other (see itest/README.md). Runs for every
+# pull request and for what lands on snapshot, and release.yml waits for it —
 # the reusable verify workflow only builds Java, so this is where the
 # TS build/unit tests and the cross-language scenarios live.
 #
 # Job order is a deliberate gate: the (comparatively expensive) harness
 # only starts after BOTH the Java build and the npm build+tests passed.
 on:
+  # Not for a push to any other branch: with an open pull request everything
+  # here ran twice for one commit. Such a push still gets build.yml. Who wants
+  # the harness earlier opens a draft pull request, or starts it by hand.
+  # Not main: release.yml calls this workflow there and waits for it.
   push:
-    # Not main: release.yml calls this workflow there and waits for it.
     branches:
-      - '**'
-      - '!main'
+      - snapshot
   workflow_call:
   pull_request:
     branches:

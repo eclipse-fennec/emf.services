@@ -288,6 +288,20 @@ the stream as aborted and connects again. Before #378, the HTTP
 whiteboard waited for those streams, and a broker with connected
 clients ran into the stop timeout and was killed.
 
+### How many contracts
+
+A lookup takes the same time with 100 contracts and with 2000. A change does
+not: each registration, modification and withdrawal writes the whole state, so
+that an acknowledged change is on the disk. On a PC with two cores the broker
+takes about 100 changes per second with 100 contracts and 30 with 2000; on a
+small device with an SD card count on a fraction of that. More changes than
+that at once wait, none is lost.
+
+A restart is not such a moment: the broker reads its state back, and
+providers that stayed connected do not register anew. For thousands of
+contracts that change often, use several brokers.
+`itest/load/run-broker.sh` measures it on your machine.
+
 ## Building the image locally
 
 ```bash

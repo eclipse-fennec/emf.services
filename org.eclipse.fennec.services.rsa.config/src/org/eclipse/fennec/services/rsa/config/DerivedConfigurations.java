@@ -119,7 +119,7 @@ final class DerivedConfigurations implements AutoCloseable {
 				written.remove(earlier);
 			}
 		}
-		for (Configuration found : listed("(" + DERIVED_BY + "=" + escaped(ownerPid) + ")")) {
+		for (Found found : listed("(" + DERIVED_BY + "=" + escaped(ownerPid) + ")")) {
 			if (plan.stream().noneMatch(kept -> matches(kept, found))) {
 				delete(found);
 			}
@@ -132,9 +132,9 @@ final class DerivedConfigurations implements AutoCloseable {
 		return new DerivedConfiguration(entry.pid(), entry.name(), Map.copyOf(properties), entry.yields());
 	}
 
-	private static boolean matches(DerivedConfiguration entry, Configuration found) {
-		return entry.isFactory() ? found.getPid().equals(entry.pid() + "~" + entry.name())
-				: found.getPid().equals(entry.pid());
+	private static boolean matches(DerivedConfiguration entry, Found found) {
+		return entry.isFactory() ? found.pid().equals(entry.pid() + "~" + entry.name())
+				: found.pid().equals(entry.pid());
 	}
 
 	/**
@@ -143,18 +143,18 @@ final class DerivedConfigurations implements AutoCloseable {
 	 * wrote when it goes in peace.
 	 */
 	private void removeLeftovers() throws IOException {
-		for (Configuration found : listed("(" + DERIVED_BY + "=*)")) {
-			String role = String.valueOf(found.getProperties().get(DERIVED_BY));
+		for (Found found : listed("(" + DERIVED_BY + "=*)")) {
+			String role = String.valueOf(found.properties().get(DERIVED_BY));
 			if (!role.equals(ownerPid) && listed("(service.pid=" + escaped(role) + ")").isEmpty()) {
 				delete(found);
 			}
 		}
 	}
 
-	private void delete(Configuration found) {
-		String pid = found.getPid();
+	private void delete(Found found) {
+		String pid = found.pid();
 		try {
-			found.delete();
+			found.configuration().delete();
 			LOG.info("[DDSR] " + owner + " removed " + pid + ", left behind by an earlier run");
 		} catch (IOException | IllegalStateException failure) {
 			LOG.log(Level.WARNING, "[DDSR] " + owner + " could not remove " + pid, failure);
@@ -168,10 +168,10 @@ final class DerivedConfigurations implements AutoCloseable {
 	 * the configurations of the other.
 	 */
 	private void requireNoOtherRole(List<DerivedConfiguration> plan) throws IOException {
-		for (Configuration found : listed("(" + DERIVED_BY + "=*)")) {
-			Object role = found.getProperties().get(DERIVED_BY);
+		for (Found found : listed("(" + DERIVED_BY + "=*)")) {
+			Object role = found.properties().get(DERIVED_BY);
 			if (!ownerPid.equals(role) && plan.stream().anyMatch(entry -> matches(entry, found))) {
-				throw new IllegalStateException(found.getPid() + " belongs to the role " + role
+				throw new IllegalStateException(found.pid() + " belongs to the role " + role
 						+ " already — a node has one role: a provider imports as well, so say everything there, "
 						+ "or give this one another name (<role PID>~<name>)");
 			}
@@ -192,8 +192,8 @@ final class DerivedConfigurations implements AutoCloseable {
 	private void requireNoMixture(List<DerivedConfiguration> plan) throws IOException {
 		for (DerivedConfiguration entry : plan) {
 			String other = entry.isFactory() ? "service.pid" : "service.factoryPid";
-			for (Configuration found : listed("(" + other + "=" + entry.pid() + ")")) {
-				throw new IllegalStateException(entry.label() + " cannot stand beside " + found.getPid()
+			for (Found found : listed("(" + other + "=" + entry.pid() + ")")) {
+				throw new IllegalStateException(entry.label() + " cannot stand beside " + found.pid()
 						+ " — where a framework holds several nodes, each needs a name: configure every role as "
 						+ "a factory configuration (<role PID>~<name>) and nothing by the plain PID");
 			}
@@ -210,19 +210,36 @@ final class DerivedConfigurations implements AutoCloseable {
 			if (node == null || !Derivation.FELIX_HTTP_FACTORY.equals(entry.pid())) {
 				continue;
 			}
-			for (Configuration found : listed("(&(service.factoryPid=" + entry.pid() + ")(" + NodeScope.PROPERTY
+			for (Found found : listed("(&(service.factoryPid=" + entry.pid() + ")(" + NodeScope.PROPERTY
 					+ "=*)(!(" + NodeScope.PROPERTY + "=" + node + ")))")) {
 				throw new IllegalStateException("the HTTP stack is already run by the node '"
-						+ found.getProperties().get(NodeScope.PROPERTY)
+						+ found.properties().get(NodeScope.PROPERTY)
 						+ "' — say manage.http=false and the public.url of that stack");
 			}
 		}
 	}
 
-	private List<Configuration> listed(String filter) throws IOException {
+	/** A configuration with what it said when it was looked at. */
+	private record Found(Configuration configuration, String pid, Map<String, Object> properties) {
+	}
+
+	/**
+	 * What matches the filter and is still there: another node may take its
+	 * configurations back at this very moment, and one that is gone answers
+	 * nothing any more. It must not keep this node from coming up.
+	 */
+	private List<Found> listed(String filter) throws IOException {
 		try {
-			Configuration[] found = admin.listConfigurations(filter);
-			return found == null ? List.of() : List.of(found);
+			Configuration[] listed = admin.listConfigurations(filter);
+			List<Found> there = new ArrayList<>();
+			for (Configuration configuration : listed == null ? new Configuration[0] : listed) {
+				try {
+					there.add(new Found(configuration, configuration.getPid(), asMap(configuration.getProperties())));
+				} catch (IllegalStateException deletedMeanwhile) {
+					LOG.log(Level.FINE, "[DDSR] a configuration went while it was looked at", deletedMeanwhile);
+				}
+			}
+			return there;
 		} catch (InvalidSyntaxException impossible) {
 			throw new IllegalStateException(impossible);
 		}

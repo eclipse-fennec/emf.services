@@ -45,6 +45,9 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 	/** The configuration that cannot be written. */
 	String unwritable;
 
+	/** The configuration another node deletes as soon as it was listed. */
+	String goesWhenListed;
+
 	private final Map<String, Map<String, Object>> stored = new HashMap<>();
 
 	@Override
@@ -80,8 +83,12 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 	@Override
 	public Configuration[] listConfigurations(String filter) throws InvalidSyntaxException {
 		Filter wanted = FrameworkUtil.createFilter(filter);
-		return stored.keySet().stream().sorted().map(FakeConfiguration::new)
+		Configuration[] listed = stored.keySet().stream().sorted().map(FakeConfiguration::new)
 				.filter(found -> wanted.match(found.getProperties())).toArray(Configuration[]::new);
+		if (goesWhenListed != null) {
+			stored.remove(goesWhenListed);
+		}
+		return listed;
 	}
 
 	/** What is configured right now, by the label a config.json would use. */
@@ -99,11 +106,17 @@ class FakeConfigurationAdmin implements ConfigurationAdmin {
 
 		@Override
 		public String getPid() {
+			if (label.equals(goesWhenListed)) {
+				throw new IllegalStateException("Configuration " + label + " deleted");
+			}
 			return label;
 		}
 
 		@Override
 		public Dictionary<String, Object> getProperties() {
+			if (label.equals(goesWhenListed) && !stored.containsKey(label)) {
+				throw new IllegalStateException("Configuration " + label + " deleted");
+			}
 			Map<String, Object> current = stored.get(label);
 			if (current == null) {
 				return null;

@@ -86,6 +86,21 @@ class DerivedConfigurationsTest {
 	}
 
 	@Test
+	@DisplayName("a node comes up while another one goes")
+	void anotherNodeGoesMeanwhile() throws IOException {
+		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();
+		DerivedConfigurations other = new DerivedConfigurations(admin, "the other", "other.role");
+		other.apply(List.of(DerivedConfiguration.ofFactory("second", "other", Map.of("b", "2"))));
+		admin.goesWhenListed = "second~other";
+
+		try (DerivedConfigurations derived = new DerivedConfigurations(admin, "a node", "a.role")) {
+			derived.apply(List.of(FIRST, SECOND));
+
+			assertThat(admin.contents()).containsOnlyKeys("first", "second~name");
+		}
+	}
+
+	@Test
 	@DisplayName("a changed value is written, and only that one")
 	void onlyTheChangedOneIsWritten() throws IOException {
 		FakeConfigurationAdmin admin = new FakeConfigurationAdmin();

@@ -182,7 +182,9 @@ Checked against the OWASP Top 10 and ASVS; each entry says what was tried.
 
 ## 5. Load
 
-By hand, never in the CI. At least three rounds, variants alternating, median
+By hand, never in the CI: `./gradlew …examples.rsa.load:loadTest` for calls
+between two nodes, `itest/load/run-broker.sh` for the broker alone (S-1, S-2,
+S-5, S-8). At least three rounds, variants alternating, median
 and range. Every call carries a number, and at the end sent, answered, failed
 and refused have to add up. Every run has a time limit and takes a thread dump
 when it reaches it, and the open sockets with their unread bytes. A script touches only containers that carry its own name
@@ -221,6 +223,30 @@ because the provider did not read the end of a body it had no use for. The
 first is solved by a JVM option ([Transports](TRANSPORTS.md)), without which
 small calls stay at that half; the second at the provider.
 
+The broker alone (S-1, S-2, S-5, S-8), one run, two cores and 512 MB heap,
+the state on a RAM disk:
+
+| | 100 contracts | 1000 | 2000 |
+|---|---|---|---|
+| contracts and implementations accepted per second | 105 | 69 | 30 |
+| lookups per second, 16 callers | 1389 | 2103 | 2170 |
+| heap after GC | 33 MB | 36 MB | 40 MB |
+| ready again after a restart | 6.8 s | 5.6 s | 7.1 s |
+
+- 100 registrations per second before 200 listeners, with 2000 contracts
+  there: all 200 000 events were heard, but the changes queued and took 58 s
+  instead of 10.
+- The broker restarts with 200 nodes connected: all were back 13.5 s after
+  the break.
+- 1000 callers at once: 3400 lookups per second, none failed, and a single
+  caller afterwards was served as before.
+
+Lookups do not depend on the size, changes do: each one writes the whole
+state, about 20 µs per contract with its implementation on this machine.
+That is what makes a change certain ([Architecture](ARCHITECTURE.md)), and it
+is enough for some hundred contracts. See
+[Deployment](DEPLOYMENT.md#how-many-contracts).
+
 ## 6. Coming and going
 
 Under load, order and moment at random with a printed seed, two different
@@ -240,7 +266,16 @@ bundles, registered and used services, open files, runtime DTOs, and what is
 left at the broker and at the messaging broker. The calls of bystanders are
 counted: none may be lost.
 
-A short version runs in the CI, the long one by hand.
+A short version of D-1, D-2 and D-5 runs in the build
+(`ComingAndGoingTest`), the long one by hand with
+`FENNEC_DYNAMICS_ROUNDS=1500`. D-3, D-4 and D-6 are scenarios of the two
+harnesses.
+
+1500 rounds with four nodes, their role configurations, six bundles and those
+who wait for a service left 82 services and no configuration, as before, no
+more threads, and 60 KB more heap. They found one mistake: a node that started
+while another one went could give up, because it looked at a configuration
+that had just been deleted. It comes up now.
 
 ## 7. Findings
 
@@ -292,16 +327,34 @@ contains its fix.
 | The content of a model object in a property is not part of the im1 | there is no text both languages would write alike; see [Fingerprints](FINGERPRINTS.md) |
 | A contract added or removed does not evaluate a condition anew | the broker has no event for it; documented in [Conditions](CONDITIONS.md) |
 | The filter of a service listener is not applied | the same in both languages, documented |
-| A changelog, a table of all settings, a test that starts a node per library list | delivery, before the release |
 
-## 8. Not checked
+## 8. Second wave
 
-- Mutation tests and fuzzing (E-72, E-75), and the repetition of every test
-  under load (E-74).
+- **Copied code** of the transports is written once, and a node without
+  Jakarta REST can check tokens (`security.rest` is a bundle of its own).
+- **One framework per library list** has to come up; it found a list that did
+  not resolve alone.
+- **A dry run of the release** ([Deployment](DEPLOYMENT.md)) found that every
+  javadoc jar was empty.
+- **Mutation tests** of the fingerprints, the token check, the call guard, the
+  dispatcher, the codec and the broker core. What survived and mattered has a
+  test now, above all that a modification is taken back when it cannot be
+  saved. What still survives is a text, a log line or a second check of the
+  same thing. The tool is not part of the build: it needs an hour of a whole
+  machine and its result has to be read by a person.
+- **Fuzzing** of the readers for XMI, Ecore and CloudEvents, Java and
+  TypeScript, with some four million damaged documents. A broken document is
+  refused as malformed now, whatever it breaks; before, some came out as a
+  failure of the receiver. A small run with a fixed seed is in the build.
+- **Every test repeated** on three cores with six at a time, Java four times
+  and TypeScript six times on two: none failed.
+- **A node listens where it is told.** The setting for the interface had no
+  effect, because Felix calls it `org.apache.felix.http.host`.
+
+## 9. Not checked
+
 - Equinox (E-64), and the tests and issues of other projects as a list of
   scenarios (E-76).
-- The large load scenarios S-1, S-2, S-5 and S-8, and the long version of
-  section 6.
-- A dry run of the release without snapshots (E-90).
+- S-7, the small device, with this state.
 - The second opinion of a person on architecture and the findings of
   severity *high*.

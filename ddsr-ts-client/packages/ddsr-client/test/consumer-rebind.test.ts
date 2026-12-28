@@ -330,6 +330,22 @@ describe('a contract with no implementation right now', () => {
     expect(b.consumer.trackedLocatorCount()).toBe(0);
   });
 
+  it('what a call found while the stream was down is still news for the listeners', async () => {
+    const b = brokerWith(at('ref-1', 'http://a:1'));
+    const [inUse] = await b.consumer.find('Payment');
+    const heard: ServiceEvent[] = [];
+    b.consumer.addServiceListener('Payment', undefined, e => heard.push(e));
+    await b.consumer.refreshFromSnapshot();
+    expect(heard).toEqual([]);
+
+    b.brokerNowLists(at('ref-2', 'http://a:2'));
+    await inUse.rebind(true);
+    await b.consumer.refreshFromSnapshot();
+    await b.consumer.refreshFromSnapshot();
+
+    expect(heard.map(e => [e.type, e.reference?.id])).toEqual([['REGISTERED', 'ref-2'], ['UNREGISTERING', 'ref-1']]);
+  });
+
   it('the reconnect snapshot reports an implementation that left while the stream was down', async () => {
     const b = brokerWith(at('ref-1', 'http://a:1'));
     await b.consumer.find('Payment');

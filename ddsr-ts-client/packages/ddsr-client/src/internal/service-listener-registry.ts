@@ -43,6 +43,8 @@ interface Entry {
 export class ServiceListenerRegistry {
   private readonly entries: Entry[] = [];
   private readonly interfacesByReference = new Map<string, Set<string>>();
+  /** What a lookup found and the listeners were not told of: only whoever asked knows it. */
+  private readonly untold = new Set<string>();
   private eventSource: DdsrEventSource | undefined;
   private subscription: EventSubscription | undefined;
   /** Whether the stream is established right now, as the event source last said (#167). */
@@ -137,12 +139,28 @@ export class ServiceListenerRegistry {
   forgetReference(referenceId: string | undefined): void {
     if (referenceId) {
       this.interfacesByReference.delete(referenceId);
+      this.untold.delete(referenceId);
     }
   }
 
-  /** Remember which interfaces a reference serves (from lookup results). */
+  /** Whether the listeners still have to be told that a reference is there. */
+  isUntold(referenceId: string): boolean {
+    return this.untold.has(referenceId);
+  }
+
+  /**
+   * Remember which interfaces a reference serves (from lookup results).
+   * Whoever listens for one of them is told with the next snapshot, unless
+   * an event does so before: the lookup may have been somebody else's, such
+   * as a call that failed while the stream was down and went to another
+   * implementation.
+   */
   noteReference(referenceId: string | undefined, interfaceNames: string[]): void {
     if (!referenceId || interfaceNames.length === 0) return;
+    if (!this.interfacesByReference.has(referenceId)
+      && this.entries.some(entry => interfaceNames.includes(entry.interfaceName))) {
+      this.untold.add(referenceId);
+    }
     this.interfacesByReference.set(referenceId, new Set(interfaceNames));
   }
 
@@ -207,6 +225,9 @@ export class ServiceListenerRegistry {
    */
   private interfacesOf(event: ServiceEvent): Set<string> {
     const referenceId = event.reference?.id;
+    if (referenceId && (event.type === 'REGISTERED' || event.type === 'UNREGISTERING' || event.type === 'RETIRED')) {
+      this.untold.delete(referenceId);
+    }
     const fromDocument = this.interfacesFromDocument(event);
     if (fromDocument.size > 0) {
       if (referenceId && (event.type === 'REGISTERED' || event.type === 'MODIFIED')) {

@@ -268,7 +268,9 @@ Two values are worth knowing about:
 - **`policy`** and **`import.policy`** are `promiscuous` by default:
   export everything that asks, import everything anyone waits for. Set
   either to `manual` to do it yourself through the `RemoteServiceAdmin`
-  service.
+  service. A node that only provides sets `import.policy` to `manual`:
+  it then looks nothing up at the broker for the services its own
+  bundles wait for.
 
 A setting that cannot work is refused with one message before anything is
 written: `fennec.mqtt` without `mqtt.url`, `http.port` 0 without a

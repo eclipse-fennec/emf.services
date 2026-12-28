@@ -127,6 +127,15 @@ public final class Flows {
 				done.run();
 			}
 		};
+		return whenEachOver(source, once);
+	}
+
+	/**
+	 * The same stream, running {@code done} for every subscription that is
+	 * over: after the subscriber was told, or after its cancel went through.
+	 * A cancel may follow an end, so {@code done} must be safe to repeat.
+	 */
+	public static <T> Flow.Publisher<T> whenEachOver(Flow.Publisher<T> source, Runnable done) {
 		return subscriber -> source.subscribe(new Flow.Subscriber<T>() {
 			@Override
 			public void onSubscribe(Flow.Subscription subscription) {
@@ -141,7 +150,7 @@ public final class Flows {
 						try {
 							subscription.cancel();
 						} finally {
-							once.run();
+							done.run();
 						}
 					}
 				});
@@ -157,7 +166,7 @@ public final class Flows {
 				try {
 					subscriber.onError(failure);
 				} finally {
-					once.run();
+					done.run();
 				}
 			}
 
@@ -166,7 +175,7 @@ public final class Flows {
 				try {
 					subscriber.onComplete();
 				} finally {
-					once.run();
+					done.run();
 				}
 			}
 		});

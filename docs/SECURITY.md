@@ -293,7 +293,11 @@ never asked; a stream is refused at `open`, its session ends with the
 same `Diagnostic`. A broadcast is not checked per message (nobody calls
 it) and stays the ACL's. The generic messaging distribution announces
 the scheme when its configuration names an `issuer` (`audiences`,
-`jwks.uri`, `scope.claim` as for REST); a Java caller binds its token
+`jwks.uri`, `scope.claim` as for REST), and so do the RSA distributions.
+Whoever calls `MessagingDistribution.serve` in code with a flavor of its
+own names the scheme itself: `BearerSchemes.announce(flavor, issuer,
+audiences, jwksUri, scopeClaim)` (api, `common`) before serving, or no
+token is checked. A Java caller binds its token
 supplier through `provider.tokens.target` on the messaging invoker
 (default `(fennec.tokens=none)`), a TS caller passes `tokenSupplier` to
 the plugin. The token is visible to the messaging broker in clear: run

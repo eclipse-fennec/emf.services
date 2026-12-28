@@ -11,7 +11,7 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-package org.eclipse.fennec.services.provider.rest;
+package org.eclipse.fennec.services.client.announce;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -33,7 +33,7 @@ import org.osgi.framework.ServiceReference;
  * component matches its own filter, and the one candidate it must never
  * pick is itself.
  */
-class ImplementationLookupTest {
+class ServiceBehindTest {
 
 	/** A candidate with just the properties this rule reads. */
 	private static ServiceReference<?> candidate(Object componentId) {
@@ -106,14 +106,14 @@ class ImplementationLookupTest {
 		ServiceReference<?> self = candidate(7L);
 		ServiceReference<?> implementation = candidate(9L);
 
-		assertThat(GenericRestDistribution.someoneElse(
+		assertThat(ServiceBehind.preferred(
 				new ServiceReference<?>[] { self, implementation }, 7L))
 				.isSameAs(implementation);
 	}
 
 	@Test
 	void withOnlyItselfThereIsNoImplementation() {
-		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[] { candidate(7L) }, 7L))
+		assertThat(ServiceBehind.preferred(new ServiceReference<?>[] { candidate(7L) }, 7L))
 				.as("answering 503 is right; invoking the contract on ourselves is not")
 				.isNull();
 	}
@@ -130,10 +130,10 @@ class ImplementationLookupTest {
 		ServiceReference<?> otherTransport = distribution(8L, "mqtt");
 		ServiceReference<?> implementation = candidate(9L);
 
-		assertThat(GenericRestDistribution.someoneElse(
+		assertThat(ServiceBehind.preferred(
 				new ServiceReference<?>[] { otherTransport, implementation }, 7L))
 				.isSameAs(implementation);
-		assertThat(GenericRestDistribution.someoneElse(
+		assertThat(ServiceBehind.preferred(
 				new ServiceReference<?>[] { otherTransport }, 7L))
 				.as("a transport alone is no implementation, and 503 is the honest answer")
 				.isNull();
@@ -143,15 +143,15 @@ class ImplementationLookupTest {
 	void anyOtherCandidateIsTakenAsItComes() {
 		ServiceReference<?> first = candidate(1L);
 
-		assertThat(GenericRestDistribution.someoneElse(
+		assertThat(ServiceBehind.preferred(
 				new ServiceReference<?>[] { first, candidate(2L) }, 7L))
 				.isSameAs(first);
 	}
 
 	@Test
 	void nothingFoundIsNotAnError() {
-		assertThat(GenericRestDistribution.someoneElse(null, 7L)).isNull();
-		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[0], 7L)).isNull();
+		assertThat(ServiceBehind.preferred(null, 7L)).isNull();
+		assertThat(ServiceBehind.preferred(new ServiceReference<?>[0], 7L)).isNull();
 	}
 
 	/** {@code getServiceReferences} promises no order; a reference's own is ranking, then age. */
@@ -162,7 +162,7 @@ class ImplementationLookupTest {
 		when(high.compareTo(low)).thenReturn(1);
 		when(low.compareTo(high)).thenReturn(-1);
 
-		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[] { low, high }, 7L)).isSameAs(high);
-		assertThat(GenericRestDistribution.someoneElse(new ServiceReference<?>[] { high, low }, 7L)).isSameAs(high);
+		assertThat(ServiceBehind.preferred(new ServiceReference<?>[] { low, high }, 7L)).isSameAs(high);
+		assertThat(ServiceBehind.preferred(new ServiceReference<?>[] { high, low }, 7L)).isSameAs(high);
 	}
 }

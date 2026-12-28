@@ -13,22 +13,14 @@
 
 package org.eclipse.fennec.services.broker.core.internal;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import org.eclipse.fennec.services.BoolProperty;
-import org.eclipse.fennec.services.DoubleProperty;
-import org.eclipse.fennec.services.FloatProperty;
-import org.eclipse.fennec.services.IntProperty;
-import org.eclipse.fennec.services.LongProperty;
 import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceReference;
-import org.eclipse.fennec.services.ShortProperty;
-import org.eclipse.fennec.services.StringListProperty;
-import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.osgi.framework.Filter;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.InvalidSyntaxException;
@@ -110,34 +102,12 @@ final class LdapFilter {
 		return attributes;
 	}
 
+	/** Several texts without the empty places: a filter compares with each of them. */
 	private static Object valueOf(Property property) {
-		if (property instanceof StringProperty p) {
-			return p.getValue();
+		Object value = Invocations.plainValue(property);
+		if (value instanceof String[] texts) {
+			return Arrays.stream(texts).filter(Objects::nonNull).toList();
 		}
-		if (property instanceof IntProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof LongProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof DoubleProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof FloatProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof ShortProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof BoolProperty p) {
-			return p.isValue();
-		}
-		if (property instanceof StringListProperty p) {
-			List<String> values = new ArrayList<>(p.getValue());
-			values.removeIf(Objects::isNull);
-			return values;
-		}
-		// Unknown subclass — no comparable value, treat as absent.
-		return null;
+		return value;
 	}
 }

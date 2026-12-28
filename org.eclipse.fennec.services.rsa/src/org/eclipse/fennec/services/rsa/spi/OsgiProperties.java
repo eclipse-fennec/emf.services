@@ -35,6 +35,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ShortProperty;
 import org.eclipse.fennec.services.StringListProperty;
 import org.eclipse.fennec.services.StringProperty;
+import org.eclipse.fennec.services.invocation.Invocations;
 
 /**
  * OSGi service properties as the model says them, and back.
@@ -86,7 +87,7 @@ public final class OsgiProperties {
 			if (property == null || property.getName() == null) {
 				continue;
 			}
-			Object value = valueOf(property);
+			Object value = Invocations.plainValue(property);
 			if (value != null) {
 				flat.put(property.getName(), value);
 			}
@@ -248,38 +249,6 @@ public final class OsgiProperties {
 				entries.add(entry == null ? null : String.valueOf(entry));
 			}
 			return entries;
-		}
-		return null;
-	}
-
-	/** The same reading of a property the broker's filter uses. */
-	private static Object valueOf(Property property) {
-		if (property instanceof StringProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof IntProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof LongProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof DoubleProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof FloatProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof ShortProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof BoolProperty p) {
-			return p.isValue();
-		}
-		if (property instanceof StringListProperty p) {
-			// An array, not a list: OSGi's own types insist on it —
-			// EndpointDescription refuses an objectClass that is not a
-			// String[], and a service registration reads arrays too.
-			return p.getValue().toArray(String[]::new);
 		}
 		return null;
 	}

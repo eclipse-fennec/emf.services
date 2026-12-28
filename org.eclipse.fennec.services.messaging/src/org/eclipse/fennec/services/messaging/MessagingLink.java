@@ -13,6 +13,9 @@
 
 package org.eclipse.fennec.services.messaging;
 
+import static org.eclipse.fennec.services.invocation.Flows.failed;
+import static org.eclipse.fennec.services.invocation.Flows.mapFailure;
+
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
@@ -33,7 +36,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -636,14 +638,16 @@ public final class MessagingLink implements AutoCloseable {
 				}
 				opening = current.requests.openSession(request);
 			} catch (RuntimeException unopenable) {
-				MessagingLink.<CloudEventCodec.Message>failed(unopenable).subscribe(subscriber);
+				Flow.Publisher<CloudEventCodec.Message> nothing = failed(unopenable);
+				nothing.subscribe(subscriber);
 				return;
 			}
 			// The subscriber is the application's: not on the thread that
 			// brings the answers of all other calls.
 			stageOf(opening).whenCompleteAsync((session, unopened) -> {
 				if (unopened != null) {
-					MessagingLink.<CloudEventCodec.Message>failed(unopened).subscribe(subscriber);
+					Flow.Publisher<CloudEventCodec.Message> nothing = failed(unopened);
+					nothing.subscribe(subscriber);
 					return;
 				}
 				Flow.Publisher<CloudEventCodec.Message> received = Flows.toPublisher(
@@ -719,14 +723,15 @@ public final class MessagingLink implements AutoCloseable {
 			String session = openRequest.getContext().getCorrelationId();
 			if (call == null) {
 				LOG.warning("[DDSR-MSG] a session on " + channel + " was opened with no CloudEvent; ended");
-				return Flows.fromPublisher(MessagingLink.<Message>failed(
-						new IllegalArgumentException("a session opened with no CloudEvent")));
+				Flow.Publisher<Message> nothing = failed(
+						new IllegalArgumentException("a session opened with no CloudEvent"));
+				return Flows.fromPublisher(nothing);
 			}
 			// The application's end, in the library's words: its last message
 			// and its reason travel, nothing else of the failure.
-			Flow.Publisher<CloudEventCodec.Message> answers = endedAs(receiver.opened(channel, call),
-					ended -> new SessionEndedException(ended.reason(),
-							Envelopes.toMessage(responseBuilders.get(), reply, ended.last(), qos, session)));
+			Flow.Publisher<CloudEventCodec.Message> answers = mapFailure(receiver.opened(channel, call),
+					failure -> failure instanceof SessionEnd ended ? new SessionEndedException(ended.reason(),
+							Envelopes.toMessage(responseBuilders.get(), reply, ended.last(), qos, session)) : failure);
 			return Flows.fromPublisher(answers)
 					.map(answer -> Envelopes.toMessage(responseBuilders.get(), reply, answer, qos, session));
 		};
@@ -741,58 +746,6 @@ public final class MessagingLink implements AutoCloseable {
 					// unregistered with the bundle
 				}
 			}
-		};
-	}
-
-	/** The same publisher, a {@link SessionEnd} it fails with told as the library's end. */
-	private static <T> Flow.Publisher<T> endedAs(Flow.Publisher<T> source,
-			Function<SessionEnd, ? extends Throwable> told) {
-		return subscriber -> source.subscribe(new Flow.Subscriber<T>() {
-			@Override
-			public void onSubscribe(Flow.Subscription subscription) {
-				subscriber.onSubscribe(subscription);
-			}
-
-			@Override
-			public void onNext(T element) {
-				subscriber.onNext(element);
-			}
-
-			@Override
-			public void onError(Throwable failure) {
-				Throwable other = failure;
-				if (failure instanceof SessionEnd ended) {
-					try {
-						other = told.apply(ended);
-					} catch (RuntimeException unsayable) {
-						LOG.log(Level.FINE, "[DDSR-MSG] the end of a session could not be written", unsayable);
-					}
-				}
-				subscriber.onError(other);
-			}
-
-			@Override
-			public void onComplete() {
-				subscriber.onComplete();
-			}
-		});
-	}
-
-	/** A publisher that fails at once, for a stream that could not be started. */
-	private static <T> Flow.Publisher<T> failed(Throwable failure) {
-		return subscriber -> {
-			subscriber.onSubscribe(new Flow.Subscription() {
-				@Override
-				public void request(long n) {
-					// nothing will come
-				}
-
-				@Override
-				public void cancel() {
-					// nothing to stop
-				}
-			});
-			subscriber.onError(failure);
 		};
 	}
 

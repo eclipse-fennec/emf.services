@@ -292,7 +292,6 @@ contains its fix.
 | The content of a model object in a property is not part of the im1 | there is no text both languages would write alike; see [Fingerprints](FINGERPRINTS.md) |
 | A contract added or removed does not evaluate a condition anew | the broker has no event for it; documented in [Conditions](CONDITIONS.md) |
 | The filter of a service listener is not applied | the same in both languages, documented |
-| Generic REST and messaging distribution still share code by copy | a refactoring of its own |
 | A changelog, a table of all settings, a test that starts a node per library list | delivery, before the release |
 
 ## 8. Not checked

@@ -702,7 +702,7 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 		// back only itself there.
 		StreamWindow.Share share = streams.share(use.link(),
 				MessagingFlavors.isAmqp(prepared.route().flavor()) ? 0 : prepared.config().stream_window());
-		return UntilOver.of(use.link().openSession(placed.channel(), call, placed.qos(),
+		return Flows.whenEachOver(use.link().openSession(placed.channel(), call, placed.qos(),
 				prepared.route().sessionChannelPrefix(placed), share.size(), timeout), () -> {
 					share.close();
 					use.close();

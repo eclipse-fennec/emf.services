@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.eclipse.fennec.services.client.messaging.internal.SharedLinks.Use;
+import org.eclipse.fennec.services.invocation.Flows;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -173,15 +174,15 @@ class SharedLinksTest {
 	void untilOver() {
 		AtomicInteger over = new AtomicInteger();
 		Listener ended = new Listener();
-		UntilOver.of(stream(s -> s.onComplete()), over::incrementAndGet).subscribe(ended);
+		Flows.whenEachOver(stream(s -> s.onComplete()), over::incrementAndGet).subscribe(ended);
 		assertThat(over).hasValue(1);
 
-		UntilOver.of(stream(s -> s.onError(new IllegalStateException("gone"))), over::incrementAndGet)
+		Flows.whenEachOver(stream(s -> s.onError(new IllegalStateException("gone"))), over::incrementAndGet)
 				.subscribe(ended);
 		assertThat(over).hasValue(2);
 
 		Listener leaving = new Listener();
-		UntilOver.of(stream(s -> { }), over::incrementAndGet).subscribe(leaving);
+		Flows.whenEachOver(stream(s -> { }), over::incrementAndGet).subscribe(leaving);
 		assertThat(over).as("still running").hasValue(2);
 		leaving.subscription.cancel();
 		assertThat(over).hasValue(3);

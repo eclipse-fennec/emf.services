@@ -203,7 +203,7 @@ it, and it is chosen before any flavor the implementation announces.
 **How a consumer knows.** Whoever serves an implementation — the RSA
 admin, the generic REST and the generic messaging distribution — gives
 it a random key as the property `fennec.local` and registers a
-`LocalEndpoint` (api, `invocation`) under the same key, for as long as
+`LocalEndpoint` (api, `invocation`, `LocalEndpoint.offer`) under the same key, for as long as
 it is served. `ReflectiveServiceProxyFactory` tracks those endpoints
 (dynamic, multiple). A locator whose implementation carries a key
 served here is called locally; the key is random per export, so a match

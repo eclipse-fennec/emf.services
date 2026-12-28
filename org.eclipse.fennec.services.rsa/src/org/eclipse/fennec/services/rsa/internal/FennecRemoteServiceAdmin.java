@@ -19,8 +19,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
-import java.util.Dictionary;
-import java.util.Hashtable;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -402,7 +400,9 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 			stamp(endpoint.implementation(), frameworkUuid);
 			// And how a consumer in this framework calls it without the
 			// network (#340): its own key, and the service behind it.
-			ServiceRegistration<LocalEndpoint> local = serveLocally(endpoint.implementation(), service);
+			// To consumers in this framework (#340), with the service this export holds.
+			ServiceRegistration<LocalEndpoint> local = LocalEndpoint.offer(context, endpoint.implementation(),
+					call -> call.on(service));
 			done.push(() -> unregister(local));
 			AutoCloseable inRegistry = models.add(endpoint.implementation());
 			done.push(inRegistry);
@@ -418,20 +418,6 @@ public class FennecRemoteServiceAdmin implements RemoteServiceAdmin {
 				done.forEach(step -> LiveExport.close(step, "undoing the export of", exportedAs.getName()));
 			}
 		}
-	}
-
-	/**
-	 * Offers the exported service to consumers in this framework (#340):
-	 * the implementation gets a key of its own, and a {@link LocalEndpoint}
-	 * under that key holds the service the export already holds.
-	 */
-	private ServiceRegistration<LocalEndpoint> serveLocally(ServiceImplementation implementation, Object service) {
-		String key = LocalEndpoint.newKey();
-		LocalEndpoint.stamp(implementation, key);
-		Dictionary<String, Object> properties = new Hashtable<>();
-		properties.put(LocalEndpoint.PROPERTY, key);
-		LocalEndpoint endpoint = call -> call.on(service);
-		return context.registerService(LocalEndpoint.class, endpoint, properties);
 	}
 
 	private static void unregister(ServiceRegistration<?> registration) {

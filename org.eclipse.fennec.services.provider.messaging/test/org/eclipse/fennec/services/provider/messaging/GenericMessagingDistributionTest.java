@@ -23,6 +23,8 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 
@@ -32,12 +34,16 @@ import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.client.announce.ServedRegistration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
 
 /**
  * The decisions of the generic MQTT distribution — the twin of #84 on
@@ -132,8 +138,12 @@ class GenericMessagingDistributionTest {
 		ServiceRegistration<Object> condition = mock(ServiceRegistration.class);
 		Configuration announcement = mock(Configuration.class);
 		MessagingDistribution.Served served = mock(MessagingDistribution.Served.class);
-		set(distribution, "condition", condition);
-		set(distribution, "announcement", announcement);
+		ServiceInterface contract = ServicesFactory.eINSTANCE.createServiceInterface();
+		contract.setName("Payment");
+		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
+		implementation.getServiceInterfaces().add(contract);
+		set(distribution, "registration", registered(condition, announcement,
+				new ServedContract("pid", "payment", "", implementation, null, () -> "")));
 		set(distribution, "served", served);
 
 		distribution.deactivate();
@@ -170,6 +180,18 @@ class GenericMessagingDistributionTest {
 		GenericMessagingDistribution distribution = new GenericMessagingDistribution();
 
 		assertThatCode(distribution::deactivate).doesNotThrowAnyException();
+	}
+
+	/** The condition in the registry, as the distribution registers it. */
+	private static ServedRegistration registered(ServiceRegistration<Object> condition, Configuration announcement,
+			ServedContract contract) throws Exception {
+		BundleContext context = mock(BundleContext.class);
+		doReturn(condition).when(context).registerService(any(String[].class), any(), any());
+		ConfigurationAdmin configurations = mock(ConfigurationAdmin.class);
+		when(configurations.getFactoryConfiguration(any(), any(), any())).thenReturn(announcement);
+		ServedRegistration served = ServedRegistration.of(context, "pid", contract);
+		served.announce(configurations);
+		return served;
 	}
 
 	private static void set(GenericMessagingDistribution distribution, String field, Object value)

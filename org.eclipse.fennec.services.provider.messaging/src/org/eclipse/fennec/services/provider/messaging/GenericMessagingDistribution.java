@@ -13,27 +13,23 @@
 
 package org.eclipse.fennec.services.provider.messaging;
 
-import java.io.IOException;
 import java.net.URL;
-import java.util.Dictionary;
-import java.util.Hashtable;
 import java.util.List;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
-import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.common.Contracts;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.client.announce.ServedDocument;
+import org.eclipse.fennec.services.client.announce.ServedRegistration;
+import org.eclipse.fennec.services.common.BearerSchemes;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.eclipse.fennec.services.messaging.LinkSettings;
-import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceRegistration;
@@ -173,13 +169,10 @@ public class GenericMessagingDistribution {
 	private ResourceSet publishedFrom;
 
 	/** What is served, as a condition whoever announces waits for. */
-	private ServiceRegistration<?> condition;
+	private ServedRegistration registration;
 
 	/** This contract as consumers in this framework call it (#340). */
 	private ServiceRegistration<LocalEndpoint> local;
-
-	/** The announcement's configuration, derived from this one and deleted with it. */
-	private Configuration announcement;
 
 	@Activate
 	void activate(ComponentContext componentContext, BundleContext context, Config config) {
@@ -198,7 +191,8 @@ public class GenericMessagingDistribution {
 		// the documents it loaded would pull the ground out from under
 		// the dispatcher.
 		this.publishedFrom = resourceSets.getService();
-		ServiceImplementation implementation = load(context, config, publishedFrom);
+		ServiceImplementation implementation = ServedDocument.read(context, config.model_bundle(), config.model_entry(),
+				config.model_url(), publishedFrom);
 		MessagingFlavor flavor = listenOn(messagingFlavorOf(implementation), config.messaging_broker());
 		// The issuer a node trusts is a deployment fact (#345): said here,
 		// unless the document names a bearer scheme itself.
@@ -227,21 +221,15 @@ public class GenericMessagingDistribution {
 		// A service that came before there was anything to tell.
 		serviceChanged();
 		LOG.info("[DDSR] serving " + contract + " generically on " + served.channels());
-		// A consumer in this framework calls it without the broker (#340):
-		// a key of its own on what is announced, and the same lookup the
-		// dispatcher makes behind it.
-		String key = LocalEndpoint.newKey();
-		LocalEndpoint.stamp(implementation, key);
-		LocalEndpoint endpoint = call -> {
+		// A consumer in this framework calls it without the broker (#340),
+		// with the same lookup the dispatcher makes.
+		this.local = LocalEndpoint.offer(context, implementation, call -> {
 			Object service = behind.current();
 			if (service == null) {
 				throw new IllegalStateException("no service matches " + config.service_filter());
 			}
 			return call.on(service);
-		};
-		Dictionary<String, Object> localProperties = new Hashtable<>();
-		localProperties.put(LocalEndpoint.PROPERTY, key);
-		this.local = context.registerService(LocalEndpoint.class, endpoint, localProperties);
+		});
 
 		if (!config.publish()) {
 			return;
@@ -249,29 +237,21 @@ public class GenericMessagingDistribution {
 		String pid = String.valueOf(componentContext.getProperties().get(Constants.SERVICE_PID));
 		ServedContract contractServed = new ServedContract(pid, config.ddsr_contract() + "-distribution",
 				config.broker_url(), implementation, publishedFrom, () -> "on " + brokersOf(flavor));
-		ServiceRegistration<?> registered = context.registerService(ServedContract.serviceTypes(),
-				contractServed, contractServed.properties(false));
-		synchronized (this) {
-			this.condition = registered;
-		}
-		try {
-			this.announcement = ServedContract.announcementFor(configurations, pid);
-		} catch (IOException | RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] " + contract + " is served but cannot be announced: its "
-					+ "announcement could not be configured", failure);
-		}
+		ServedRegistration announced = ServedRegistration.of(context, pid, contractServed);
+		this.registration = announced;
+		announced.announce(configurations);
 		// To be announced once the broker has the subscriptions, not once
 		// they were asked for: the connection comes up on its own time,
 		// and a consumer that hears of this service calls it straight
 		// away. Raising the condition is a service event — the
 		// announcement follows without being called.
-		served.whenListening(() -> say(contractServed, true));
+		served.whenListening(() -> announced.publish(true));
 		// The broker took a subscription away: calls do not arrive, so
 		// nobody is told to make them until it is back.
 		served.whenInterrupted(cause -> {
 			LOG.severe("[DDSR] " + contract + " is withdrawn for now: " + brokersOf(flavor)
 					+ " no longer lets it listen (" + cause + ")");
-			say(contractServed, false);
+			announced.publish(false);
 		});
 		// The connection gave up on its broker (#297): nobody answers on
 		// these channels any more, so the condition drops and the
@@ -281,7 +261,7 @@ public class GenericMessagingDistribution {
 		served.whenGivenUp(cause -> {
 			LOG.severe("[DDSR] " + contract + " is withdrawn: its messaging connection gave up on "
 					+ brokersOf(flavor) + " (" + cause + ")");
-			say(contractServed, false);
+			announced.publish(false);
 		});
 	}
 
@@ -289,21 +269,6 @@ public class GenericMessagingDistribution {
 		MessagingDistribution.Served current = served;
 		if (current != null) {
 			current.serviceChanged();
-		}
-	}
-
-	/** Says whether the contract may be announced now. */
-	private void say(ServedContract contractServed, boolean publish) {
-		ServiceRegistration<?> current;
-		synchronized (this) {
-			current = condition;
-		}
-		if (current != null) {
-			try {
-				current.setProperties(contractServed.properties(publish));
-			} catch (IllegalStateException unregistered) {
-				// on the way down
-			}
 		}
 	}
 
@@ -316,25 +281,9 @@ public class GenericMessagingDistribution {
 		// The condition goes first, which takes the announcement down
 		// with it: a consumer is told before the topics go quiet, which
 		// is FR-P3 on this transport.
-		ServiceRegistration<?> current;
-		synchronized (this) {
-			current = condition;
-			condition = null;
-		}
-		if (current != null) {
-			try {
-				current.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// the framework is on its way out and took it already
-			}
-		}
-		if (announcement != null) {
-			try {
-				announcement.delete();
-			} catch (IOException | RuntimeException failure) {
-				LOG.log(Level.FINE, "[DDSR] the announcement's configuration could not be deleted", failure);
-			}
-			announcement = null;
+		if (registration != null) {
+			registration.close();
+			registration = null;
 		}
 		if (local != null) {
 			try {
@@ -356,37 +305,6 @@ public class GenericMessagingDistribution {
 			resourceSets.ungetService(publishedFrom);
 			publishedFrom = null;
 		}
-	}
-
-	private static ServiceImplementation load(BundleContext context, Config config, ResourceSet resourceSet) {
-		boolean fromUrl = config.model_url() != null && !config.model_url().isBlank();
-		boolean fromBundle = config.model_bundle() != null && !config.model_bundle().isBlank();
-		if (fromUrl == fromBundle) {
-			throw new IllegalStateException("say where the document is: model.url, or model.bundle and model.entry — "
-					+ (fromUrl ? "not both" : "neither is set"));
-		}
-		if (fromUrl) {
-			Resource document = resourceSet.getResource(URI.createURI(config.model_url().strip()), true);
-			return ((ServiceProvider) document.getContents().get(0)).getImplementations().get(0);
-		}
-		Bundle owner = null;
-		for (Bundle candidate : context.getBundles()) {
-			if (candidate.getSymbolicName().equals(config.model_bundle())) {
-				owner = candidate;
-				break;
-			}
-		}
-		if (owner == null) {
-			throw new IllegalStateException("no bundle " + config.model_bundle() + " to read the model from");
-		}
-		URL entry = owner.getEntry(config.model_entry());
-		if (entry == null) {
-			throw new IllegalStateException(config.model_bundle() + " carries no entry " + config.model_entry());
-		}
-		Resource document = resourceSet.getResource(
-				URI.createURI(entry.toString()), true);
-		ServiceProvider provider = (ServiceProvider) document.getContents().get(0);
-		return provider.getImplementations().get(0);
 	}
 
 	/**

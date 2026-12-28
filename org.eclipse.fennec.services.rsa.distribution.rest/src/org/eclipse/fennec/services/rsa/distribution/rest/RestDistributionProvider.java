@@ -13,27 +13,22 @@
 
 package org.eclipse.fennec.services.rsa.distribution.rest;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
-import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.RestFlavor;
-import org.eclipse.fennec.services.SecuritySchemeKind;
-import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
-import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.BearerSchemes;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.eclipse.fennec.services.provider.rest.Limits;
 import org.eclipse.fennec.services.provider.rest.RestDistribution;
 import org.eclipse.fennec.services.rsa.spi.ExportedEndpoint;
 import org.eclipse.fennec.services.rsa.spi.FlavorDistribution;
+import org.eclipse.fennec.services.rsa.spi.ServedEndpoint;
 import org.osgi.framework.BundleContext;
-import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -144,15 +139,13 @@ public class RestDistributionProvider implements FlavorDistribution {
 
 	private volatile PublicUrl publicUrl;
 
-	/** This framework's short name in identities nobody named themselves. */
-	private String frameworkTag;
+	private BundleContext context;
 
 	@Activate
 	void activate(BundleContext context, Config config) {
 		this.publicUrl = PublicUrl.of(config.public_url(), "public.url");
 		this.config = config;
-		String uuid = context.getProperty(Constants.FRAMEWORK_UUID);
-		this.frameworkTag = uuid == null || uuid.length() < 8 ? "local" : uuid.substring(0, 8);
+		this.context = context;
 		LOG.info("[DDSR] REST distribution ready — exports are reachable under " + config.public_url());
 	}
 
@@ -210,7 +203,7 @@ public class RestDistributionProvider implements FlavorDistribution {
 			throw new IllegalArgumentException("a REST export needs the contract to serve");
 		}
 		PublicUrl reachedAt = publicUrlFor(properties);
-		String provider = providerNameFor(properties);
+		String provider = ServedEndpoint.providerNameFor(context, properties);
 		// Mounted under the provider, not the contract alone: two services
 		// exporting the same interface in one framework are two endpoints,
 		// and two applications on one path would be one of them answering
@@ -221,8 +214,9 @@ public class RestDistributionProvider implements FlavorDistribution {
 		// contract that asks: an open contract stays exactly what it was.
 		// Without an issuer a guarded contract gets no scheme, and serving
 		// it refuses (fail closed).
-		if (SecurityRequirements.demandsAuthentication(contract) && !config.issuer().isBlank()) {
-			flavor.getSecuritySchemes().add(bearerScheme());
+		if (SecurityRequirements.demandsAuthentication(contract)) {
+			BearerSchemes.announce(flavor, config.issuer(), config.audiences(), config.jwks_uri(),
+					config.scope_claim());
 		}
 
 		RestDistribution.Served served = distribution.serve(flavor, service, provider + ":" + contract.getName(),
@@ -235,21 +229,10 @@ public class RestDistributionProvider implements FlavorDistribution {
 		flavor.setHost(reachedAt.host());
 		flavor.setBasePath(reachedAt.pathOf(mountPath));
 
-		ServiceImplementation implementation = implementationOf(contract, flavor, provider);
 		LOG.info("[DDSR] exported " + contract.getName() + " over REST at "
 				+ flavor.getHost() + flavor.getBasePath());
-		return new RestEndpoint(contract, implementation, served);
-	}
-
-	private BearerTokenScheme bearerScheme() {
-		BearerTokenScheme scheme = ServicesFactory.eINSTANCE.createBearerTokenScheme();
-		scheme.setName("bearer");
-		scheme.setKind(SecuritySchemeKind.BEARER_TOKEN);
-		scheme.setIssuer(config.issuer());
-		scheme.getAudiences().addAll(List.of(config.audiences()));
-		scheme.setJwksUri(config.jwks_uri().isBlank() ? null : config.jwks_uri());
-		scheme.setScopeClaim(config.scope_claim());
-		return scheme;
+		return new ServedEndpoint(contract, flavor, provider, "rest",
+				Map.of(URL_PROPERTY, flavor.getHost() + flavor.getBasePath()), served::close);
 	}
 
 	/**
@@ -269,80 +252,10 @@ public class RestDistributionProvider implements FlavorDistribution {
 	}
 
 	/**
-	 * Who the endpoint says it is. An exporter that names itself with
-	 * {@code ddsr.provider.name} is taken at its word. One that does not
-	 * gets a name from this framework and the service's id — the
-	 * implementation id is provider, contract and version, and two
-	 * frameworks exporting the same interface must not look to the broker
-	 * like one provider restarting.
-	 */
-	private String providerNameFor(Map<String, ?> properties) {
-		Object named = properties == null ? null : properties.get("ddsr.provider.name");
-		if (named != null && !named.toString().isBlank()) {
-			return named.toString();
-		}
-		Object serviceId = properties == null ? null : properties.get(Constants.SERVICE_ID);
-		return "rsa-" + frameworkTag + (serviceId == null ? "" : "-" + serviceId);
-	}
-
-	/**
 	 * A name as one segment of a path. What would need escaping becomes a
 	 * dash, so that the mounted path and the announced one are the same text.
 	 */
 	static String segmentOf(String name) {
 		return name.replaceAll("[^A-Za-z0-9._~-]", "-");
-	}
-
-	private static ServiceImplementation implementationOf(ServiceInterface contract, RestFlavor flavor,
-			String provider) {
-		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
-		// Named after the flavor too (#349): a node exporting one service over
-		// several flavors announces one implementation per flavor, and under
-		// one name the broker took the second for a restart of the first —
-		// each evicted the other, again and again.
-		implementation.setName(provider + "-" + contract.getName() + "-rest");
-		implementation.setVersion(contract.getVersion());
-		implementation.setImplementationId(provider + ":" + contract.getName() + ":" + contract.getVersion() + ":rest");
-		implementation.getServiceInterfaces().add(contract);
-		implementation.getFlavors().add(flavor);
-		return implementation;
-	}
-
-	private static final class RestEndpoint implements ExportedEndpoint {
-
-		private final ServiceInterface contract;
-		private final ServiceImplementation implementation;
-		private final RestDistribution.Served served;
-		private final AtomicBoolean open = new AtomicBoolean(true);
-
-		RestEndpoint(ServiceInterface contract, ServiceImplementation implementation,
-				RestDistribution.Served served) {
-			this.contract = contract;
-			this.implementation = implementation;
-			this.served = served;
-		}
-
-		@Override
-		public ServiceInterface contract() {
-			return contract;
-		}
-
-		@Override
-		public ServiceImplementation implementation() {
-			return implementation;
-		}
-
-		@Override
-		public Map<String, Object> properties() {
-			RestFlavor flavor = (RestFlavor) implementation.getFlavors().get(0);
-			return Map.of(URL_PROPERTY, flavor.getHost() + flavor.getBasePath());
-		}
-
-		@Override
-		public void close() {
-			if (open.compareAndSet(true, false)) {
-				served.close();
-			}
-		}
 	}
 }

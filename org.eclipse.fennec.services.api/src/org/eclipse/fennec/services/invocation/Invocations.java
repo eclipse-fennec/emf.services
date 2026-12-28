@@ -244,9 +244,25 @@ public final class Invocations {
 
 	/** The value a Property carries, models included. */
 	public static Object value(Property property) {
-		if (property == null) {
-			return null;
+		if (property instanceof ValueListProperty p) {
+			return valuesOf(p);
 		}
+		if (property instanceof EObjectProperty p) {
+			return p.getValue();
+		}
+		if (property instanceof EObjectListProperty p) {
+			return new ArrayList<>(p.getValue());
+		}
+		return plainValue(property);
+	}
+
+	/**
+	 * The value of a property that describes something — a text, a number, a
+	 * truth value, or several texts as an array: OSGi's own types insist on one,
+	 * as service properties and in an endpoint description. {@code null} for models and
+	 * typed lists, which only a call carries, and for no property.
+	 */
+	public static Object plainValue(Property property) {
 		if (property instanceof StringProperty p) {
 			return p.getValue();
 		}
@@ -270,15 +286,6 @@ public final class Invocations {
 		}
 		if (property instanceof StringListProperty p) {
 			return p.getValue().toArray(String[]::new);
-		}
-		if (property instanceof ValueListProperty p) {
-			return valuesOf(p);
-		}
-		if (property instanceof EObjectProperty p) {
-			return p.getValue();
-		}
-		if (property instanceof EObjectListProperty p) {
-			return new ArrayList<>(p.getValue());
 		}
 		return null;
 	}

@@ -26,6 +26,7 @@ export { DiagnosticCode } from './api/diagnostics.js';
 export { DdsrClientError, DdsrServiceError, DdsrServiceUnavailableError, DdsrTransportError } from './api/errors.js';
 export { declaredByCode, declaredCode, declaredRaisedBy, raisesDeclared } from './declared-errors.js';
 export { FailureForCaller, undeclaredFailure } from './undeclared-failures.js';
+export { oneLine } from './log-text.js';
 export { DdsrClientImpl } from './internal/ddsr-client-impl.js';
 export type { DdsrClientOptions } from './internal/ddsr-client-impl.js';
 export { ServiceLocatorImpl } from './proxy/service-locator-impl.js';

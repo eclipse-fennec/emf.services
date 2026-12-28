@@ -14,6 +14,8 @@ package org.eclipse.fennec.services.security.jwt;
 
 import java.time.Duration;
 
+import org.eclipse.fennec.services.common.LogText;
+
 /**
  * A credential in, a principal out — or the reason it was refused.
  *
@@ -60,16 +62,19 @@ public interface JwtVerifier {
 		}
 	}
 
-	/** Why a token was not accepted. The message is for the log, never for the response body. */
+	/**
+	 * Why a token was not accepted. The message is for the log, never for the
+	 * response body, and on one line: it may repeat what the token says.
+	 */
 	class TokenRejectedException extends Exception {
 		private static final long serialVersionUID = 1L;
 
 		public TokenRejectedException(String message, Throwable cause) {
-			super(message, cause);
+			super(LogText.oneLine(message), cause);
 		}
 
 		public TokenRejectedException(String message) {
-			super(message);
+			super(LogText.oneLine(message));
 		}
 	}
 }

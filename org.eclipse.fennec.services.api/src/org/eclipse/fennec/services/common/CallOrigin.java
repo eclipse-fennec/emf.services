@@ -78,10 +78,10 @@ public final class CallOrigin {
 	 */
 	public static String requestor(String explicit) {
 		if (explicit != null && !explicit.isBlank() && !ClientOrigin.ANONYMOUS.equals(explicit)) {
-			return explicit;
+			return LogText.oneLine(explicit);
 		}
 		ClientOrigin origin = CURRENT.get();
-		return origin == null ? ClientOrigin.ANONYMOUS : origin.token();
+		return origin == null ? ClientOrigin.ANONYMOUS : LogText.oneLine(origin.token());
 	}
 
 	/** Releases the binding when the request is done. */

@@ -49,6 +49,7 @@ import org.eclipse.fennec.services.common.CallGuard;
 import org.eclipse.fennec.services.common.CallGuard.Refusal;
 import org.eclipse.fennec.services.common.ClientOrigin;
 import org.eclipse.fennec.services.common.DeclaredErrors;
+import org.eclipse.fennec.services.common.LogText;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.common.TokenVerifier;
 import org.eclipse.fennec.services.common.UndeclaredFailures;
@@ -224,7 +225,7 @@ public final class MessagingOperationDispatcher {
 		} catch (IllegalArgumentException unreadable) {
 			// Not answered: what this side cannot read as a call is not
 			// one it can say anything true about.
-			LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + unreadable);
+			LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + LogText.oneLine(unreadable.toString()));
 			return;
 		}
 
@@ -253,7 +254,7 @@ public final class MessagingOperationDispatcher {
 			try {
 				invocation = invocationOf(call.data(), request.getDatacontenttype());
 			} catch (Exception unreadable) {
-				LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + unreadable);
+				LOG.warning("[DDSR-MSG] unreadable call on " + channel + " dropped: " + LogText.oneLine(unreadable.toString()));
 				return;
 			}
 			ServiceInvocationResult result;
@@ -375,7 +376,7 @@ public final class MessagingOperationDispatcher {
 				caller = verifying.verify(token.strip());
 			} catch (IllegalArgumentException rejected) {
 				// The reason is for the log, never for the caller.
-				LOG.info("[DDSR-MSG] 401 " + spanNameOf(placed) + ": " + rejected.getMessage());
+				LOG.info("[DDSR-MSG] 401 " + spanNameOf(placed) + ": " + LogText.oneLine(rejected.getMessage()));
 				return new Guarded(null, new Refusal(CallGuard.UNAUTHENTICATED, operation.getName(), List.of()));
 			} catch (IllegalStateException unavailable) {
 				LOG.info("[DDSR-MSG] 503 " + spanNameOf(placed) + ": " + unavailable.getMessage());
@@ -654,7 +655,7 @@ public final class MessagingOperationDispatcher {
 				throw new IllegalArgumentException("it wants its answers outside " + placed.replyBase());
 			}
 		} catch (IllegalArgumentException unreadable) {
-			LOG.warning("[DDSR-MSG] unreadable call opening a session on " + channel + ": " + unreadable);
+			LOG.warning("[DDSR-MSG] unreadable call opening a session on " + channel + ": " + LogText.oneLine(unreadable.toString()));
 			return Flows.failed(unreadable);
 		}
 		ServiceOperation operation = placed.operation();

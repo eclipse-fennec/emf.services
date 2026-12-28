@@ -14,8 +14,8 @@
 import type { CallRefusal, JwtVerifier, TlsOptions } from '@ddsr/client';
 import { randomUUID } from 'node:crypto';
 import {
-  FailureForCaller, KeysUnavailableError, bearerScheme, callerCheckOf, checkCall, declaredCode, declaredRaisedBy, stop,
-  toArray, undeclaredFailure,
+  FailureForCaller, KeysUnavailableError, bearerScheme, callerCheckOf, checkCall, declaredCode, declaredRaisedBy, oneLine,
+  stop, toArray, undeclaredFailure,
 } from '@ddsr/client';
 import type { MessagingFlavor, MessagingOperationFlavor, ServiceOperation, ServiceOperationFlavor } from '@ddsr/model';
 import {
@@ -94,7 +94,9 @@ export class MqttOperationServer {
     this.flavor = flavor;
     this.handlers = handlers;
     this.options = options;
-    this.log = options.log ?? ((m) => console.error(`[ddsr-mqtt-server] ${m}`));
+    const log = options.log ?? ((m: string) => console.error(`[ddsr-mqtt-server] ${m}`));
+    // Much of what is said here repeats what a caller sent.
+    this.log = message => log(oneLine(message));
   }
 
   async start(): Promise<void> {

@@ -70,7 +70,7 @@ public final class UndeclaredFailures {
 			return failure.getMessage();
 		}
 		if (failure != null && failure.getMessage() != null && readable.contains(failure.getClass().getName())) {
-			LOG.info(() -> "[DDSR] " + what + " refused: " + failure);
+			LOG.info(() -> "[DDSR] " + what + " refused: " + LogText.oneLine(failure.toString()));
 			return failure.getMessage();
 		}
 		String number = UUID.randomUUID().toString().substring(0, 8);

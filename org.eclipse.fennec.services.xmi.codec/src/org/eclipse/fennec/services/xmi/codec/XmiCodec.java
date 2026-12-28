@@ -439,7 +439,8 @@ public final class XmiCodec {
 					+ (unfit.getFeature() == null ? "its attribute" : unfit.getFeature().getName()) + " at line "
 					+ unfit.getLine() + ", column " + unfit.getColumn();
 		}
-		return reason.toString();
+		// It may repeat a piece of the document, which must not begin a line of the log.
+		return reason.toString().replaceAll("\\p{Cc}", "_");
 	}
 
 	/**

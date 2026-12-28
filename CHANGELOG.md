@@ -37,6 +37,7 @@ The first release. There is nothing to migrate from; this is what it contains.
   receivers share.
 - Declared errors arrive as the declared error on every transport. Of any other
   failure the caller learns a number, and the log has the reason.
+- What a caller sends cannot begin a line of its own in the log.
 
 ### Clients
 

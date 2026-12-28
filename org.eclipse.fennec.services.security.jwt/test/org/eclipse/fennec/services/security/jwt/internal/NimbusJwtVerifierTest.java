@@ -22,6 +22,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -66,6 +68,17 @@ class NimbusJwtVerifierTest {
 		assertThat(p.scopes()).containsExactlyInAnyOrder("payment:write", "payment:read");
 		assertThat(p.hasScope("payment:write")).isTrue();
 		assertThat(p.hasScope("admin")).isFalse();
+	}
+
+	@Test
+	void theReasonOfARejectionIsOneLineWhateverTheTokenSays() {
+		String header = "{\"alg\":\"RS256\",\"typ\":\"a\\nINFO: a line of its own\"}";
+		Base64.Encoder base64 = Base64.getUrlEncoder().withoutPadding();
+		String token = base64.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."
+				+ base64.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + ".c2ln";
+
+		assertThatThrownBy(() -> verifier.verify(token)).isInstanceOf(TokenRejectedException.class)
+				.hasMessageContaining("a_INFO: a line of its own");
 	}
 
 	@Test

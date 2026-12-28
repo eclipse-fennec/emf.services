@@ -24,6 +24,7 @@
 jersey.deps:
 
 -runrequires: \
+	bnd.identity;id='org.gecko.messaging.mqtt3',\
 	bnd.identity;id='org.eclipse.fennec.services.broker.rest',\
 	bnd.identity;id='org.eclipse.fennec.services.xmi.codec.jakartars.whiteboard',\
 	bnd.identity;id='org.eclipse.fennec.services.broker.core',\

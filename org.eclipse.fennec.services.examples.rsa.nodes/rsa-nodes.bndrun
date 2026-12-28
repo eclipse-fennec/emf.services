@@ -19,6 +19,7 @@
 jersey.deps:
 
 -runrequires: \
+	bnd.identity;id='org.gecko.messaging.mqtt3',\
 	bnd.identity;id='org.eclipse.fennec.services.examples.rsa.nodes',\
 	bnd.identity;id='org.eclipse.fennec.services.examples.rsa.api',\
 	bnd.identity;id='org.eclipse.fennec.services.rsa',\

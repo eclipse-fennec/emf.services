@@ -65,7 +65,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 		configurationPid = "org.eclipse.fennec.services.broker.mqtt",
 		configurationPolicy = org.osgi.service.component.annotations.ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MqttEventTransport.Config.class)
-@RequireMessaging(protocol = "mqtt3")
+@RequireMessaging
 public final class MqttEventTransport implements EventSink {
 
 	private static final Logger LOG = Logger.getLogger(MqttEventTransport.class.getName());

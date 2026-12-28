@@ -66,6 +66,19 @@ class SettingsChecksTest {
 	}
 
 	@Test
+	@DisplayName("a name nothing can be imported under is refused, before a node waits for it in vain")
+	void importInterfacesChecked() {
+		RsaSettings node = with("http://broker:8887/ddsr/rest", "promiscuous", "node-a");
+
+		assertThat(SettingsChecks.problems(
+				node.withImportInterfaces(List.of("com.acme.Thing", "com.acme.api.*", "*", "Thing")), true)).isEmpty();
+		for (String wrong : List.of("com.*.Thing", "com.acme.api*", ".Thing", "com.acme/Thing", "com.acme.", "**")) {
+			assertThat(SettingsChecks.problems(node.withImportInterfaces(List.of(wrong)), true)).as(wrong)
+					.singleElement().asString().contains("import.interfaces").contains(wrong);
+		}
+	}
+
+	@Test
 	@DisplayName("an empty registry name is a problem, because it is what services are registered under")
 	void registryNameChecked() {
 		assertThat(SettingsChecks.problems(with("http://broker:8887/ddsr/rest", "promiscuous", " "), true))

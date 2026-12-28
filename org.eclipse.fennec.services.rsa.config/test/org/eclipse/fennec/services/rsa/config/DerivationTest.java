@@ -407,6 +407,16 @@ class DerivationTest {
 	}
 
 	@Test
+	@DisplayName("the interfaces a node may import reach its topology, and nothing is said when none are named")
+	void importInterfaces() {
+		assertThat(byLabel(Derivation.forProvider(provider().withImportInterfaces(List.of("com.acme.api.*", " "))),
+				Derivation.TOPOLOGY_PID).properties().get("import.interfaces"))
+				.isEqualTo(new String[] { "com.acme.api.*" });
+		assertThat(byLabel(Derivation.forProvider(provider()), Derivation.TOPOLOGY_PID).properties())
+				.doesNotContainKey("import.interfaces");
+	}
+
+	@Test
 	@DisplayName("which failures a caller may read is said once, and reaches only the parts that serve")
 	void failuresTold() {
 		List<String> classes = List.of("java.lang.SecurityException");

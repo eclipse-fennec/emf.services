@@ -60,4 +60,15 @@ public @interface TopologyPolicy {
 			options = { @Option(label = "promiscuous", value = PROMISCUOUS),
 					@Option(label = "manual", value = MANUAL) })
 	String import_policy() default PROMISCUOUS;
+
+	/**
+	 * Which interfaces may be imported at all. A service of somebody else
+	 * is only as trustworthy as whoever may register at the broker, and a
+	 * component inside the application rarely expects one.
+	 */
+	@AttributeDefinition(name = "Importable interfaces", required = false,
+			description = "The interfaces that may be imported: full names, or packages with everything below them "
+					+ "as com.acme.api.*. Everything else is served from this framework only. Empty: every interface "
+					+ "somebody waits for, with a warning; * says the same without it.")
+	String[] import_interfaces() default {};
 }

@@ -527,8 +527,12 @@ public final class Derivation {
 	}
 
 	private static DerivedConfiguration topology(RsaSettings settings) {
-		return DerivedConfiguration.of(TOPOLOGY_PID, Map.of(
-				"policy", settings.exportPolicy(),
-				"import.policy", settings.importPolicy()));
+		Map<String, Object> topology = new LinkedHashMap<>();
+		topology.put("policy", settings.exportPolicy());
+		topology.put("import.policy", settings.importPolicy());
+		if (!settings.importInterfaces().isEmpty()) {
+			topology.put("import.interfaces", settings.importInterfaces().toArray(String[]::new));
+		}
+		return DerivedConfiguration.of(TOPOLOGY_PID, topology);
 	}
 }

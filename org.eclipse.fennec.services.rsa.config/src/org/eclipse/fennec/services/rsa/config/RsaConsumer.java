@@ -72,6 +72,12 @@ public class RsaConsumer extends NodeConfiguration {
 				description = "promiscuous imports everything anyone waits for; manual imports nothing.")
 		String import_policy() default "promiscuous";
 
+		@AttributeDefinition(name = "Importable interfaces", required = false,
+				description = "The interfaces this node may import: full names, or packages with everything below "
+						+ "them as com.acme.api.*. Everything else is served from this framework only. Empty: every "
+						+ "interface somebody waits for, with a warning; * says the same without it.")
+		String[] import_interfaces() default {};
+
 		@AttributeDefinition(name = "Export policy",
 				description = "Kept for completeness; a consumer has nothing to export, and its admin "
 						+ "points at the distribution that exports nothing.")
@@ -258,6 +264,7 @@ public class RsaConsumer extends NodeConfiguration {
 				.withCallTimes(new CallTimes(config.reply_timeout_seconds(), config.connect_timeout_seconds(),
 						config.broadcast_buffer()))
 				.withImportFlavors(String.join(",", config.import_flavors()))
-				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()));
+				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()))
+				.withImportInterfaces(List.of(config.import_interfaces()));
 	}
 }

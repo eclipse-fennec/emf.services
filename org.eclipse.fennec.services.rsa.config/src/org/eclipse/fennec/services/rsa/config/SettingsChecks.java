@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * What a node has to say before anything comes up.
@@ -36,6 +37,11 @@ final class SettingsChecks {
 	private static final Set<String> TYPES = new LinkedHashSet<>(
 			List.of(RsaSettings.REST, RsaSettings.MQTT, RsaSettings.AMQP));
 
+	/** A full name, a package with what is below it, or everything. */
+	private static final Pattern IMPORTABLE = Pattern
+			.compile("\\*|\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*"
+					+ "(\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)*(\\.\\*)?");
+
 	private SettingsChecks() {
 	}
 
@@ -51,6 +57,12 @@ final class SettingsChecks {
 		}
 		if (!POLICIES.contains(settings.importPolicy())) {
 			problems.add("import.policy is '" + settings.importPolicy() + "', expected one of " + POLICIES);
+		}
+		for (String name : settings.importInterfaces()) {
+			if (!IMPORTABLE.matcher(name).matches()) {
+				problems.add("import.interfaces names '" + name
+						+ "', expected the full name of an interface or a package as com.acme.api.*");
+			}
 		}
 		if (settings.flavor().isBlank()) {
 			problems.add("flavor is empty: it names the RSA configuration type this node speaks");

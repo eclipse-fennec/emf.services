@@ -36,6 +36,7 @@
     "context.path": "services",
     "public.host": "$[env:RSA_PUBLIC_HOST;default=localhost]",
     "registry.name": "rsa-example",
+    "import.policy": "manual",
     "export.flavors": "$[env:RSA_EXPORT_FLAVORS;default=;type=String[];delimiter=,]",
     "import.flavors": "$[env:RSA_IMPORT_FLAVORS;default=;type=String[];delimiter=,]",
     "discovery.flavor": "$[env:RSA_DISCOVERY_FLAVOR;default=]",

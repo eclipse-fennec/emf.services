@@ -43,7 +43,9 @@ The first release. There is nothing to migrate from; this is what it contains.
 - SDKs for Java (OSGi) and TypeScript. The TypeScript packages are used from this
   repository; they are not on npm.
 - OSGi Remote Service Admin, checked with the OSGi TCK: a service exported in one
-  framework is injected in another ([Remote Service Admin](docs/RSA.md)).
+  framework is injected in another ([Remote Service Admin](docs/RSA.md)). A node
+  imports only the interfaces its `import.interfaces` names; without that list it
+  imports whatever a bundle waits for, and warns.
 - A contract served from its document with a configuration and no transport code;
   templates and generators for code in both languages
   ([Code generation](docs/CODE_GENERATION.md)).

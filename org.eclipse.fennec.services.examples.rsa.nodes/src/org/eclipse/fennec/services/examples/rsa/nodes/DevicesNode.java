@@ -118,6 +118,7 @@ public class DevicesNode {
 		Dictionary<String, Object> settings = new Hashtable<>();
 		settings.put("broker.url", config.broker_url());
 		settings.put("registry.name", "rsa-devices");
+		settings.put("import.interfaces", new String[] { "org.eclipse.fennec.services.examples.rsa.api.*" });
 		settings.put("consumer.id", config.client_id().isEmpty() ? "rsa-devices" : config.client_id());
 		settings.put("import.flavors", new String[] { "fennec.mqtt" });
 		settings.put("discovery.flavor", "fennec.rest");

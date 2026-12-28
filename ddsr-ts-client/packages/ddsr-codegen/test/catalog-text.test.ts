@@ -12,7 +12,8 @@
  ********************************************************************/
 
 import { describe, expect, it } from 'vitest';
-import ts from 'typescript';
+// TypeScript 7 has no API for JavaScript any more, the tree comes from 5.
+import ts from 'typescript-ast';
 import { DDSRFactory } from '@ddsr/model';
 import type { ServiceInterface } from '@ddsr/model';
 import { serializeToXmi } from '@ddsr/client';

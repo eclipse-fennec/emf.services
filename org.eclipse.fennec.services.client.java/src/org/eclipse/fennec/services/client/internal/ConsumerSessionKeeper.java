@@ -26,6 +26,7 @@ import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.FlavorKind;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerSessions;
+import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 
 /**
  * This consumer's session at the broker, for as long as the client
@@ -127,6 +128,14 @@ final class ConsumerSessionKeeper {
 			}
 			session.setCapabilities(capability);
 			Diagnostic answer = sessions.putSession(session, acquisitions.get());
+			if (refused(answer) && answer.getCode() == DdsrDiagnostics.CODE_SESSION_OWNERSHIP_VIOLATION) {
+				// Asking again soon does not make the name ours. In the next
+				// interval the node may be somebody else.
+				LOG.warning("[DDSR-Client] the broker does not take the session '" + consumerId
+						+ "': the consumer id has to be the name in the token this node shows it ("
+						+ answer.getCode() + "): " + answer.getMessage());
+				return true;
+			}
 			if (refused(answer)) {
 				// A refusal does not throw: the broker, or a proxy in front
 				// of it, answered, and the answer was no. Said as loudly as

@@ -29,6 +29,9 @@ import { LocalCalls } from '../local/local-calls.js';
 import { sharedLocalEndpoints } from '../local/local-endpoints.js';
 import { SessionRenewal } from './session-renewal.js';
 
+/** The broker's answer to a session under a name that belongs to somebody else. */
+const SESSION_OWNERSHIP_VIOLATION = 231;
+
 export interface DdsrClientOptions {
   /** Broker base URL, e.g. http://localhost:8887/ddsr/rest */
   brokerUrl: string;
@@ -275,7 +278,7 @@ export class DdsrClientImpl implements DdsrClient {
     await this.putSession();
   }
 
-  /** Whether the broker has this client's session now. */
+  /** False when the broker did not take the session, and it is worth trying again before the next interval. */
   private async putSession(): Promise<boolean> {
     if (!this.broker || !this.consumerId) return true;
     try {
@@ -283,6 +286,13 @@ export class DdsrClientImpl implements DdsrClient {
         this.consumerId,
         [...this.consumer.listeners.knownReferenceIds()]
       );
+      if (isError(diagnostic) && diagnostic.code === SESSION_OWNERSHIP_VIOLATION) {
+        // Asking again soon does not make the name ours. In the next
+        // interval the token may be another one.
+        console.error(`[ddsr] the broker does not take the session '${this.consumerId}': the consumerId has to `
+          + `be the name in the token this client shows it (${diagnostic.code}): ${diagnostic.message ?? ''}`);
+        return true;
+      }
       if (isError(diagnostic)) {
         // A refusal does not throw: the broker, or a proxy in front of
         // it, answered, and the answer was no. Said as loudly as a

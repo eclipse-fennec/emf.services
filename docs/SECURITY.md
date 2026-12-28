@@ -553,7 +553,10 @@ activation — half a configuration is not a verifier.
   session's `consumerId` must be the caller's subject. Refusals are
   `CODE_IMPL_OWNERSHIP_VIOLATION` (211) and
   `CODE_SESSION_OWNERSHIP_VIOLATION` (231), both 403. An identity is
-  subject and issuer together.
+  subject and issuer together. After a 231 both clients say so and ask
+  again only in the session interval, because the name does not become
+  theirs by asking: a client that logs in later is created with its
+  token, not before.
 - A call without a principal (in process, or mode none) and a
   registration without one (published that way) are left alone: nothing
   was verified that a refusal could rest on. The next publish or

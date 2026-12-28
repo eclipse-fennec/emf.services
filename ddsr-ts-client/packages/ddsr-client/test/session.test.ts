@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BrokerHttp } from '../src/internal/broker-http';
 import { DdsrClientImpl } from '../src/internal/ddsr-client-impl';
 import type { DdsrEventSource, EventSubscription } from '../src/events/event-source';
-import { OK_DIAGNOSTIC_XMI, fakeFetch, lookupResultXmi } from './fixtures';
+import { OK_DIAGNOSTIC_XMI, errorDiagnosticXmi, fakeFetch, lookupResultXmi } from './fixtures';
 
 const BROKER = 'http://broker.test/ddsr/rest';
 
@@ -162,6 +162,37 @@ describe('DdsrClientImpl session lifecycle', () => {
       expect(puts, 'then ten').toBe(3);
       await vi.advanceTimersByTimeAsync(120_000);
       expect(puts, 'taken: the next one is in the interval').toBe(3);
+      await client.close();
+    } finally {
+      said.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not ask again soon for a name that belongs to somebody else', async () => {
+    vi.useFakeTimers();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      let puts = 0;
+      const { fetchFn } = fakeFetch([{
+        method: 'PUT', urlIncludes: '/consumers/', status: 403,
+        body: errorDiagnosticXmi(231, 'not yours'),
+      }, { method: 'DELETE', urlIncludes: '/consumers/', body: OK_DIAGNOSTIC_XMI }]);
+      const client = DdsrClientImpl.create({
+        brokerUrl: BROKER,
+        fetchFn: (input, init) => {
+          if (init?.method === 'PUT') puts++;
+          return fetchFn(input, init);
+        },
+        consumerId: 'somebody-else',
+        providerHeartbeatSeconds: 0,
+        eventSource: eventSource().source,
+      });
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(puts, 'once').toBe(1);
+      expect(said.mock.calls.flat().join(' ')).toContain('231');
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(puts, 'and again in the interval: the token may be another one by then').toBe(2);
       await client.close();
     } finally {
       said.mockRestore();

@@ -20,6 +20,9 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
@@ -111,6 +114,43 @@ class AnswerLimitsTest {
 		assertThatThrownBy(() -> RestServiceInvoker
 				.readResponse(get(Map.of("max_body_bytes", 1000L), "/failed"), by(HttpMethod.GET)))
 				.hasMessageStartingWith("HTTP 500").hasMessageContaining("max.body.bytes");
+	}
+
+	@Test
+	void aModelThatIsTooLargeOrBreaksOffIsNotCalledMalformed() throws Exception {
+		String head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xmi:XMI xmi:version=\"2.0\""
+				+ " xmlns:xmi=\"http://www.omg.org/XMI\" xmlns:services=\"http://eclipse.org/fennec/services/1.0\">";
+		String one = "<services:ServiceProvider name=\"p\"/>";
+		http.serve("/model", exchange -> {
+			exchange.getResponseHeaders().add("Content-Type", "application/xml");
+			exchange.sendResponseHeaders(200, 0);
+			try (OutputStream out = exchange.getResponseBody()) {
+				out.write((head + one.repeat(10_000) + "</xmi:XMI>").getBytes());
+			}
+		});
+		assertThatThrownBy(() -> RestServiceInvoker
+				.readResponse(get(Map.of("max_body_bytes", 100_000L), "/model"), by(HttpMethod.GET)))
+				.isInstanceOf(DdsrException.class).hasMessageContaining("100000 bytes")
+				.hasMessageContaining("max.body.bytes");
+		try (ServerSocket half = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			Thread.ofVirtual().start(() -> {
+				try (Socket caller = half.accept()) {
+					caller.getInputStream().read(new byte[8192]);
+					String sent = head + one.repeat(100);
+					caller.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\n"
+							+ "Transfer-Encoding: chunked\r\n\r\n" + Integer.toHexString(sent.length()) + "\r\n" + sent
+							+ "\r\n").getBytes());
+				} catch (IOException gone) {
+					// the caller is, and the assertion says so
+				}
+			});
+			Response answer = http.transport(Map.of())
+					.targetFor("http://127.0.0.1:" + half.getLocalPort() + "/half").request().get();
+			assertThatThrownBy(() -> RestServiceInvoker.readResponse(answer, by(HttpMethod.GET)))
+					.hasMessageContaining("broke off")
+					.asInstanceOf(type(DdsrException.class)).extracting(DdsrException::isTransportFailure)
+					.as("another provider may answer").isEqualTo(true);
+		}
 	}
 
 	@Test

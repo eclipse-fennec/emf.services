@@ -25,7 +25,11 @@ import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.Executors;
 
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
+import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.common.TokenSupplier;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentServiceObjects;
@@ -73,6 +77,13 @@ final class RealHttp implements AutoCloseable {
 		set(transport, "clientBuilders", builders);
 		@SuppressWarnings("unchecked")
 		ComponentServiceObjects<ResourceSet> resourceSets = mock(ComponentServiceObjects.class);
+		when(resourceSets.getService()).thenAnswer(call -> {
+			ResourceSet resourceSet = new ResourceSetImpl();
+			resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap()
+					.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+			resourceSet.getPackageRegistry().put(ServicesPackage.eNS_URI, ServicesPackage.eINSTANCE);
+			return resourceSet;
+		});
 		set(transport, "rsObjects", resourceSets);
 		TokenSupplier noTokens = () -> null;
 		set(transport, "brokerTokens", noTokens);

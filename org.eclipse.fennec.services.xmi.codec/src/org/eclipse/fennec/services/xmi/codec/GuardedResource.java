@@ -92,7 +92,7 @@ class GuardedResource extends XMIResourceImpl {
 		atTheEnd = false;
 		try {
 			super.doLoad(in, options);
-		} catch (XmiCodecException refused) {
+		} catch (XmiCodecException | UnreadBodyException refused) {
 			throw refused;
 		} catch (RuntimeException unfit) {
 			// EMF expects a document of its own making and answers some

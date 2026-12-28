@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.fennec.services.xmi.codec.UnreadBodyException;
 import org.eclipse.fennec.services.xmi.codec.WireBody;
 
 import jakarta.ws.rs.client.ClientRequestContext;
@@ -87,7 +88,7 @@ final class AnswerLimits implements ClientResponseFilter {
 	 * reads the stream makes "malformed document" of an {@link IOException},
 	 * and that is not what happened.
 	 */
-	static final class Unread extends RuntimeException {
+	static final class Unread extends UnreadBodyException {
 
 		private static final long serialVersionUID = 1L;
 

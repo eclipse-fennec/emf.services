@@ -27,7 +27,7 @@ import type { CallTracer } from '@ddsr/telemetry';
 import type { TokenSupplier } from './bearer-token.js';
 import { LocalCalls } from '../local/local-calls.js';
 import { sharedLocalEndpoints } from '../local/local-endpoints.js';
-import { SessionRenewal } from './session-renewal';
+import { SessionRenewal } from './session-renewal.js';
 
 export interface DdsrClientOptions {
   /** Broker base URL, e.g. http://localhost:8887/ddsr/rest */

@@ -99,6 +99,7 @@ jobs:
         run: |
           corepack pnpm install --frozen-lockfile
           corepack pnpm -r build
+          node check-packages.mjs
           corepack pnpm exec vitest run
 
   harness:

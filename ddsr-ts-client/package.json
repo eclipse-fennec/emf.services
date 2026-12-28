@@ -7,6 +7,7 @@
   "license": "EPL-2.0",
   "scripts": {
     "build": "pnpm -r build",
+    "check": "node check-packages.mjs",
     "test": "vitest",
     "test:run": "vitest run",
     "clean": "pnpm -r exec rm -rf dist"

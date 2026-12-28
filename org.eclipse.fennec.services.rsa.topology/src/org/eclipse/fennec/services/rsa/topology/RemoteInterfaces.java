@@ -28,7 +28,8 @@ import java.util.List;
  *
  * <p>Said by package, not by type, so that a new part of a node is covered
  * the day it is written. Everything not named here belongs to an
- * application and may be remote. The binding side has a rule of its own:
+ * application and may be remote, also under an organisation that publishes
+ * libraries next to applications ({@code org.gecko}). The binding side has a rule of its own:
  * the references to security services refuse imported ones.
  */
 final class RemoteInterfaces {
@@ -48,7 +49,7 @@ final class RemoteInterfaces {
 			"org.eclipse.fennec.services.",
 			"org.eclipse.fennec.conditions.",
 			"org.eclipse.fennec.tags.",
-			"org.gecko.",
+			"org.gecko.messaging.",
 			"org.junit.",
 			"org.glassfish.",
 			"io.opentelemetry.",

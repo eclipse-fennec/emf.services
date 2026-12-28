@@ -4,7 +4,7 @@
   "org.apache.felix.http~paymentsHttp":
   {
     "org.osgi.service.http.port": "$[env:PAYMENTS_HTTP_PORT;default=9091]",
-    "org.osgi.service.http.host": "0.0.0.0",
+    "org.apache.felix.http.host": "0.0.0.0",
     "org.apache.felix.http.context_path": "payments",
     "org.apache.felix.http.name": "Payments HTTP",
     "org.apache.felix.http.runtime.init.id": "paymentsHttp"

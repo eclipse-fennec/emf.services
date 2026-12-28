@@ -281,6 +281,9 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			String interfaceName = interfaces.group(1);
 			if (RemoteInterfaces.mayBeRemote(interfaceName)) {
 				wanted.add(new Wanted(interfaceName, contractNameOf(listener.getFilter(), interfaceName)));
+			} else {
+				LOG.fine(() -> "[DDSR] " + interfaceName + " is not looked up at the broker: it belongs to the platform"
+						+ " or to a part of a node");
 			}
 		}
 		return wanted;

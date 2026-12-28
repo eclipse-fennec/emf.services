@@ -43,6 +43,8 @@ An `@Reference` stays unsatisfied. Look for
 | The log says | Reason |
 | --- | --- |
 | `topology policy is manual — nothing is imported on its own` | `import.policy` is `manual`. The line `topology policy is promiscuous` next to it is no contradiction: it is about `policy`, the exports |
+| `… is wanted here and not looked up: import.interfaces does not name it` (FINE) | add the interface or its package to `import.interfaces` |
+| `every interface somebody waits for here may be served by another node` | `import.interfaces` is empty. Name what is meant to be remote |
 | not `is wanted here` | nobody waits for it: the component is disabled or waits for something else first. Or its package is [never imported](RSA.md#topology) |
 | `… cannot load …, which it asked for as an imported service` | the bundle does not import the package of the interface |
 | `is wanted here`, then nothing | the implementation is offered over a transport this node does not import: `import.flavors`. Or the reference has a `target` that nothing fulfils |

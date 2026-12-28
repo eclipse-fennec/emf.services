@@ -19,8 +19,10 @@ import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -30,6 +32,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.Registration;
+import org.eclipse.fennec.services.common.FrameworkShutdown;
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.BoolProperty;
 import org.eclipse.fennec.services.ServicesFactory;
@@ -54,6 +57,7 @@ import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.Parameter;
 import org.eclipse.fennec.services.ParameterBinding;
 import org.eclipse.fennec.services.ServiceProvider;
+import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentServiceObjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -180,7 +184,9 @@ public final class PaymentPublisher {
 
 	/** Publishing calls the broker; not on the whiteboard's thread. */
 	private final ScheduledThreadPoolExecutor publishing = new ScheduledThreadPoolExecutor(1,
-			r -> new Thread(r, "payment-publisher"));
+			r -> new Thread(r, "payment-publisher"),
+			// The whiteboard may still say something when this is gone.
+			new ThreadPoolExecutor.DiscardPolicy());
 
 	private static final long FIRST_WAIT = 1_000;
 	private static final long LONGEST_WAIT = 30_000;
@@ -192,6 +198,7 @@ public final class PaymentPublisher {
 
 	private Config config;
 	private boolean closed;
+	private BooleanSupplier stopping;
 
 	private Registration registration;
 
@@ -205,11 +212,12 @@ public final class PaymentPublisher {
 	private ResourceSet catalogEntryResourceSet;
 
 	@Activate
-	void activate(Config config) {
+	void activate(BundleContext context, Config config) {
 		// A retry still waiting must not outlive the component.
 		publishing.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
 		synchronized (this) {
 			this.config = config;
+			this.stopping = FrameworkShutdown.isUnderWay(context);
 		}
 		publishing.execute(this::publishOnceServed);
 	}
@@ -230,7 +238,7 @@ public final class PaymentPublisher {
 
 	private synchronized void publishOnceServed() {
 		try {
-			if (config == null || closed || registration != null || !served()) {
+			if (config == null || closed || stopping.getAsBoolean() || registration != null || !served()) {
 				return;
 			}
 			publish(config);

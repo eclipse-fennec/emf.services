@@ -107,6 +107,20 @@ class ContractAnnouncementTest {
 	}
 
 	@Test
+	void aFrameworkThatStopsAnnouncesNothing() {
+		when(catalog.addCatalogEntry(any(), any())).thenReturn(ok());
+		when(client.provider()).thenReturn(provider);
+		ContractAnnouncement announcement = announcement(implementation());
+		announcement.stopping = () -> true;
+
+		announcement.activate();
+		announcement.deactivate();
+
+		verify(catalog, never()).addCatalogEntry(any(), any());
+		verify(provider, never()).publish(any(), any());
+	}
+
+	@Test
 	void aBrokerThatRefusesLeavesTheEndpointServing() {
 		Diagnostic refused = F.createDiagnostic();
 		refused.setSeverity(DiagnosticSeverity.ERROR);

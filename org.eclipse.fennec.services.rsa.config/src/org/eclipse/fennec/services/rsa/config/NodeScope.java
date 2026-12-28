@@ -67,7 +67,7 @@ final class NodeScope {
 	}
 
 	private static DerivedConfiguration scope(DerivedConfiguration entry, String node) {
-		if (Derivation.SJRWS_WHITEBOARD_PID.equals(entry.pid())) {
+		if (Derivation.SJRWS_WHITEBOARD_PIDS.contains(entry.pid())) {
 			// Not a factory, and only one node manages HTTP.
 			return entry;
 		}

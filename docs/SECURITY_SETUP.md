@@ -446,6 +446,10 @@ broker trusts only its own issuer or audience.
       need it.
 - [ ] A caller without the role gets `403`, one with the token of another receiver
       `401`.
+- [ ] A node that imports nothing has `import.policy` set to `manual`. On one that imports,
+      references to services of its own application carry
+      `target = "(!(service.imported=*))"`
+      ([why](USE_CASES.md#bind-a-remote-service)).
 - [ ] The port of every node is reachable only where it should be (`ss -ltnp`).
 - [ ] A client that is neither provider nor caller reads nothing on the messaging
       broker.

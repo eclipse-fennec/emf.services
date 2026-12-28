@@ -272,7 +272,7 @@ A short version of D-1, D-2 and D-5 runs in the build
 harnesses.
 
 1500 rounds with four nodes, their role configurations, six bundles and those
-who wait for a service left 82 services and no configuration, as before, no
+who wait for a service left as many services as before and no configuration, no
 more threads, and 60 KB more heap. They found one mistake: a node that started
 while another one went could give up, because it looked at a configuration
 that had just been deleted. It comes up now.

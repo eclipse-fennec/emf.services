@@ -37,6 +37,7 @@ import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
+import org.osgi.service.cm.ManagedService;
 import org.osgi.test.common.annotation.InjectBundleContext;
 import org.osgi.test.common.annotation.InjectService;
 import org.osgi.test.junit5.context.BundleContextExtension;
@@ -83,6 +84,7 @@ class ComingAndGoingTest {
 	@DisplayName("nothing is left of what came and went")
 	void whatGoesIsGone() throws Exception {
 		System.out.println("[dynamics] seed " + SEED + ", " + ROUNDS + " rounds");
+		oneOfEachKind();
 		rounds(ROUNDS / 3);
 		Left few = left();
 		rounds(ROUNDS - ROUNDS / 3);
@@ -94,6 +96,20 @@ class ComingAndGoingTest {
 		assertThat(many.threads.values().stream().mapToInt(Integer::intValue).sum())
 				.as("threads, seed " + SEED + ": " + few.threads + " became " + many.threads)
 				.isLessThanOrEqualTo(few.threads.values().stream().mapToInt(Integer::intValue).sum() + 5);
+	}
+
+	/**
+	 * What a part sets up once, when it is first used, is there before anything
+	 * is counted: on a slow machine the first rounds do not reach every part.
+	 */
+	private void oneOfEachKind() throws Exception {
+		for (boolean messaging : new boolean[] { false, true }) {
+			Configuration role = configurations.getFactoryConfiguration(CONSUMER, "first", "?");
+			role.update(role("first", messaging, messaging));
+			await("the first node is there", () -> !clients().isEmpty());
+			role.delete();
+			await("the first node is gone", () -> clients().isEmpty());
+		}
 	}
 
 	private void rounds(int count) throws Exception {
@@ -115,7 +131,7 @@ class ComingAndGoingTest {
 		switch (random.nextInt(6)) {
 		case 0, 1 -> {
 			Configuration role = configurations.getFactoryConfiguration(CONSUMER, node, "?");
-			role.update(role(node));
+			role.update(role(node, random.nextBoolean(), random.nextBoolean()));
 			nodes.put(node, role);
 		}
 		case 2 -> {
@@ -143,14 +159,13 @@ class ComingAndGoingTest {
 		}
 	}
 
-	private Dictionary<String, Object> role(String node) {
-		boolean messaging = random.nextBoolean();
+	private static Dictionary<String, Object> role(String node, boolean messaging, boolean discoveryByMessaging) {
 		Dictionary<String, Object> properties = new Hashtable<>();
 		properties.put("broker.url", "http://localhost:1/ddsr/rest");
 		properties.put("mqtt.url", "tcp://localhost:1");
 		properties.put("registry.name", node);
 		properties.put("flavor", messaging ? "fennec.mqtt" : "fennec.rest");
-		properties.put("discovery.flavor", random.nextBoolean() ? "fennec.mqtt" : "fennec.rest");
+		properties.put("discovery.flavor", discoveryByMessaging ? "fennec.mqtt" : "fennec.rest");
 		return properties;
 	}
 
@@ -173,8 +188,7 @@ class ComingAndGoingTest {
 	}
 
 	private Left left() throws Exception {
-		await("every node is gone", () -> services("(objectClass=" + DdsrClient.class.getName() + ")").isEmpty()
-				&& services("(fennec.node=*)").isEmpty());
+		await("every node is gone", () -> clients().isEmpty() && services("(fennec.node=*)").isEmpty());
 		Left seen = look();
 		long since = System.nanoTime();
 		long until = since + 60_000_000_000L;
@@ -197,7 +211,9 @@ class ComingAndGoingTest {
 
 	private Left look() throws Exception {
 		Map<String, Integer> services = new TreeMap<>();
-		services(null).forEach(service -> services.merge(
+		// Declarative Services registers one ManagedService without a PID for each
+		// bundle, when its first configured component starts.
+		services("(!(&(objectClass=" + ManagedService.class.getName() + ")(!(service.pid=*))))").forEach(service -> services.merge(
 				String.join(",", (String[]) service.getProperty(Constants.OBJECTCLASS)), 1, Integer::sum));
 		Configuration[] kept = configurations.listConfigurations(null);
 		Map<String, Integer> threads = new TreeMap<>();
@@ -205,6 +221,10 @@ class ComingAndGoingTest {
 				.forEach(thread -> threads.merge(thread.getName().replaceAll("[0-9a-f]{4,}|\\d+", "#"), 1, Integer::sum));
 		return new Left(services, kept == null ? List.of() : Arrays.stream(kept).map(Configuration::getPid).sorted()
 				.toList(), threads, ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed());
+	}
+
+	private List<ServiceReference<?>> clients() {
+		return services("(objectClass=" + DdsrClient.class.getName() + ")");
 	}
 
 	private List<ServiceReference<?>> services(String filter) {

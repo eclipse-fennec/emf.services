@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.client.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -49,6 +50,18 @@ class SessionRenewalTest {
 			renewal.now();
 
 			verify(broker, timeout(5_000).times(3)).putSession(any(), any());
+		}
+	}
+
+	@Test
+	@DisplayName("a name that belongs to somebody else is not asked for again before the next interval")
+	void aForeignNameIsNotTriedAgainSoon() {
+		when(broker.putSession(any(), any())).thenReturn(
+				DdsrDiagnostics.error(DdsrDiagnostics.CODE_SESSION_OWNERSHIP_VIOLATION, "not yours"));
+		try (SessionRenewal renewal = new SessionRenewal(keeper, 10, 20)) {
+			renewal.now();
+
+			verify(broker, after(300).times(1)).putSession(any(), any());
 		}
 	}
 

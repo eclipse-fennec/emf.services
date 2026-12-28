@@ -49,10 +49,12 @@ class ConcurrentImportTest {
 		final AtomicInteger importCalls = new AtomicInteger();
 		final AtomicInteger exportCalls = new AtomicInteger();
 		final AtomicInteger closedImports = new AtomicInteger();
+		final CountDownLatch importing = new CountDownLatch(1);
 
 		@Override
 		public ImportRegistration importService(EndpointDescription endpoint) {
 			importCalls.incrementAndGet();
+			importing.countDown();
 			sleep();
 			return new ImportRegistration() {
 				@Override
@@ -162,8 +164,8 @@ class ConcurrentImportTest {
 
 		Thread importing = new Thread(() -> topology.endpointChanged(Fakes.added(endpoint), null));
 		importing.start();
-		// Inside the admin's 80 ms, so the removal lands mid-import.
-		Thread.sleep(30);
+		// The removal comes once the import has begun, and that takes 80 ms.
+		assertThat(admin.importing.await(10, TimeUnit.SECONDS)).isTrue();
 		topology.endpointChanged(Fakes.removed(endpoint), null);
 		importing.join(10_000);
 

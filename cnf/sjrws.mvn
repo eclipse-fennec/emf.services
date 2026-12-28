@@ -1,0 +1,7 @@
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.common:0.1.0-SNAPSHOT
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.server:0.1.0-SNAPSHOT
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.whiteboard:0.1.0-SNAPSHOT
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.server.servlet:0.1.0-SNAPSHOT
+jakarta.ws.rs:jakarta.ws.rs-api:4.0.0
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.client:0.1.0-SNAPSHOT
+org.geckoprojects.sjrws:org.eclipse.osgitech.sjrws.client.apache:0.1.0-SNAPSHOT

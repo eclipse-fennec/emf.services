@@ -1,0 +1,4 @@
+# The published client of the Model Atlas, unchanged but for one range: it
+# accepts Jakarta REST 4 beside 3.1. Goes when the published one does.
+-includeresource: @${repo;org.eclipse.fennec.model.atlas.rest.client.api;[0.1,0.2)}
+Import-Package: jakarta.ws.rs*;version="[3.1,5)",*

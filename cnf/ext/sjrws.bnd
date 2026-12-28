@@ -1,0 +1,15 @@
+# SJRWS, an implementation of Jakarta REST 4 that needs neither Jersey nor
+# HK2, and the API it implements. Only broker-sjrws.bndrun runs with them.
+#
+# The tag keeps the repository out of every resolve: everything else here is
+# compiled and resolved against Jakarta REST 3.1.
+-plugin.7.Sjrws: \
+	aQute.bnd.repository.maven.provider.MavenBndRepository; \
+		local=${workspace}/cnf/cache/sjrws-m2; \
+		releaseUrl="https://repo.maven.apache.org/maven2/"; \
+		snapshotUrl="https://central.sonatype.com/repository/maven-snapshots/"; \
+		index=${workspace}/cnf/sjrws.mvn; \
+		readOnly=true; \
+		poll.time=-1; \
+		tags=sjrws; \
+		name="SJRWS"

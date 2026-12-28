@@ -11,24 +11,26 @@
  * `podman build docker/broker/` sees the same content/ layout the
  * container workflow assembles in CI.
  */
+// The SJRWS broker is staged beside it where it was exported.
+def sjrwsJar = file('../../org.eclipse.fennec.services.broker.sjrws/generated/distributions/executable/broker-sjrws.jar')
 def brokerJar = file('../../org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar')
 
 tasks.register('prepareDocker') {
-	description = 'Copies the exported broker.jar into docker/broker/content/.'
+	description = 'Copies the exported broker jars into docker/broker/content/.'
 	def stageDir = file('content')
 	doFirst {
 		stageDir.deleteDir()
 	}
 	doLast {
-		if (!brokerJar.exists()) {
+		if (!brokerJar.exists() && !sjrwsJar.exists()) {
 			throw new GradleException("${brokerJar} does not exist — run "
 					+ "./gradlew :org.eclipse.fennec.services.broker.rest:export.broker first.")
 		}
 		stageDir.mkdirs()
 		copy {
-			from brokerJar
+			from([brokerJar, sjrwsJar].findAll { it.exists() })
 			into stageDir
 		}
-		logger.lifecycle("staged ${brokerJar.name} for the docker build")
+		logger.lifecycle("staged ${stageDir.list().join(', ')} for the docker build")
 	}
 }

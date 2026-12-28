@@ -1,0 +1,29 @@
+# The broker of broker.bndrun with SJRWS in place of Jersey, on Java 25: the
+# launch behind the image broker-sjrws. Only the bundles of the REST
+# implementation differ, so there is one list to maintain. This file is
+# not resolved, broker.bndrun is.
+-include: ~../org.eclipse.fennec.services.broker.rest/broker.bndrun
+
+-runee: JavaSE-25
+
+# Out: Jersey, HK2 and what only they need. The API is raised to 4, and the
+# client of the Model Atlas is the one of this project, which accepts it.
+-runbundles+: \
+	jakarta.ws.rs-api;version='[4.0.0,4.0.1)',\
+	!jakarta.inject.jakarta.inject-api,\
+	!jakarta.validation.jakarta.validation-api,\
+	!javassist,\
+	!org.osgi.service.jakartars,\
+	!org.eclipse.osgitech.rest*,\
+	!org.glassfish.*,\
+	!org.eclipse.fennec.model.atlas.rest.client.*
+
+-runbundles.sjrws: \
+	org.eclipse.fennec.services.broker.sjrws.atlas.api;version=snapshot,\
+	org.eclipse.fennec.services.broker.sjrws.atlas.impl;version=snapshot,\
+	org.eclipse.osgitech.sjrws.client;version='[0.1.0,0.1.1)',\
+	org.eclipse.osgitech.sjrws.client.apache;version='[0.1.0,0.1.1)',\
+	org.eclipse.osgitech.sjrws.common;version='[0.1.0,0.1.1)',\
+	org.eclipse.osgitech.sjrws.server;version='[0.1.0,0.1.1)',\
+	org.eclipse.osgitech.sjrws.server.servlet;version='[0.1.0,0.1.1)',\
+	org.eclipse.osgitech.sjrws.whiteboard;version='[0.1.0,0.1.1)'

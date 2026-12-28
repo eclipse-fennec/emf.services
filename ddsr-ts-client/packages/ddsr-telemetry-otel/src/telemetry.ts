@@ -105,10 +105,10 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
       'service.namespace': options.serviceNamespace ?? 'fennec.services',
     }),
     traceExporter: new OTLPTraceExporter({ url: `${endpoint}/v1/traces` }),
-    metricReader: new PeriodicExportingMetricReader({
+    metricReaders: [new PeriodicExportingMetricReader({
       exporter: metricExporter(endpoint),
       exportIntervalMillis: options.metricIntervalMillis ?? 15_000,
-    }),
+    })],
   });
   sdk.start();
 

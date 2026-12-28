@@ -24,6 +24,7 @@ export const GUIDES = [
   { file: 'HARNESS.md', slug: 'harness', title: 'Cross-language harness' },
   { file: 'DEPLOYMENT.md', slug: 'deployment', title: 'Deployment (container image)' },
   { file: 'BND_LIBRARIES.md', slug: 'bnd-libraries', title: 'Using it from a bnd workspace' },
+  { file: 'SETTINGS.md', slug: 'settings', title: 'All settings' },
 ];
 
 export const EXAMPLES = [

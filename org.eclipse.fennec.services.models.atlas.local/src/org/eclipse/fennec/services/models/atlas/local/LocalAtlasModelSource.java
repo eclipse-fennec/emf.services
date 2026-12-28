@@ -74,7 +74,7 @@ public final class LocalAtlasModelSource implements ModelSource {
 			description = "Reads the payload models a broker's contracts pin from a Model Atlas in the same framework")
 	@interface Config {
 
-		@AttributeDefinition(description = "The atlas scope the models are read from; empty = no source")
+		@AttributeDefinition(required = false, description = "The atlas scope the models are read from; empty = no source")
 		String scope() default "";
 
 		@AttributeDefinition(description = "The stage a model must have reached")

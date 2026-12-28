@@ -68,6 +68,8 @@ jobs:
 
       - name: Gradle build
         run: ./gradlew build
+      - name: The settings page says what the bundles say
+        run: tools/settings.py --check
 
   build-ts:
     name: npm build + TS unit tests (gate)

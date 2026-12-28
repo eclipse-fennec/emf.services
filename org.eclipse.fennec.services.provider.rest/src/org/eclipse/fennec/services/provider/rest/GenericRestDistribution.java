@@ -137,20 +137,20 @@ public class GenericRestDistribution extends Application {
 						+ "must not require it to be one this bundle knows.")
 		String service_filter();
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Model bundle",
 				description = "Symbolic name of the bundle carrying the implementation document. The model "
 						+ "travels with the provider that serves it, not with this component.")
 		String model_bundle() default "";
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Model entry",
 				description = "Path of the document inside that bundle, e.g. model/binding-probe.xmi. It "
 						+ "holds the ServiceProvider whose implementation is served, and the contract it "
 						+ "references — one document, so every reference in it resolves wherever it is read.")
 		String model_entry() default "";
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Model URL",
 				description = "Where the document is read from when it is in no bundle, e.g. file:/var/lib/bridge/petstore.xmi "
 						+ "— a contract made at runtime (#301). Either this or model.bundle and model.entry.")
@@ -163,7 +163,7 @@ public class GenericRestDistribution extends Application {
 						+ "without it, something else does the announcing and this only serves.")
 		boolean publish() default false;
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Public URL",
 				description = "Where consumers reach this deployment, e.g. http://host:9091/payments. Where "
 						+ "an instance runs is deployment, not contract, so it is stated here and written "
@@ -171,7 +171,7 @@ public class GenericRestDistribution extends Application {
 						+ "absolute URL, where publish is true.")
 		String public_url() default "";
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Broker URL",
 				description = "Only used to name the contract in the publish body: the announcement "
 						+ "references <broker>/catalog/<name> instead of carrying a second copy of the "
@@ -179,7 +179,7 @@ public class GenericRestDistribution extends Application {
 						+ "proxy, not here.")
 		String broker_url() default "";
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Application base",
 				description = "Where the Jakarta REST whiteboard mounts this application. Leave empty to take "
 						+ "the flavor's basePath, which is the usual case.")

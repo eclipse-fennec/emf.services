@@ -86,12 +86,12 @@ public class RsaProvider extends NodeConfiguration {
 						+ "where several HTTP runtimes exist in one framework.")
 		String http_id() default "ddsrHttp";
 
-		@AttributeDefinition(name = "Public URL",
+		@AttributeDefinition(required = false, name = "Public URL",
 				description = "The address consumers should dial. Leave empty to derive it from the port "
 						+ "and the context path, which is right unless something sits in front of this node.")
 		String public_url() default "";
 
-		@AttributeDefinition(name = "Public host",
+		@AttributeDefinition(required = false, name = "Public host",
 				description = "The host name to derive the public URL from. Leave empty for localhost.")
 		String public_host() default "";
 
@@ -126,7 +126,7 @@ public class RsaProvider extends NodeConfiguration {
 				description = "The consumer session interval; 0 switches sessions off.")
 		long session_interval_seconds() default 0;
 
-		@AttributeDefinition(name = "Consumer id",
+		@AttributeDefinition(required = false, name = "Consumer id",
 				description = "How this node names itself to the broker. Empty lets the client choose.")
 		String consumer_id() default "";
 
@@ -146,7 +146,7 @@ public class RsaProvider extends NodeConfiguration {
 						+ "needs the messaging client in the launch, not the bundle that serves over it.")
 		String[] import_flavors() default {};
 
-		@AttributeDefinition(name = "Discovery flavor",
+		@AttributeDefinition(required = false, name = "Discovery flavor",
 				description = "Which transport this node ANNOUNCES and HEARS over, when that is not the "
 						+ "flavor above. The announcement is a publish to the broker either way; what this "
 						+ "changes is where the events come from.")
@@ -208,7 +208,7 @@ public class RsaProvider extends NodeConfiguration {
 						+ "password — it is announced with every export.")
 		String amqp_url() default "amqp://localhost:5672";
 
-		@AttributeDefinition(name = "Encoding",
+		@AttributeDefinition(required = false, name = "Encoding",
 				description = "The content type calls and answers are encoded in where this node serves over "
 						+ "a messaging broker (fennec.mqtt, fennec.amqp), e.g. application/json. Empty is "
 						+ "XMI. The launch needs a resource factory registered for it — emf.codec for JSON.")
@@ -243,35 +243,35 @@ public class RsaProvider extends NodeConfiguration {
 						+ "<prefix>/res/…. One prefix per deployment keeps two of them on one broker apart.")
 		String topic_prefix() default "ddsr/rpc";
 
-		@AttributeDefinition(name = "Token URI",
+		@AttributeDefinition(required = false, name = "Token URI",
 				description = "The identity provider's token endpoint. With it this node calls the broker and "
 						+ "the providers it imports with a token of its own (client credentials). Empty means "
 						+ "it calls without one.")
 		String token_uri() default "";
 
-		@AttributeDefinition(name = "Client id",
+		@AttributeDefinition(required = false, name = "Client id",
 				description = "This node's client id at the identity provider — its identity, and its "
 						+ "consumer id unless one is said above.")
 		String client_id() default "";
 
-		@AttributeDefinition(name = "Client secret", type = AttributeType.PASSWORD,
+		@AttributeDefinition(required = false, name = "Client secret", type = AttributeType.PASSWORD,
 				description = "The client's secret.")
 		String _client_secret() default "";
 
-		@AttributeDefinition(name = "Scope",
+		@AttributeDefinition(required = false, name = "Scope",
 				description = "Space-separated scopes to ask for; empty asks for the client's defaults.")
 		String scope() default "";
 
-		@AttributeDefinition(name = "Token issuer",
+		@AttributeDefinition(required = false, name = "Token issuer",
 				description = "The issuer of the tokens this node accepts for what it serves. With it, a "
 						+ "contract that demands authentication (@RolesAllowed) is exported; without it, it "
 						+ "is not. Empty means this node verifies nothing.")
 		String issuer() default "";
 
-		@AttributeDefinition(name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
+		@AttributeDefinition(required = false, name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
 		String jwks_uri() default "";
 
-		@AttributeDefinition(name = "Audiences",
+		@AttributeDefinition(required = false, name = "Audiences",
 				description = "What a token for this node must carry one of — usually its own client id.")
 		String[] audiences() default {};
 

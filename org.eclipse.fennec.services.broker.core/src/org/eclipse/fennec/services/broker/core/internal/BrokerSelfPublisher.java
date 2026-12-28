@@ -141,19 +141,19 @@ public final class BrokerSelfPublisher {
 				description = "The broker's mode, from the same placeholder as its applications: bearer, mtls or none.")
 		String auth_mode() default "bearer";
 
-		@AttributeDefinition(name = "Token issuer", description = "The issuer the broker's verifier accepts.")
+		@AttributeDefinition(required = false, name = "Token issuer", description = "The issuer the broker's verifier accepts.")
 		String issuer() default "";
 
-		@AttributeDefinition(name = "Token audiences", description = "The audiences a token for the broker carries.")
+		@AttributeDefinition(required = false, name = "Token audiences", description = "The audiences a token for the broker carries.")
 		String[] audiences() default {};
 
-		@AttributeDefinition(name = "JWKS URI", description = "Where the issuer's signing keys are.")
+		@AttributeDefinition(required = false, name = "JWKS URI", description = "Where the issuer's signing keys are.")
 		String jwks_uri() default "";
 
 		@AttributeDefinition(name = "Scope claim", description = "Where the verifier reads roles and scopes from.")
 		String scope_claim() default "scope";
 
-		@AttributeDefinition(name = "Trusted certificate issuers",
+		@AttributeDefinition(required = false, name = "Trusted certificate issuers",
 				description = "Mode mtls: the DNs of the authorities whose client certificates the broker "
 						+ "accepts, as its flavors announce them. Empty: the trust store decides.")
 		String[] trusted_issuers() default {};

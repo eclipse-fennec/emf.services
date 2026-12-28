@@ -97,15 +97,15 @@ public class GenericMessagingDistribution {
 						+ "has, and a generic transport must not require it to be one this bundle knows.")
 		String service_filter();
 
-		@AttributeDefinition(name = "Model bundle",
+		@AttributeDefinition(required = false, name = "Model bundle",
 				description = "Symbolic name of the bundle carrying the implementation document.")
 		String model_bundle() default "";
 
-		@AttributeDefinition(name = "Model entry",
+		@AttributeDefinition(required = false, name = "Model entry",
 				description = "Path of the document inside that bundle, e.g. model/payment-mqtt.xmi.")
 		String model_entry() default "";
 
-		@AttributeDefinition(
+		@AttributeDefinition(required = false, 
 				name = "Model URL",
 				description = "Where the document is read from when it is in no bundle, e.g. file:/var/lib/bridge/petstore.xmi "
 						+ "— a contract made at runtime (#301). Either this or model.bundle and model.entry.")
@@ -122,7 +122,7 @@ public class GenericMessagingDistribution {
 						+ "into the announced flavor. Empty keeps what the document says.")
 		String messaging_broker() default "";
 
-		@AttributeDefinition(name = "Broker URL",
+		@AttributeDefinition(required = false, name = "Broker URL",
 				description = "Only used to name the contract in the publish body: the announcement "
 						+ "references <broker>/catalog/<name> instead of carrying a second copy of it.")
 		String broker_url() default "";

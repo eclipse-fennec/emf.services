@@ -37,6 +37,7 @@ Inhalt lebt in `docs/`, nicht hier. Bei Widerspruch gilt: **ARCHITECTURE → CLI
 - [docs/EXAMPLE_PAYMENT.md](docs/EXAMPLE_PAYMENT.md) — das Payment-Beispiel
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Broker-Container-Image, Konfigurationsflaeche, Publish-Pipeline
 - [docs/BND_LIBRARIES.md](docs/BND_LIBRARIES.md) — Fennec Services aus einem anderen bnd-Workspace benutzen: Workspace-Library `fennecServices`, Projekt-Libraries `enableFennecServices…`
+- [docs/SETTINGS.md](docs/SETTINGS.md) — jede Einstellung jeder Komponente mit Vorgabe, **erzeugt** aus dem Metatype (`./gradlew jar && tools/settings.py`; der Harness-Workflow prüft mit `--check`). Ein Attribut, das leer sein darf, trägt `required = false`, sonst steht es dort (und in jeder Konsole) als Pflicht
 
 **Vertiefung:**
 

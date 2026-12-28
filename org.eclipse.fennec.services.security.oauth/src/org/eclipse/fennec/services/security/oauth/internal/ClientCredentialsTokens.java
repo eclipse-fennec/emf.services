@@ -86,20 +86,20 @@ public class ClientCredentialsTokens implements TokenSupplier {
 			description = "Obtains the bearer token a node shows the broker.")
 	public @interface Config {
 
-		@AttributeDefinition(name = "Token URI",
+		@AttributeDefinition(required = false, name = "Token URI",
 				description = "The identity provider's token endpoint, e.g. "
 						+ "http://keycloak:8080/realms/fennec/protocol/openid-connect/token. Empty means "
 						+ "this node shows no token.")
 		String token_uri() default "";
 
-		@AttributeDefinition(name = "Client id", description = "The node's client id — its identity.")
+		@AttributeDefinition(required = false, name = "Client id", description = "The node's client id — its identity.")
 		String client_id() default "";
 
-		@AttributeDefinition(name = "Client secret", type = AttributeType.PASSWORD,
+		@AttributeDefinition(required = false, name = "Client secret", type = AttributeType.PASSWORD,
 				description = "The client's secret. Never logged.")
 		String _client_secret() default "";
 
-		@AttributeDefinition(name = "Scope",
+		@AttributeDefinition(required = false, name = "Scope",
 				description = "Space-separated scopes to ask for; empty asks for the client's defaults. A "
 						+ "provider that announces one of them as its audience is not shown a token: it is "
 						+ "the broker's.")

@@ -86,17 +86,17 @@ public class NimbusJwtVerifier implements JwtVerifier {
 	@ObjectClassDefinition(name = "Fennec Services bearer token verifier",
 			description = "Verifies bearer tokens of one issuer — the shape of a BearerTokenScheme in the model.")
 	public @interface Config {
-		@AttributeDefinition(name = "Issuer",
+		@AttributeDefinition(required = false, name = "Issuer",
 				description = "The expected iss claim, e.g. http://localhost:9080/auth/realms/dim. "
 						+ "Empty means no verifier on this node.")
 		String issuer() default "";
 
-		@AttributeDefinition(name = "JWKS URI",
+		@AttributeDefinition(required = false, name = "JWKS URI",
 				description = "Where the signing keys are fetched; may be an internal address, e.g. "
 						+ "http://keycloak:8080/auth/realms/dim/protocol/openid-connect/certs.")
 		String jwks_uri() default "";
 
-		@AttributeDefinition(name = "Audiences",
+		@AttributeDefinition(required = false, name = "Audiences",
 				description = "Accepted aud values; a token must carry at least one of them.")
 		String[] audiences() default {};
 

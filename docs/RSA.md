@@ -271,11 +271,30 @@ Two values are worth knowing about:
   service. A node that only provides sets `import.policy` to `manual`:
   it then looks nothing up at the broker for the services its own
   bundles wait for.
+- **`import.interfaces`** names what a node may import: full names, or a
+  package with everything below it.
+
+  ```json
+  "import.interfaces": ["com.acme.api.*", "com.other.Clock"]
+  ```
+
+  State it on every node that imports. Without it the node asks the
+  broker for each interface a bundle waits for, also for one that is
+  meant only for the inside of the application, and takes what is
+  registered there; the log warns of that at every start. `*` says the
+  same on purpose, without the warning. With a list, everything else is
+  served from this framework only, whether it was asked for or reported
+  by a discovery; an endpoint with several interfaces needs all of them on
+  the list. What is taken off the list while the node runs is given back
+  at once. The list opens nothing that belongs to the platform or to a
+  part of a node ([below](#topology)), and it does not bind whoever calls
+  `RemoteServiceAdmin` directly.
 
 A setting that cannot work is refused with one message before anything is
 written: `fennec.mqtt` without `mqtt.url`, `http.port` 0 without a
 `public.url`, an `mqtt.version` other than 3 or 5, a
-`broker.authentication` other than `token` or `certificate`. A
+`broker.authentication` other than `token` or `certificate`, an entry of
+`import.interfaces` that is no name. A
 configuration type this project does not ship gives a warning, because
 another bundle may bring it.
 

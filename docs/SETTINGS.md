@@ -41,6 +41,7 @@ Everything a node that only imports services has to decide. The individual confi
 | `discovery.flavor` | String |  | Which transport this node ANNOUNCES and HEARS over, when that is not the flavor above. The announcement is a publish to the broker either way; what this changes is where the events come from. |
 | `flavor` | String | `fennec.rest` | The RSA configuration type this node speaks. |
 | `import.flavors` | String[] |  | Which configuration types this node imports and calls over, when that is not the flavor above, e.g. fennec.rest, fennec.mqtt (#349): one admin each, and the client asks the broker for all of them and waits for an invoker of each. |
+| `import.interfaces` | String[] |  | The interfaces this node may import: full names, or packages with everything below them as com.acme.api.\*. Everything else is served from this framework only. Empty: every interface somebody waits for, with a warning; \* says the same without it. |
 | `import.policy` | String | `promiscuous` | promiscuous imports everything anyone waits for; manual imports nothing. |
 | `max.body.bytes` | Long | `0` | How many bytes an answer may have. Zero leaves the default of one megabyte (text over REST: 16). A smaller limit than that holds for answers over a messaging broker only. |
 | `mqtt.url` | String | `tcp://localhost:1883` | The MQTT broker used by the MQTT flavor — for calling services announced over it, for hearing events, or both. Ignored by a node that speaks only REST. |
@@ -92,6 +93,7 @@ Everything a node that exports services has to decide. The individual configurat
 | `http.id` | String | `ddsrHttp` | Ties the whiteboard to the HTTP runtime this node writes. Only matters where several HTTP runtimes exist in one framework. |
 | `http.port` | Integer | `8080` | The port this node serves its endpoints on. |
 | `import.flavors` | String[] |  | Which configuration types this node IMPORTS and calls over, when that is not the flavor above, e.g. fennec.rest, fennec.mqtt (#349): what its client asks the broker for and waits for an invoker of. Independent of what it exports — a node may serve over REST and call a service offered only over MQTT. Calling over MQTT or AMQP needs the messaging client in the launch, not the bundle that serves over it. |
+| `import.interfaces` | String[] |  | The interfaces this node may import: full names, or packages with everything below them as com.acme.api.\*. Everything else is served from this framework only. Empty: every interface somebody waits for, with a warning; \* says the same without it. |
 | `import.policy` | String | `promiscuous` | promiscuous imports everything anyone waits for; manual imports nothing. |
 | `issuer` | String |  | The issuer of the tokens this node accepts for what it serves. With it, a contract that demands authentication (@RolesAllowed) is exported; without it, it is not. Empty means this node verifies nothing. |
 | `jwks.uri` | String |  | Where the issuer's signing keys are fetched. |
@@ -570,6 +572,7 @@ Whether services are exported and imported automatically, or left to whoever cal
 
 | Setting | Type | Default | What it does |
 | --- | --- | --- | --- |
+| `import.interfaces` | String[] |  | The interfaces that may be imported: full names, or packages with everything below them as com.acme.api.\*. Everything else is served from this framework only. Empty: every interface somebody waits for, with a warning; \* says the same without it. |
 | `import.policy` | String | `promiscuous` | promiscuous: import what is waited for and every endpoint a discovery reports. manual: import nothing on your own. One of `promiscuous`, `manual`. |
 | `policy` | String | `promiscuous` | promiscuous: export what asks, import what is waited for. manual: do nothing on your own. One of `promiscuous`, `manual`. |
 

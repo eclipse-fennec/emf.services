@@ -31,13 +31,16 @@ import org.eclipse.fennec.services.rsa.spi.ServiceDiscovery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.hooks.service.ListenerHook.ListenerInfo;
 import org.osgi.service.remoteserviceadmin.EndpointDescription;
+import org.osgi.service.remoteserviceadmin.EndpointEvent;
 import org.osgi.service.remoteserviceadmin.ExportReference;
 import org.osgi.service.remoteserviceadmin.ExportRegistration;
 import org.osgi.service.remoteserviceadmin.ImportReference;
 import org.osgi.service.remoteserviceadmin.ImportRegistration;
+import org.osgi.service.remoteserviceadmin.RemoteConstants;
 import org.osgi.service.remoteserviceadmin.RemoteServiceAdmin;
 
 /**
@@ -312,7 +315,11 @@ class ImportWhatIsAskedForTest {
 		return implementation;
 	}
 
-	private static TopologyPolicy policy(String exporting, String importing) {
+	private static TopologyPolicy importing(String... interfaces) {
+		return policy(TopologyPolicy.PROMISCUOUS, TopologyPolicy.PROMISCUOUS, interfaces);
+	}
+
+	static TopologyPolicy policy(String exporting, String importing, String... interfaces) {
 		return new TopologyPolicy() {
 			@Override
 			public Class<? extends Annotation> annotationType() {
@@ -327,6 +334,11 @@ class ImportWhatIsAskedForTest {
 			@Override
 			public String import_policy() {
 				return importing;
+			}
+
+			@Override
+			public String[] import_interfaces() {
+				return interfaces;
 			}
 		};
 	}
@@ -344,6 +356,81 @@ class ImportWhatIsAskedForTest {
 			topology.modified(policy(TopologyPolicy.PROMISCUOUS, TopologyPolicy.PROMISCUOUS));
 			assertThat(discovery.watched).as("asked for before, and heard once").containsExactly("Thing");
 		}
+	}
+
+	@Test
+	@DisplayName("an interface the list does not name is not looked up, until the list names it")
+	void onlyWhatTheListNames() {
+		RecordingDiscovery discovery = new RecordingDiscovery();
+		ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery);
+		topology.modified(importing("com.acme.api.*", "com.other.Clock"));
+		topology.added(List.of(
+				listenerFor("(objectClass=com.acme.api.Thing)"),
+				listenerFor("(objectClass=com.acme.api.deep.Forecast)"),
+				listenerFor("(objectClass=com.other.Clock)"),
+				listenerFor("(objectClass=com.other.ClockFace)"),
+				listenerFor("(objectClass=com.acme.apis.Near)"),
+				listenerFor("(objectClass=com.acme.internal.Vault)")));
+		assertThat(discovery.watched).containsExactly("Thing", "Forecast", "Clock");
+
+		topology.modified(importing("com.acme.api.*", "com.other.Clock", "com.acme.internal.Vault"));
+		assertThat(discovery.watched).as("heard once, before it was allowed")
+				.containsExactly("Thing", "Forecast", "Clock", "Vault");
+	}
+
+	@Test
+	@DisplayName("what is taken off the list is given back, also when nothing new is imported any more")
+	void takenOffTheList() {
+		for (String afterwards : List.of(TopologyPolicy.PROMISCUOUS, TopologyPolicy.MANUAL)) {
+			RecordingDiscovery discovery = new RecordingDiscovery();
+			RecordingAdmin admin = new RecordingAdmin();
+			ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor().with(admin, discovery);
+			topology.added(List.of(listenerFor("(objectClass=com.acme.Thing)")));
+			discovery.listener.appeared("ref-1", implementation("thing-1"));
+			assertThat(admin.imported).containsExactly("ref-1");
+
+			topology.modified(policy(TopologyPolicy.PROMISCUOUS, afterwards, "com.acme.api.*"));
+
+			assertThat(topology.watched()).as(afterwards).isEmpty();
+			assertThat(admin.closed).as(afterwards).containsExactly("ref-1");
+		}
+	}
+
+	@Test
+	@DisplayName("the list does not open what belongs to a node itself")
+	void theListOpensNoPartOfANode() {
+		RecordingDiscovery discovery = new RecordingDiscovery();
+		ImportWhatIsAskedFor topology = new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery);
+		topology.modified(importing("*", "org.eclipse.fennec.services.common.TokenVerifier"));
+		topology.added(List.of(listenerFor("(objectClass=org.eclipse.fennec.services.common.TokenVerifier)"),
+				listenerFor("(objectClass=com.acme.Thing)")));
+
+		assertThat(discovery.watched).containsExactly("Thing");
+	}
+
+	@Test
+	@DisplayName("a discovered endpoint is imported while the list names all of its interfaces")
+	void discoveredEndpoints() {
+		RecordingAdmin admin = new RecordingAdmin();
+		ImportWhatIsDiscovered topology = new ImportWhatIsDiscovered();
+		topology.addAdmin(admin);
+		topology.activate(importing("com.acme.api.*"));
+		topology.endpointChanged(added("named", "com.acme.api.Thing"), null);
+		topology.endpointChanged(added("half", "com.acme.api.Thing", "com.acme.internal.Vault"), null);
+		assertThat(admin.imported).containsExactly("named");
+
+		topology.modified(importing("com.acme.internal.*", "com.acme.api.*"));
+		assertThat(admin.imported).as("reported once, allowed later").contains("half");
+
+		topology.modified(importing("com.acme.internal.*"));
+		assertThat(admin.closed).containsExactlyInAnyOrder("named", "half");
+	}
+
+	private static EndpointEvent added(String id, String... interfaces) {
+		return new EndpointEvent(EndpointEvent.ADDED, new EndpointDescription(Map.of(
+				Constants.OBJECTCLASS, interfaces,
+				RemoteConstants.ENDPOINT_ID, id,
+				RemoteConstants.SERVICE_IMPORTED_CONFIGS, "fennec.rest")));
 	}
 
 	@Test

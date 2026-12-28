@@ -146,8 +146,8 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 
 	/**
 	 * Every listener that waits for something that may be remote, and for
-	 * what. Remembered also while the policy is manual, because the framework
-	 * reports a listener once. Guarded by {@link #watches}.
+	 * what. Remembered also while the policy is manual or does not allow the
+	 * interface, because the framework reports a listener once. Guarded by {@link #watches}.
 	 */
 	private final Map<ListenerInfo, Set<Wanted>> asking = new LinkedHashMap<>();
 
@@ -172,6 +172,8 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 
 	private volatile boolean manual;
 
+	private volatile ImportableInterfaces importable = ImportableInterfaces.ALL;
+
 	/** This framework, so that its own exports can be told apart. */
 	private String frameworkUuid;
 
@@ -191,6 +193,8 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 		// Either of them: the general one means that nothing happens on its own.
 		manual = TopologyPolicy.MANUAL.equals(policy.policy())
 				|| TopologyPolicy.MANUAL.equals(policy.import_policy());
+		importable = ImportableInterfaces.of(policy.import_interfaces());
+		closeWhatIsNotAllowed();
 		if (manual) {
 			LOG.info("[DDSR] topology policy is manual — nothing is imported on its own");
 			// Whatever is already watched stays: dropping it would
@@ -198,11 +202,35 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 			// "start nothing new", not "take away what runs".
 			return;
 		}
+		if (importable.unlimited()) {
+			LOG.warning("[DDSR] every interface somebody waits for here may be served by another node — "
+					+ "import.interfaces names those that are meant to be");
+		}
+		if (!importable.neverRemote().isEmpty()) {
+			LOG.warning("[DDSR] import.interfaces names " + importable.neverRemote()
+					+ ", which belong to the platform or to a part of a node and are never imported");
+		}
 		List<ListenerInfo> remembered;
 		synchronized (watches) {
 			remembered = List.copyOf(asking.keySet());
 		}
 		added(remembered);
+	}
+
+	/**
+	 * An interface that was taken off the list must not stay in somebody
+	 * else's hands until the next start. That is where it differs from the
+	 * policy, which only says whether anything new is imported.
+	 */
+	private void closeWhatIsNotAllowed() {
+		List<Watch> ended = new ArrayList<>();
+		synchronized (watches) {
+			watches.values().removeIf(watch -> !importable.allows(watch.interfaceName) && ended.add(watch));
+		}
+		ended.forEach(watch -> {
+			LOG.info("[DDSR] " + watch.interfaceName + " is not in import.interfaces any more; its imports are closed");
+			watch.close();
+		});
 	}
 
 	@Override
@@ -221,7 +249,10 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 				asking.put(listener, wanted);
 				for (Wanted what : wanted) {
 					Watch watch = watches.get(what);
-					if (watch == null && !manual) {
+					if (watch == null && !manual && !importable.allows(what.interfaceName())) {
+						LOG.fine(() -> "[DDSR] " + what.interfaceName()
+								+ " is wanted here and not looked up: import.interfaces does not name it");
+					} else if (watch == null && !manual) {
 						watch = new Watch(what);
 						watches.put(what, watch);
 						started.add(watch);

@@ -118,6 +118,12 @@ public class RsaProvider extends NodeConfiguration {
 				description = "promiscuous imports everything anyone waits for; manual imports nothing.")
 		String import_policy() default "promiscuous";
 
+		@AttributeDefinition(name = "Importable interfaces", required = false,
+				description = "The interfaces this node may import: full names, or packages with everything below "
+						+ "them as com.acme.api.*. Everything else is served from this framework only. Empty: every "
+						+ "interface somebody waits for, with a warning; * says the same without it.")
+		String[] import_interfaces() default {};
+
 		@AttributeDefinition(name = "Heartbeat seconds",
 				description = "How often this node tells the broker it is still there.")
 		long provider_heartbeat_seconds() default 30;
@@ -361,6 +367,7 @@ public class RsaProvider extends NodeConfiguration {
 						config.answer_timeout_seconds()))
 				.withImportFlavors(String.join(",", config.import_flavors()))
 				.withConditions(List.of(config.conditions()), List.of(config.start_conditions()))
+				.withImportInterfaces(List.of(config.import_interfaces()))
 				.withFailuresTold(List.of(config.failures_told()));
 	}
 }

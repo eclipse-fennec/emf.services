@@ -88,6 +88,8 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 
 	private volatile boolean manual;
 
+	private volatile ImportableInterfaces importable = ImportableInterfaces.ALL;
+
 	@Activate
 	void activate(TopologyPolicy policy) {
 		apply(policy);
@@ -101,11 +103,20 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 
 	private void apply(TopologyPolicy policy) {
 		manual = TopologyPolicy.MANUAL.equals(policy.import_policy());
-		LOG.info("[DDSR] discovered endpoints are imported: " + !manual);
+		importable = ImportableInterfaces.of(policy.import_interfaces());
+		LOG.info("[DDSR] discovered endpoints are imported: " + !manual
+				+ (manual || importable.unlimited() ? "" : ", of " + importable.stated()));
+		known.values().stream().filter(endpoint -> !allowed(endpoint))
+				.forEach(endpoint -> imports.drop(endpoint.getId()));
 		if (!manual) {
 			// Reported once, and not again because the policy changed.
-			known.values().forEach(imports::want);
+			known.values().stream().filter(this::allowed).forEach(imports::want);
 		}
+	}
+
+	/** Every interface of it: the proxy is registered under all of them. */
+	private boolean allowed(EndpointDescription endpoint) {
+		return endpoint.getInterfaces().stream().allMatch(importable::allows);
 	}
 
 	@Override
@@ -132,8 +143,19 @@ public class ImportWhatIsDiscovered implements EndpointEventListener {
 			return;
 		}
 		known.put(id, endpoint);
+		if (!allowed(endpoint)) {
+			LOG.info("[DDSR] not importing the discovered endpoint " + id + ": import.interfaces does not name all of "
+					+ endpoint.getInterfaces());
+			// A modified endpoint may have been imported under other interfaces.
+			imports.drop(id);
+			return;
+		}
 		if (!manual) {
 			imports.want(endpoint);
+			if (!allowed(endpoint)) {
+				// The list changed in between, and the change may have looked before.
+				imports.drop(id);
+			}
 		}
 	}
 

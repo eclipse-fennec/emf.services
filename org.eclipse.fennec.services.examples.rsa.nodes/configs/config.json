@@ -7,6 +7,7 @@
     "scope": "$[env:DDSR_OAUTH_SCOPE;default=]",
     "broker.url": "$[env:DDSR_BROKER_URL;default=http://localhost:8887/ddsr/rest]",
     "registry.name": "rsa-office",
+    "import.interfaces": ["org.eclipse.fennec.services.examples.rsa.api.*"],
     "consumer.id": "$[env:DDSR_OAUTH_CLIENT_ID;default=rsa-office]"
   },
   "org.eclipse.fennec.services.examples.rsa.nodes.devices": {

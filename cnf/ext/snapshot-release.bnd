@@ -6,6 +6,6 @@
 # 2026-11-12 Central's snapshot repository answers a burst of them with HTTP 429
 # (Cloudflare 1015), refusing most bundles of a run.
 #
-# A release (DO_RELEASE=true) does not include the file and keeps what the fennec
-# workspace library sets for Central: pom, signed, with sources and javadoc.
--include: ${if;${env;DO_RELEASE;false};;${workspace}/cnf/releng/snapshot-maven-release.bnd}
+# A release (DO_RELEASE=true) includes the other file: pom, signed, with sources and
+# javadoc, as Central asks.
+-include: ${if;${env;DO_RELEASE;false};${workspace}/cnf/releng/release-maven-release.bnd;${workspace}/cnf/releng/snapshot-maven-release.bnd}

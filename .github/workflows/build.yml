@@ -62,7 +62,7 @@ jobs:
               public/*) target="docs-site/docs/public/${rel#public/}" ;;
               *)        target="docs-site/docs/.vitepress/theme/$rel" ;;
             esac
-            curl -sfL "$base/$rel" -o "/tmp/shared-$(basename "$rel")"
+            curl -sfL --retry 5 --retry-all-errors --retry-delay 5 "$base/$rel" -o "/tmp/shared-$(basename "$rel")"
             if ! cmp -s "/tmp/shared-$(basename "$rel")" "$target"; then
               echo "::error file=$target::does not match docs-theme/$rel in eclipse-fennec/.github@$ref"
               status=1

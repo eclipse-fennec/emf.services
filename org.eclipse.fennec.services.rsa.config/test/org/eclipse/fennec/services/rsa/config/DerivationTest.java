@@ -92,7 +92,7 @@ class DerivationTest {
 		assertThat(Derivation.forProvider(borrowed).stream().map(DerivedConfiguration::label))
 				.doesNotContain("org.apache.felix.http~ddsrHttp",
 						"JakartarsServletWhiteboardRuntimeComponent~ddsrHttp",
-						"org.eclipse.osgitech.sjrws.whiteboard");
+						"org.eclipse.osgitech.sjrws.whiteboard", "org.gecko.sjrws.whiteboard");
 	}
 
 	@Test
@@ -102,10 +102,12 @@ class DerivationTest {
 
 		assertThat(byLabel(plan, "JakartarsServletWhiteboardRuntimeComponent~ddsrHttp").properties())
 				.containsEntry("osgi.http.whiteboard.target", "(id=ddsrHttp)");
-		assertThat(byLabel(plan, "org.eclipse.osgitech.sjrws.whiteboard").properties())
-				.containsEntry("osgi.http.whiteboard.target", "(id=ddsrHttp)");
+		for (String sjrws : List.of("org.eclipse.osgitech.sjrws.whiteboard", "org.gecko.sjrws.whiteboard")) {
+			assertThat(byLabel(plan, sjrws).properties())
+					.containsEntry("osgi.http.whiteboard.target", "(id=ddsrHttp)");
+		}
 		assertThat(NodeScope.scope(plan, "portal")).extracting(DerivedConfiguration::label)
-				.contains("org.eclipse.osgitech.sjrws.whiteboard");
+				.contains("org.eclipse.osgitech.sjrws.whiteboard", "org.gecko.sjrws.whiteboard");
 	}
 
 	@Test

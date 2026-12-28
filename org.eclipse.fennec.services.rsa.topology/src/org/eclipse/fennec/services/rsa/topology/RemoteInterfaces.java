@@ -51,6 +51,7 @@ final class RemoteInterfaces {
 			"org.eclipse.fennec.conditions.",
 			"org.eclipse.fennec.tags.",
 			"org.gecko.messaging.",
+			"org.gecko.sjrws.",
 			"org.junit.",
 			"org.glassfish.",
 			"io.opentelemetry.",

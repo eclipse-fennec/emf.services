@@ -34,6 +34,14 @@
 		"sjrws.max.suspended:Integer" : 1024,
 		"osgi.http.whiteboard.target" : "(id=ddsrHttp)"
 	},
+	"org.gecko.sjrws.whiteboard":
+	{
+		"sjrws.context.path" : "rest",
+		"sjrws.max.entity.size:Long" : 67108864,
+		"sjrws.max.requests:Integer" : 256,
+		"sjrws.max.suspended:Integer" : 1024,
+		"osgi.http.whiteboard.target" : "(id=ddsrHttp)"
+	},
 	"org.eclipse.fennec.services.broker.core":
 	{
 		"domain": "$[env:DDSR_DOMAIN;default=]",

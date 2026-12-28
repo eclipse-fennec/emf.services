@@ -47,9 +47,12 @@ public final class Derivation {
 	/**
 	 * The same whiteboard from SJRWS, which has one configuration instead of
 	 * a factory. Which of the two takes effect is decided by the bundles of
-	 * the launch; the other one configures nothing.
+	 * the launch; the other one configures nothing. SJRWS is moving from
+	 * {@code org.eclipse.osgitech.sjrws} to {@code org.gecko.sjrws}, so
+	 * both names are written until no build under the old one is in use.
 	 */
-	static final String SJRWS_WHITEBOARD_PID = "org.eclipse.osgitech.sjrws.whiteboard";
+	static final List<String> SJRWS_WHITEBOARD_PIDS = List.of("org.gecko.sjrws.whiteboard",
+			"org.eclipse.osgitech.sjrws.whiteboard");
 
 	/** The dispatcher has the contract's own limit, up to this one. */
 	private static final long LARGEST_BODY = 64L * 1024 * 1024;
@@ -126,11 +129,13 @@ public final class Derivation {
 			plan.add(DerivedConfiguration.ofFactory(WHITEBOARD_FACTORY, settings.httpId(), Map.of(
 					"jersey.jakartars.whiteboard.name", settings.registryName() + " Rest",
 					"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
-			plan.add(DerivedConfiguration.of(SJRWS_WHITEBOARD_PID, Map.of(
-					"sjrws.max.entity.size", LARGEST_BODY,
-					"sjrws.max.requests", 256,
-					"sjrws.max.suspended", 1024,
-					"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
+			for (String pid : SJRWS_WHITEBOARD_PIDS) {
+				plan.add(DerivedConfiguration.of(pid, Map.of(
+						"sjrws.max.entity.size", LARGEST_BODY,
+						"sjrws.max.requests", 256,
+						"sjrws.max.suspended", 1024,
+						"osgi.http.whiteboard.target", "(id=" + settings.httpId() + ")")));
+			}
 		}
 		contracts(plan, settings);
 		// The invoker's configuration before the client's: its token source

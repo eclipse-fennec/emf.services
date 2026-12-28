@@ -21,9 +21,9 @@
 -runbundles.sjrws: \
 	org.eclipse.fennec.services.broker.sjrws.atlas.api;version=snapshot,\
 	org.eclipse.fennec.services.broker.sjrws.atlas.impl;version=snapshot,\
-	org.eclipse.osgitech.sjrws.client;version='[0.1.0,0.1.1)',\
-	org.eclipse.osgitech.sjrws.client.apache;version='[0.1.0,0.1.1)',\
-	org.eclipse.osgitech.sjrws.common;version='[0.1.0,0.1.1)',\
-	org.eclipse.osgitech.sjrws.server;version='[0.1.0,0.1.1)',\
-	org.eclipse.osgitech.sjrws.server.servlet;version='[0.1.0,0.1.1)',\
-	org.eclipse.osgitech.sjrws.whiteboard;version='[0.1.0,0.1.1)'
+	org.gecko.sjrws.client;version='[0.1.0,0.1.1)',\
+	org.gecko.sjrws.client.apache;version='[0.1.0,0.1.1)',\
+	org.gecko.sjrws.common;version='[0.1.0,0.1.1)',\
+	org.gecko.sjrws.server;version='[0.1.0,0.1.1)',\
+	org.gecko.sjrws.server.servlet;version='[0.1.0,0.1.1)',\
+	org.gecko.sjrws.whiteboard;version='[0.1.0,0.1.1)'

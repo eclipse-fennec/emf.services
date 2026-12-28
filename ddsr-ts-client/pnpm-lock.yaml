@@ -482,8 +482,8 @@ importers:
         specifier: 0.3.0-next.4
         version: 0.3.0-next.4(sax@1.6.0)
       amqplib:
-        specifier: ^2.3.1
-        version: 2.3.1
+        specifier: ^2.4.4
+        version: 2.4.4
       mqtt:
         specifier: ^5.15.2
         version: 5.15.2
@@ -1074,8 +1074,8 @@ packages:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
     engines: {node: '>=6.5'}
 
-  amqplib@2.3.1:
-    resolution: {integrity: sha512-0njHPLSE/xJUBeLWGgzniMuzTeyUt3o7WmAJobBlbSnvOTe9l5PxrlA+5iZW8spKteijDnkIZI81zAFV2Wzulw==}
+  amqplib@2.4.4:
+    resolution: {integrity: sha512-IY11nvnVG1rGFqWt6Wb6HST5DjEF0lkstjqonhyfVFn4ASsQwcAqPUdgP0lpCxHRYU8w+BaVz8ZCqkxrhrnI4Q==}
     engines: {node: '>=18'}
 
   ansi-regex@5.0.1:
@@ -2127,7 +2127,7 @@ snapshots:
     dependencies:
       event-target-shim: 5.0.1
 
-  amqplib@2.3.1: {}
+  amqplib@2.4.4: {}
 
   ansi-regex@5.0.1: {}
 

@@ -414,6 +414,15 @@ The node looks for an interface once somebody waits for it.
   a thread that Declarative Services needs. Start a thread of your own.
 - Interfaces below `org.osgi`, `jakarta`, `javax`, `org.eclipse.emf` and
   `org.eclipse.fennec.services` are never imported.
+- **Say what must stay local.** With `import.policy=promiscuous`, the default, the node
+  asks the registry for every other interface a component waits for, also for one that is
+  meant only for the inside of the application. Who offers a service of that name is asked
+  nowhere, `service-provider` is enough. A reference that has to be served from this
+  framework says so: `target = "(!(service.imported=*))"`. A node that imports nothing sets
+  `import.policy` to `manual`.
+- **After a restart a node may import itself for a moment**: the registry still has the
+  registration of the run before, and to the new run it is somebody else's. A component
+  that must not call itself uses the same target.
 
 ### Choose an implementation
 

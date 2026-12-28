@@ -12,7 +12,7 @@
  ********************************************************************/
 package org.eclipse.fennec.services.broker.rest.internal;
 
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;

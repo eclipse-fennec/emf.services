@@ -1,0 +1,6 @@
+# enableFennecServicesSecurityRest — a project that names the
+# authentication mode of a Jakarta REST application (SecurityNames).
+fennec.services.range: [0.1.0,0.2.0)
+
+-buildpath.fennec.services.security.rest: \
+	org.eclipse.fennec.services.security.rest;version='${fennec.services.range}'

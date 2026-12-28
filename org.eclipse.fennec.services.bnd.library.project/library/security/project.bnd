@@ -1,6 +1,6 @@
 # enableFennecServicesSecurity — a project that reads who is calling
-# (CallPrincipal), supplies a token of its own (TokenSupplier), or names
-# the authentication mode of an application (SecurityNames).
+# (CallPrincipal), supplies a token of its own (TokenSupplier), or verifies
+# one itself (JwtVerifier).
 fennec.services.range: [0.1.0,0.2.0)
 
 -buildpath.fennec.services.security: \

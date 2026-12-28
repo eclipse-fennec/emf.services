@@ -10,7 +10,7 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-package org.eclipse.fennec.services.security.jwt.internal;
+package org.eclipse.fennec.services.security.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -20,14 +20,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Set;
 
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
-import org.eclipse.fennec.services.security.jwt.TestTokens;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,17 +41,22 @@ import jakarta.ws.rs.core.UriInfo;
 
 class BearerAuthFilterTest {
 
-	private TestTokens tokens;
+	/** What this verifier is shown is the subject and its scopes in clear; anything else is refused. */
+	private static final JwtVerifier VERIFIER = token -> {
+		String[] parts = token.split("/", -1);
+		if (parts.length != 2) {
+			throw new JwtVerifier.TokenRejectedException("not one of ours");
+		}
+		return new VerifiedPrincipal(parts[0], "issuer", parts[1].isEmpty() ? Set.of() : Set.of(parts[1]));
+	};
+
 	private BearerAuthFilter filter;
 	private ContainerRequestContext request;
 
 	@BeforeEach
 	void setUp() throws Exception {
-		tokens = new TestTokens();
-		NimbusJwtVerifier verifier = new NimbusJwtVerifier();
-		verifier.init(tokens.keys(), TestTokens.ISSUER, Set.of(TestTokens.AUDIENCE), "scope", 5);
 		filter = new BearerAuthFilter();
-		filter.verifier = verifier;
+		filter.verifier = VERIFIER;
 		request = mock(ContainerRequestContext.class);
 		UriInfo uri = mock(UriInfo.class);
 		when(uri.getPath()).thenReturn("/implementations");
@@ -78,9 +83,7 @@ class BearerAuthFilterTest {
 
 	@Test
 	void aRejectedTokenIs401() throws Exception {
-		String forged = tokens.token(tokens.otherKey, "node", null, null,
-				new java.util.Date(System.currentTimeMillis() + 60_000), TestTokens.ISSUER, TestTokens.AUDIENCE);
-		when(request.getHeaderString("Authorization")).thenReturn("Bearer " + forged);
+		when(request.getHeaderString("Authorization")).thenReturn("Bearer forged");
 
 		filter.filter(request);
 
@@ -93,7 +96,7 @@ class BearerAuthFilterTest {
 	@Test
 	void aTokenThatCannotBeJudgedIs503NotA401() {
 		filter.verifier = token -> {
-			throw new JwtVerifier.KeysUnavailableException("Connection refused", null);
+			throw new JwtVerifier.KeysUnavailableException("Connection refused", null, Duration.ofSeconds(1));
 		};
 		when(request.getHeaderString("Authorization")).thenReturn("Bearer any");
 
@@ -111,7 +114,7 @@ class BearerAuthFilterTest {
 	@Test
 	void aVerifiedTokenReachesAllThreeReaders() throws Exception {
 		when(request.getHeaderString("Authorization"))
-				.thenReturn("Bearer " + tokens.token("payments-node", "provider", null));
+				.thenReturn("Bearer payments-node/provider");
 
 		filter.filter(request);
 
@@ -132,7 +135,7 @@ class BearerAuthFilterTest {
 
 	@Test
 	void theThreadIsClearedWhenTheResponseLeaves() throws Exception {
-		when(request.getHeaderString("Authorization")).thenReturn("Bearer " + tokens.token("node", null, null));
+		when(request.getHeaderString("Authorization")).thenReturn("Bearer node/");
 		filter.filter(request);
 		assertThat(CallPrincipal.current()).isNotNull();
 
@@ -143,7 +146,7 @@ class BearerAuthFilterTest {
 
 	@Test
 	void theBearerPrefixIsCaseInsensitiveAndAnEmptyTokenIsNoToken() throws Exception {
-		when(request.getHeaderString("Authorization")).thenReturn("bearer " + tokens.token("node", null, null));
+		when(request.getHeaderString("Authorization")).thenReturn("bearer node/");
 		filter.filter(request);
 		verify(request, never()).abortWith(any());
 
@@ -170,9 +173,7 @@ class BearerAuthFilterTest {
 
 	@Test
 	void optionalModeStillTurnsABadTokenAway() throws Exception {
-		String forged = tokens.token(tokens.otherKey, "node", null, null,
-				new java.util.Date(System.currentTimeMillis() + 60_000), TestTokens.ISSUER, TestTokens.AUDIENCE);
-		when(request.getHeaderString("Authorization")).thenReturn("Bearer " + forged);
+		when(request.getHeaderString("Authorization")).thenReturn("Bearer forged");
 
 		optional().filter(request);
 
@@ -184,7 +185,7 @@ class BearerAuthFilterTest {
 	@Test
 	void optionalModeVerifiesAGoodToken() throws Exception {
 		when(request.getHeaderString("Authorization"))
-				.thenReturn("Bearer " + tokens.token("payments-node", "provider", null));
+				.thenReturn("Bearer payments-node/provider");
 
 		optional().filter(request);
 

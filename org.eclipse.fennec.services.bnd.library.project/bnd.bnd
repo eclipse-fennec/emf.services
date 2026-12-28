@@ -7,6 +7,7 @@ Bundle-Description: \
 	  enableFennecServicesClient    the SDK: publish, look up, invoke \
 	  enableFennecServicesRsa       Remote Service Admin on the registry \
 	  enableFennecServicesSecurity  bearer tokens: supply and verify \
+	  enableFennecServicesSecurityRest  authentication on REST applications \
 	  enableFennecServicesMqtt      the MQTT transport: call, hear, serve \
 	  enableFennecServicesRsaMqtt   Remote Service Admin over MQTT \
 	  enableFennecServicesAmqp      the AMQP transport: call, serve \
@@ -36,6 +37,7 @@ Provide-Capability: \
 	bnd.library;bnd.library=enableFennecServicesClient;path=library/client,\
 	bnd.library;bnd.library=enableFennecServicesRsa;path=library/rsa,\
 	bnd.library;bnd.library=enableFennecServicesSecurity;path=library/security,\
+	bnd.library;bnd.library=enableFennecServicesSecurityRest;path=library/securityRest,\
 	bnd.library;bnd.library=enableFennecServicesMqtt;path=library/mqtt,\
 	bnd.library;bnd.library=enableFennecServicesRsaMqtt;path=library/rsaMqtt,\
 	bnd.library;bnd.library=enableFennecServicesAmqp;path=library/amqp,\

@@ -12,6 +12,8 @@
  ********************************************************************/
 package org.eclipse.fennec.services.security.jwt;
 
+import java.time.Duration;
+
 /**
  * A credential in, a principal out — or the reason it was refused.
  *
@@ -45,8 +47,16 @@ public interface JwtVerifier {
 	class KeysUnavailableException extends TokenRejectedException {
 		private static final long serialVersionUID = 1L;
 
-		public KeysUnavailableException(String message, Throwable cause) {
+		private final Duration retryAfter;
+
+		public KeysUnavailableException(String message, Throwable cause, Duration retryAfter) {
 			super(message, cause);
+			this.retryAfter = retryAfter;
+		}
+
+		/** When the keys are asked for again, and coming back is worth it. */
+		public Duration retryAfter() {
+			return retryAfter;
 		}
 	}
 

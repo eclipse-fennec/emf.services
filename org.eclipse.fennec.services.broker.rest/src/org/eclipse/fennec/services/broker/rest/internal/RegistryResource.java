@@ -15,8 +15,8 @@ package org.eclipse.fennec.services.broker.rest.internal;
 
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.invocation.ResultDocument;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ServiceScope;

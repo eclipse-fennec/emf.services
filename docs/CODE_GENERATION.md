@@ -274,7 +274,7 @@ its own, else the contract's — in the Jakarta annotations:
 `@RolesAllowed({...})` for scopes, `@RolesAllowed("**")` for any
 verified caller, `@PermitAll` for an open operation, nothing where the
 contract says nothing. They are not decoration: `RolesAllowedFeature`
-in `…security.jwt` enforces them on every application of a bearer mode,
+in `…security.rest` enforces them on every application of a bearer mode,
 with the model's meaning — all the named scopes, not any one of them.
 A resource whose contract says anything about callers also carries
 `@JakartarsExtensionSelect` for a `fennec-auth-*` filter and for

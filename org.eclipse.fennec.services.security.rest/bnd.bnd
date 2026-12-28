@@ -1,0 +1,41 @@
+Bundle-Name: Fennec Services Authentication for Jakarta REST
+Bundle-Description: \
+	Jakarta REST whiteboard extensions that hold an application to the \
+	authentication mode it states (fennec.auth): the filters of modes \
+	bearer, bearer-optional and none, and the feature that enforces \
+	@RolesAllowed. A verified caller is put on the request, in the \
+	SecurityContext and on the calling thread (CallPrincipal), so that \
+	code which knows nothing of JAX-RS — the broker core — can still \
+	ask who is calling. Tokens are verified by …security.jwt; a node \
+	that serves over messaging only needs that bundle and not this one.
+
+-library: enableEMF
+
+# @Priority and the security annotations are all this bundle uses from
+# jakarta.annotation, and they have not changed between 2.1 and 3.0. The buildpath brings 3.0, but the
+# Jersey 3.1 launches this runs in carry 2.1.1 — with bnd's default
+# range the bundle would not resolve next to the broker.
+Import-Package: \
+	jakarta.ws.rs.*;version="[3.1,5)",\
+	jakarta.annotation;version="[2.1,4)",\
+	jakarta.annotation.security;version="[2.1,4)",\
+	*
+
+-buildpath: \
+	org.osgi.service.component.annotations;version=latest,\
+	org.osgi.service.jakartars;version=latest,\
+	jakarta.ws.rs-api;version=latest,\
+	jakarta.annotation-api;version=latest,\
+	org.eclipse.fennec.services.model;version=snapshot,\
+	org.eclipse.fennec.services.api;version=snapshot,\
+	org.eclipse.fennec.services.security.jwt;version=snapshot
+
+# jersey-common only for a RuntimeDelegate, so that Response.status()
+# works in plain JUnit — the same reason broker.rest lists it.
+-testpath: \
+	${junit},\
+	junit-platform-launcher;version=latest,\
+	org.glassfish.jersey.core.jersey-common;version=latest,\
+	jakarta.inject.jakarta.inject-api;version=latest,\
+	jakarta.annotation-api;version=latest,\
+	org.glassfish.hk2.osgi-resource-locator;version=latest

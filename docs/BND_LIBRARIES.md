@@ -7,10 +7,11 @@ which say what a project compiles against and what a launch runs.
 
 | Library | Kind | Gives you |
 | --- | --- | --- |
-| `fennecServices` | workspace | a Maven repository with every bundle the eight run lists below name, and the project libraries themselves |
+| `fennecServices` | workspace | a Maven repository with every bundle the run lists below name, and the project libraries themselves |
 | `enableFennecServicesClient` | project | the SDK: publish, look up, invoke |
 | `enableFennecServicesRsa` | project | Remote Service Admin on the registry |
 | `enableFennecServicesSecurity` | project | bearer tokens: supply them, verify them |
+| `enableFennecServicesSecurityRest` | project | authentication on the REST applications a node serves |
 | `enableFennecServicesMqtt` | project | the MQTT transport: call, hear events, serve a contract on topics |
 | `enableFennecServicesRsaMqtt` | project | Remote Service Admin over MQTT |
 | `enableFennecServicesAmqp` | project | the AMQP transport: call, serve a contract on routing keys |
@@ -32,7 +33,7 @@ use:
 
 That puts one repository into the workspace — *Eclipse Fennec Services*,
 indexed from Maven Central and its snapshot repository — with exactly
-what the eight run lists name, plus
+what the run lists name, plus
 `…services.xmi.codec.jakartars.whiteboard` (see below).
 
 ## In a project
@@ -48,7 +49,8 @@ what the eight run lists name, plus
 | --- | --- |
 | `enableFennecServicesClient` | `…services.api`, `…model`, `…runtime`, `…client.java` |
 | `enableFennecServicesRsa` | `org.osgi.service.remoteserviceadmin`, `…services.rsa` |
-| `enableFennecServicesSecurity` | `…services.api` (`TokenSupplier`, `CallPrincipal`), `…security.jwt` (`SecurityNames`) |
+| `enableFennecServicesSecurity` | `…services.api` (`TokenSupplier`, `CallPrincipal`), `…security.jwt` (`JwtVerifier`) |
+| `enableFennecServicesSecurityRest` | `…security.rest` (`SecurityNames`) |
 | `enableFennecServicesMqtt` | `…flavor.messaging` (channels, where answers go, QoS), for a project that names placements itself |
 | `enableFennecServicesRsaMqtt` | nothing — the flavor is a configuration |
 | `enableFennecServicesAmqp` | `…flavor.messaging`, the same rules |
@@ -68,7 +70,8 @@ may call it ([Remote Service Admin](RSA.md#who-may-call)).
 -library: \
 	enableJakartaREST,\
 	enableFennecServicesClient,\
-	enableFennecServicesSecurity
+	enableFennecServicesSecurity,\
+	enableFennecServicesSecurityRest
 
 -runbundles: \
 	… your own bundles, Declarative Services, a configuration stack …
@@ -99,7 +102,8 @@ registers the providers as whiteboard extensions.
 | --- | --- |
 | `enableFennecServicesClient` | the SDK and the REST transport, the wire codec, CloudEvents, EMF, protobuf |
 | `enableFennecServicesRsa` | the RSA core, its role configuration, REST distribution and discovery, the topology manager, the generic REST distribution, the EObject registry, the RSA and Event Admin APIs — on top of the client |
-| `enableFennecServicesSecurity` | the client-credentials token supplier, the JWT verifier and its filters, the client-certificate filter of mode `mtls`, Nimbus JOSE+JWT |
+| `enableFennecServicesSecurity` | the client-credentials token supplier, the JWT verifier, Nimbus JOSE+JWT. No Jakarta REST: a node that calls, or serves over messaging only, needs nothing else |
+| `enableFennecServicesSecurityRest` | the filters of modes `bearer`, `bearer-optional` and `none`, `@RolesAllowed`, and the client-certificate filter of mode `mtls` — on top of `…Security`, for a node that serves over REST. Without it an application that states a mode is not served |
 | `enableFennecServicesMqtt` | the messaging transport (`…client.messaging`, `…provider.messaging`, the flavor rules, the messaging link, Gecko Messaging `api` and `core`) with the `mqtt3` binding and the Paho build it drives — on top of the client. MQTT 5 (`mqtt.version=5`) is not in it: a launch that wants it adds `org.gecko.messaging.mqtt` and `org.eclipse.paho.mqttv5.client` |
 | `enableFennecServicesRsaMqtt` | `…rsa.distribution.messaging` and the discovery that hears events over MQTT — on top of `…Rsa` and `…Mqtt` |
 | `enableFennecServicesAmqp` | the same messaging transport with the `amqp` binding, the RabbitMQ client and the Netty 4.2 it requires — on top of the client |

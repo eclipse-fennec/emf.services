@@ -229,7 +229,7 @@ provider builds its own:
    envelope (§4, below), or left to the messaging broker where the flavor
    says so with a `ConnectionScheme`. A JAX-RS resource — generated or written by hand — states
    who may call in the Jakarta annotations, and
-   `RolesAllowedFeature` (`…security.jwt`) holds it to them on every
+   `RolesAllowedFeature` (`…security.rest`) holds it to them on every
    application of a bearer mode, read as the model means them:
    `@RolesAllowed({...})` needs **all** of the names (Jakarta itself
    reads them as alternatives), `@RolesAllowed("**")` any verified
@@ -461,6 +461,13 @@ a credential into a principal:
   `exp` and `nbf` with the clock skew, `iat` present.
 - `CallPrincipal` (api bundle, next to `CallOrigin`) carries the
   verified model `Principal` on the calling thread, for the broker core.
+
+The verifier knows no transport. What a Jakarta REST application makes of
+it — the filters and `RolesAllowedFeature` — is a bundle of its own,
+`org.eclipse.fennec.services.security.rest`, which needs a Jakarta REST
+whiteboard. A node that serves over MQTT or AMQP only runs `security.jwt`
+without it. A node that serves over REST needs both: without
+`security.rest` an application that states a mode is not deployed.
 
 ### An application states its mode
 
@@ -959,7 +966,7 @@ Open, in the order they will come up:
 | validation gate on the broker, codes, HTTP mapping | implemented |
 | href rewiring of parameter and exception bindings | implemented |
 | requirement in sd1, schemes in im1, cross-language goldens | implemented |
-| bearer verifier and filter (`…services.security.jwt`), `CallPrincipal` | implemented |
+| bearer verifier (`…services.security.jwt`) and filter (`…services.security.rest`), `CallPrincipal` | implemented |
 | the broker's applications state a mode (`DDSR_AUTH_MODE`, default bearer), ownership rule on registration, heartbeat and session | implemented — slice 2, see §7a |
 | verifier configured from the environment (`DDSR_JWT_*`), image secured by default | implemented — slice 4 |
 | token supplier for the broker in both SDKs (`TokenSupplier`, `…security.oauth`, `clientCredentials`) | implemented — slice 4 |

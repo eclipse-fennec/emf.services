@@ -1,0 +1,11 @@
+# enableFennecServicesSecurityRest — authentication on Jakarta REST
+# applications, on top of enableFennecServicesSecurity: the filters of modes
+# bearer, bearer-optional and none, @RolesAllowed, and the client-certificate
+# filter of mode mtls. They need a Jakarta REST whiteboard, and act only on an
+# application that asks for their mode. Without them such an application is
+# not served.
+fennec.services.range: [0.1.0,0.2.0)
+
+-runbundles.fennec.services.security.rest: \
+	org.eclipse.fennec.services.security.rest;version='${fennec.services.range}',\
+	org.eclipse.fennec.services.security.mtls;version='${fennec.services.range}'

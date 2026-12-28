@@ -10,16 +10,16 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-package org.eclipse.fennec.services.security.jwt.internal;
+package org.eclipse.fennec.services.security.rest.internal;
 
-import java.security.Principal;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.common.LocalServices;
 import org.eclipse.fennec.services.security.jwt.JwtVerifier;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
+import org.eclipse.fennec.services.security.rest.VerifiedCaller;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsApplicationSelect;
@@ -35,7 +35,6 @@ import jakarta.ws.rs.container.ContainerResponseFilter;
 import jakarta.ws.rs.container.PreMatching;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
-import jakarta.ws.rs.core.SecurityContext;
 
 /**
  * The bearer filter: every request on an application of mode
@@ -43,11 +42,7 @@ import jakarta.ws.rs.core.SecurityContext;
  * it is {@code 401} before matching.
  *
  * <p>A verified principal is handed on three ways, for three readers:
- * as the request property {@link SecurityNames#REQUEST_PRINCIPAL} for
- * other filters, as the {@link SecurityContext} for resources, and on
- * the thread in {@link CallPrincipal} for code that knows nothing of
- * JAX-RS — the broker core, which has to say "only your own
- * registration". The response filter clears the thread, so a pooled
+ * see {@link VerifiedCaller#admit}. The response filter clears the thread, so a pooled
  * thread never lends one caller's identity to the next.
  *
  * <p>The filter exists only while a verifier does: the reference is
@@ -102,16 +97,13 @@ public class BearerAuthFilter implements ContainerRequestFilter, ContainerRespon
 		try {
 			principal = verifier.verify(header.substring(BEARER.length()).trim());
 		} catch (JwtVerifier.KeysUnavailableException e) {
-			unavailable(request, e.getMessage());
+			unavailable(request, e);
 			return;
 		} catch (JwtVerifier.TokenRejectedException e) {
 			reject(request, e.getMessage());
 			return;
 		}
-		boolean secure = request.getSecurityContext() != null && request.getSecurityContext().isSecure();
-		request.setProperty(SecurityNames.REQUEST_PRINCIPAL, principal);
-		request.setSecurityContext(new BearerSecurityContext(principal, secure));
-		CallPrincipal.set(principal.model());
+		VerifiedCaller.admit(request, principal, "Bearer");
 	}
 
 	@Override
@@ -131,41 +123,10 @@ public class BearerAuthFilter implements ContainerRequestFilter, ContainerRespon
 	 * 503: this node cannot tell whether the token is good. A 401 would tell
 	 * the caller that it is not, and send it for another one.
 	 */
-	private static void unavailable(ContainerRequestContext request, String reason) {
-		LOG.info("[DDSR] 503 " + request.getMethod() + " " + request.getUriInfo().getPath() + ": " + reason);
+	private static void unavailable(ContainerRequestContext request, JwtVerifier.KeysUnavailableException reason) {
+		LOG.info("[DDSR] 503 " + request.getMethod() + " " + request.getUriInfo().getPath() + ": " + reason.getMessage());
 		request.abortWith(Response.status(Response.Status.SERVICE_UNAVAILABLE)
-				.header(HttpHeaders.RETRY_AFTER, PacedKeySource.PAUSE_AFTER_FAILURE.toSeconds())
+				.header(HttpHeaders.RETRY_AFTER, reason.retryAfter().toSeconds())
 				.build());
-	}
-
-	/** What a resource sees: the subject as the user principal, scopes as roles. */
-	static final class BearerSecurityContext implements SecurityContext {
-		private final VerifiedPrincipal principal;
-		private final boolean secure;
-
-		BearerSecurityContext(VerifiedPrincipal principal, boolean secure) {
-			this.principal = principal;
-			this.secure = secure;
-		}
-
-		@Override
-		public Principal getUserPrincipal() {
-			return principal::subject;
-		}
-
-		@Override
-		public boolean isUserInRole(String role) {
-			return principal.hasScope(role);
-		}
-
-		@Override
-		public boolean isSecure() {
-			return secure;
-		}
-
-		@Override
-		public String getAuthenticationScheme() {
-			return "Bearer";
-		}
 	}
 }

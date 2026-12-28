@@ -28,7 +28,8 @@ Import-Package: \
 	org.apache.felix.http.servlet-api;version=latest,\
 	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.api;version=snapshot,\
-	org.eclipse.fennec.services.security.jwt;version=snapshot
+	org.eclipse.fennec.services.security.jwt;version=snapshot,\
+	org.eclipse.fennec.services.security.rest;version=snapshot
 
 -testpath: \
 	${junit},\

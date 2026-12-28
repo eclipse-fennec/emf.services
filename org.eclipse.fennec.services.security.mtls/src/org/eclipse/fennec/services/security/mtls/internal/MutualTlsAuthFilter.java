@@ -12,7 +12,6 @@
  ********************************************************************/
 package org.eclipse.fennec.services.security.mtls.internal;
 
-import java.security.Principal;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.LinkedHashSet;
@@ -21,9 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 import org.eclipse.fennec.services.security.mtls.internal.CertificatePrincipals.CertificateRejectedException;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
+import org.eclipse.fennec.services.security.rest.VerifiedCaller;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -185,10 +185,7 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 			reject(request, e.getMessage());
 			return;
 		}
-		boolean secure = request.getSecurityContext() != null && request.getSecurityContext().isSecure();
-		request.setProperty(SecurityNames.REQUEST_PRINCIPAL, principal);
-		request.setSecurityContext(new CertificateSecurityContext(principal, secure));
-		CallPrincipal.set(principal.model());
+		VerifiedCaller.admit(request, principal, SecurityContext.CLIENT_CERT_AUTH);
 	}
 
 	@Override
@@ -227,36 +224,5 @@ public class MutualTlsAuthFilter implements ContainerRequestFilter, ContainerRes
 	private static void reject(ContainerRequestContext request, String reason) {
 		LOG.info("[DDSR] 401 " + request.getMethod() + " " + request.getUriInfo().getPath() + ": " + reason);
 		request.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());
-	}
-
-	/** What a resource sees: the CN as the user principal, the mapped roles as roles. */
-	static final class CertificateSecurityContext implements SecurityContext {
-		private final VerifiedPrincipal principal;
-		private final boolean secure;
-
-		CertificateSecurityContext(VerifiedPrincipal principal, boolean secure) {
-			this.principal = principal;
-			this.secure = secure;
-		}
-
-		@Override
-		public Principal getUserPrincipal() {
-			return principal::subject;
-		}
-
-		@Override
-		public boolean isUserInRole(String role) {
-			return principal.hasScope(role);
-		}
-
-		@Override
-		public boolean isSecure() {
-			return secure;
-		}
-
-		@Override
-		public String getAuthenticationScheme() {
-			return SecurityContext.CLIENT_CERT_AUTH;
-		}
 	}
 }

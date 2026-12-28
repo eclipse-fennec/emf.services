@@ -213,7 +213,8 @@ public class NimbusJwtVerifier implements JwtVerifier {
 		} catch (PacedKeySource.JustFetchedException e) {
 			throw new TokenRejectedException(e.getMessage(), e);
 		} catch (KeySourceException e) {
-			throw new KeysUnavailableException("the issuer's signing keys are not available: " + e.getMessage(), e);
+			throw new KeysUnavailableException("the issuer's signing keys are not available: " + e.getMessage(), e,
+					PacedKeySource.PAUSE_AFTER_FAILURE);
 		} catch (BadJOSEException | JOSEException | ParseException e) {
 			throw new TokenRejectedException(e.getMessage(), e);
 		}

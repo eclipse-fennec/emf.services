@@ -10,7 +10,7 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-package org.eclipse.fennec.services.security.jwt.internal;
+package org.eclipse.fennec.services.security.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,8 +22,8 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Method;
 import java.util.Set;
 
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

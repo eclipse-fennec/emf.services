@@ -10,14 +10,11 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-package org.eclipse.fennec.services.security.jwt.internal;
+package org.eclipse.fennec.services.security.rest.internal;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
-import org.eclipse.fennec.services.common.LocalServices;
-import org.eclipse.fennec.services.security.jwt.JwtVerifier;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsApplicationSelect;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsExtension;
 import org.osgi.service.jakartars.whiteboard.propertytypes.JakartarsName;
@@ -31,33 +28,31 @@ import jakarta.ws.rs.container.ContainerResponseFilter;
 import jakarta.ws.rs.container.PreMatching;
 
 /**
- * The filter of mode {@code bearer-optional}: a token that is there must
- * verify, and a request without one goes on with no principal.
+ * The filter of mode {@code none}: no credential is asked for, and the
+ * call carries no principal.
  *
- * <p>For applications in which every request is answered by the generic
- * dispatcher, which holds each operation to the contract's requirement —
- * {@code 401} for a guarded operation without a principal, {@code 403}
- * for a missing role. That is what lets a {@code @PermitAll} operation sit
- * next to guarded ones in one contract: the strict filter of mode
- * {@code bearer} would turn its anonymous callers away before routing.
+ * <p>It exists so that turning authentication off is a stated choice
+ * with the same shape as turning it on — an application says
+ * {@code fennec.auth=none} and requires this filter by name, exactly as
+ * a bearer application requires the bearer filter — and not the
+ * absence of a property, which a forgotten line produces just as well.
  *
- * <p>Like the strict filter it exists only while a verifier does, so an
- * application of this mode is not deployed on a node without one.
+ * <p>What it does is the half of the bearer filter that does not depend
+ * on a credential: it clears {@link CallPrincipal} on the way in and
+ * out, so a pooled thread that served an authenticated application a
+ * moment ago does not lend that caller's identity to this one.
  */
 @Component(service = { ContainerRequestFilter.class, ContainerResponseFilter.class })
 @JakartarsExtension
-@JakartarsName(SecurityNames.OPTIONAL_BEARER_FILTER)
-@JakartarsApplicationSelect("(" + SecurityNames.AUTH + "=" + SecurityNames.BEARER_OPTIONAL + ")")
+@JakartarsName(SecurityNames.NO_AUTH_FILTER)
+@JakartarsApplicationSelect("(" + SecurityNames.AUTH + "=" + SecurityNames.NONE + ")")
 @PreMatching
 @Priority(Priorities.AUTHENTICATION)
-public class OptionalBearerAuthFilter implements ContainerRequestFilter, ContainerResponseFilter {
-
-	@Reference(target = LocalServices.TARGET)
-	JwtVerifier verifier;
+public class NoAuthFilter implements ContainerRequestFilter, ContainerResponseFilter {
 
 	@Override
 	public void filter(ContainerRequestContext request) {
-		BearerAuthFilter.authenticate(request, verifier, false);
+		CallPrincipal.clear();
 	}
 
 	@Override

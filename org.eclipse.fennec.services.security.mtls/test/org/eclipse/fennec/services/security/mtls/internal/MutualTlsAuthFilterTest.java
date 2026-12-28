@@ -30,9 +30,9 @@ import java.security.cert.X509Certificate;
 import java.util.Base64;
 
 import org.eclipse.fennec.services.common.CallPrincipal;
-import org.eclipse.fennec.services.security.jwt.SecurityNames;
 import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 import org.eclipse.fennec.services.security.mtls.internal.CertificatePrincipals.CertificateRejectedException;
+import org.eclipse.fennec.services.security.rest.SecurityNames;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;

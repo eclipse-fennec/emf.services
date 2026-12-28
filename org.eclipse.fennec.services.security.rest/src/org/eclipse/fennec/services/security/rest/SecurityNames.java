@@ -10,7 +10,9 @@
  * Contributors:
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
-package org.eclipse.fennec.services.security.jwt;
+package org.eclipse.fennec.services.security.rest;
+
+import org.eclipse.fennec.services.security.jwt.VerifiedPrincipal;
 
 /**
  * The names by which an application states its authentication and a

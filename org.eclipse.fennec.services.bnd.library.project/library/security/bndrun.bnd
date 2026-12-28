@@ -1,12 +1,11 @@
-# enableFennecServicesSecurity — authentication in a launch: the token a
-# node shows (client credentials, DDSR_OAUTH_*), the verifier of the
-# tokens it is shown (DDSR_JWT_*), and the client-certificate filter of
-# mode mtls. Each acts only where configured or where an application asks
-# for its mode, so the bundles are safe in a launch that runs open.
+# enableFennecServicesSecurity — bearer tokens in a launch, whatever the
+# transport: the token a node shows (client credentials, DDSR_OAUTH_*) and
+# the verifier of the tokens it is shown (DDSR_JWT_*). Each acts only where
+# configured, so the bundles are safe in a launch that runs open. A launch
+# that serves over REST adds enableFennecServicesSecurityRest.
 fennec.services.range: [0.1.0,0.2.0)
 
 -runbundles.fennec.services.security: \
 	org.eclipse.fennec.services.security.oauth;version='${fennec.services.range}',\
 	org.eclipse.fennec.services.security.jwt;version='${fennec.services.range}',\
-	org.eclipse.fennec.services.security.mtls;version='${fennec.services.range}',\
 	com.nimbusds.nimbus-jose-jwt;version='[10.3.1,10.3.2)'

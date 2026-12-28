@@ -16,7 +16,7 @@ Import-Package: \
 	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
 	org.eclipse.fennec.services.xmi.codec.jakartars;version=snapshot,\
 	org.eclipse.fennec.services.flavor.rest;version=snapshot,\
-	org.eclipse.fennec.services.security.jwt;version=snapshot
+	org.eclipse.fennec.services.security.rest;version=snapshot
 
 -library: enableJakartaREST,\
 	enableEMF

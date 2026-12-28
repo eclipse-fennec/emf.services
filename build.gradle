@@ -153,6 +153,7 @@ subprojects {
            'org.eclipse.fennec.services.security.jwt',
            'org.eclipse.fennec.services.security.mtls',
            'org.eclipse.fennec.services.security.oauth',
+           'org.eclipse.fennec.services.security.rest',
            'org.eclipse.fennec.services.xmi.codec',
            'org.eclipse.fennec.conditions.client',
            'org.eclipse.fennec.conditions.ddsr',

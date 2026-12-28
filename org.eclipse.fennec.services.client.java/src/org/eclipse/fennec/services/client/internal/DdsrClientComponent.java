@@ -280,7 +280,8 @@ public final class DdsrClientComponent {
 			long renewalSeconds = config.session_interval_seconds();
 			long heartbeatSeconds = config.provider_heartbeat_seconds();
 			DdsrClientImpl client = new DdsrClientImpl(implementations, lookup, catalog, flavors, consumerId,
-					eventStreams, config.greedy_rebind(), () -> eventTransport, heartbeatSeconds);
+					eventStreams, config.greedy_rebind(), () -> eventTransport, heartbeatSeconds,
+					FrameworkShutdown.isUnderWay(context));
 			this.client = client;
 			if (renewalSeconds > 0) {
 				// First PUT shortly after activation (once lookups may have

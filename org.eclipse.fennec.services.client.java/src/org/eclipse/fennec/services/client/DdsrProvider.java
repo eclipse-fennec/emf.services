@@ -33,7 +33,8 @@ public interface DdsrProvider {
 	/**
 	 * Publish an implementation. Returns the resulting Registration on
 	 * success (severity OK or WARNING); throws {@link DdsrException}
-	 * if the broker refuses the publish (ERROR/CANCEL severity).
+	 * if the broker refuses the publish (ERROR/CANCEL severity), or while
+	 * the framework stops: nothing new is announced by a node that goes.
 	 */
 	Registration publish(ServiceProvider self, ServiceImplementation implementation);
 }

@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.client.internal;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.Set;
 
@@ -47,7 +48,8 @@ public final class DdsrClientImpl implements DdsrClient {
 
 	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind) {
-		this(implementations, lookup, null, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null, 0);
+		this(implementations, lookup, null, supportedFlavors, consumerId, eventSource, greedyRebind, () -> null, 0,
+				() -> false);
 	}
 
 	/**
@@ -59,11 +61,12 @@ public final class DdsrClientImpl implements DdsrClient {
 	 *        happened to be bound then (#126)
 	 * @param heartbeatSeconds the interval in which
 	 *        {@link #heartbeatRegistrations(long)} is called, 0 for never
+	 * @param stopping whether the framework is going down
 	 */
 	public DdsrClientImpl(BrokerImplementations implementations, BrokerLookup lookup, BrokerCatalog catalog,
 			List<FlavorKind> supportedFlavors, String consumerId, EventSource eventSource, boolean greedyRebind,
-			Supplier<String> eventTransport, long heartbeatSeconds) {
-		this.provider = new ProviderImpl(implementations, lookup, catalog, heartbeatSeconds);
+			Supplier<String> eventTransport, long heartbeatSeconds, BooleanSupplier stopping) {
+		this.provider = new ProviderImpl(implementations, lookup, catalog, heartbeatSeconds, stopping);
 		this.consumer = new ConsumerImpl(lookup, supportedFlavors, consumerId, eventSource, greedyRebind);
 		this.runtime = new ClientRuntimeImpl(provider, consumer, consumer::streamConnected, eventTransport);
 	}

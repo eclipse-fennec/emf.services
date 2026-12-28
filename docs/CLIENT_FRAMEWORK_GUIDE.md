@@ -60,6 +60,9 @@ as the payment example does. The contract has to be in the catalog first.
   changed contract is a new publish.
 - `withdraw()` returns when the consumers have been told. Serve before you
   publish, and stop serving after you have withdrawn.
+- `publish()` throws a `DdsrException` while the framework stops. Services come
+  and go for a moment then, and DS may build your component once more: a node
+  that goes announces nothing new. Withdrawing still works.
 
 **Provider liveness (#52).** Every live `Registration` is heartbeated on a
 timer (`provider.heartbeat.seconds`, PID `org.eclipse.fennec.services.client`,

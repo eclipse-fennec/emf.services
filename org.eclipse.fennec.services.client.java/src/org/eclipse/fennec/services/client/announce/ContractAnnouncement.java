@@ -15,6 +15,7 @@ package org.eclipse.fennec.services.client.announce;
 
 import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -26,9 +27,11 @@ import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.broker.core.ContractAddressing;
+import org.eclipse.fennec.services.common.FrameworkShutdown;
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.client.DdsrClient;
 import org.eclipse.fennec.services.client.Registration;
+import org.osgi.framework.BundleContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -96,6 +99,9 @@ public class ContractAnnouncement {
 	/** How long going down waits for an attempt that is on its way; it is then withdrawn by that attempt. */
 	long patience = 10_000;
 
+	/** Whether the framework is going down: DS may build this once more then, and nothing is announced any more. */
+	BooleanSupplier stopping = () -> false;
+
 	/** Guards the four below. Nothing is asked of the broker under it. */
 	private final Object state = new Object();
 	private boolean closed;
@@ -140,6 +146,11 @@ public class ContractAnnouncement {
 	 * holds up nobody but this contract.
 	 */
 	@Activate
+	void activateIn(BundleContext context) {
+		stopping = FrameworkShutdown.isUnderWay(context);
+		activate();
+	}
+
 	void activate() {
 		wait = firstWait;
 		Thread announcing = new Thread(this::announce, "ddsr-announce-" + contract().getName());
@@ -198,7 +209,7 @@ public class ContractAnnouncement {
 
 	/** One try; answers whether there is nothing more to do. */
 	private boolean attempt() {
-		if (isClosed()) {
+		if (isClosed() || stopping.getAsBoolean()) {
 			return true;
 		}
 		attempts++;
@@ -226,7 +237,7 @@ public class ContractAnnouncement {
 				deployed = true;
 			}
 
-			if (isClosed()) {
+			if (isClosed() || stopping.getAsBoolean()) {
 				return true;
 			}
 			Registration published = client.provider().publish(

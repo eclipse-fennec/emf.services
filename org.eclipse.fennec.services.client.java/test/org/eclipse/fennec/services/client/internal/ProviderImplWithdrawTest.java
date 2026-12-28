@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.client.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
@@ -27,6 +28,7 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceRegistration;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -120,6 +122,18 @@ class ProviderImplWithdrawTest {
 				.as("no cross-reference that could dangle")
 				.isEmpty();
 		assertThat(implStub.getFlavors()).isEmpty();
+	}
+
+	@Test
+	void aStoppingFrameworkWithdrawsButPublishesNothing() {
+		CapturingImplementations broker = new CapturingImplementations();
+		ProviderImpl provider = new ProviderImpl(broker, null, null, 0, () -> true);
+		ServiceProvider live = liveProvider();
+		ServiceImplementation liveImpl = live.getImplementations().get(0);
+
+		assertThatThrownBy(() -> provider.publish(live, liveImpl)).isInstanceOf(DdsrException.class)
+				.hasMessageContaining("stopping");
+		assertThat(provider.withdrawInternal(live, liveImpl).getSeverity()).isEqualTo(DiagnosticSeverity.OK);
 	}
 
 	@Test

@@ -13,6 +13,9 @@
 
 package org.eclipse.fennec.services.common;
 
+import java.util.function.BooleanSupplier;
+
+import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.launch.Framework;
 
@@ -71,6 +74,20 @@ public final class FrameworkShutdown {
 				// JVM shutdown in progress — the hook is running, fine.
 			}
 		};
+	}
+
+	/**
+	 * Tells whether the framework is going down. While bundles stop one by
+	 * one, a service may go and come back for a moment, and DS then builds
+	 * a component once more that will be gone at once: what it would tell
+	 * others about this node is not worth telling any more.
+	 *
+	 * @param context any bundle's context; the answer stays right after
+	 *        that bundle has stopped
+	 */
+	public static BooleanSupplier isUnderWay(BundleContext context) {
+		Bundle system = context.getBundle(0);
+		return () -> (system.getState() & (Bundle.STARTING | Bundle.ACTIVE)) == 0;
 	}
 
 	private static void stopFramework(Framework framework) {

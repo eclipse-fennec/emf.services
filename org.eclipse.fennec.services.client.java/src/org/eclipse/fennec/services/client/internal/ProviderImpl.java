@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -60,6 +61,8 @@ final class ProviderImpl implements DdsrProvider {
 		return List.copyOf(registrations);
 	}
 
+	private final BooleanSupplier stopping;
+
 	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup) {
 		this(implementations, lookup, 0);
 	}
@@ -70,6 +73,13 @@ final class ProviderImpl implements DdsrProvider {
 
 	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup, BrokerCatalog catalog,
 			long heartbeatSeconds) {
+		this(implementations, lookup, catalog, heartbeatSeconds, () -> false);
+	}
+
+	/** @param stopping whether the framework is going down */
+	ProviderImpl(BrokerImplementations implementations, BrokerLookup lookup, BrokerCatalog catalog,
+			long heartbeatSeconds, BooleanSupplier stopping) {
+		this.stopping = stopping;
 		this.implementations = implementations;
 		this.lookup = lookup;
 		this.catalog = catalog;
@@ -83,6 +93,9 @@ final class ProviderImpl implements DdsrProvider {
 		}
 		if (implementation.eContainer() != self) {
 			throw new DdsrException("implementation must be contained in provider.implementations");
+		}
+		if (stopping.getAsBoolean()) {
+			throw new DdsrException("the framework is stopping, nothing is announced any more");
 		}
 		for (RegistrationImpl earlier : registrations) {
 			if (earlier.isWithdrawing() && sameIdentity(earlier, self, implementation)) {

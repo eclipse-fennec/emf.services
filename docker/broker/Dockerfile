@@ -18,7 +18,7 @@ ARG DATA_DIR=${APP_HOME}/data
 ARG TMPDIR=/tmp/services
 ARG BROKER_JAR=${APP_HOME}/broker.jar
 
-FROM eclipse-temurin:21-jre-alpine AS builder
+FROM eclipse-temurin:25-jre-alpine AS builder
 
 ARG APP_HOME
 ARG DATA_DIR

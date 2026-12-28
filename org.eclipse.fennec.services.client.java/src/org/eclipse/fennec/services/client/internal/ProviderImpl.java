@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
@@ -55,6 +57,9 @@ final class ProviderImpl implements DdsrProvider {
 	private final long heartbeatSeconds;
 	/** Every handle this provider issued and has not seen withdrawn — the heartbeat's work list (#52). */
 	private final List<RegistrationImpl> registrations = new CopyOnWriteArrayList<>();
+
+	/** The implementations whose lookup failed and was reported, until one works again. */
+	private final Set<String> unreferenced = ConcurrentHashMap.newKeySet();
 
 	/** What this runtime published, for the runtime service (#126). */
 	List<RegistrationImpl> published() {
@@ -447,13 +452,19 @@ final class ProviderImpl implements DdsrProvider {
 			for (ServiceReference candidate : refs) {
 				if (candidate.getProvider() != null && self.getName() != null
 						&& self.getName().equals(candidate.getProvider().getName()) && isOf(candidate, impl)) {
+					unreferenced.remove(String.valueOf(impl.getImplementationId()));
 					return candidate;
 				}
 			}
 			return null;
 		} catch (Exception unanswered) {
-			LOG.log(Level.FINE, "[DDSR-Client] the reference of '" + impl.getImplementationId()
-					+ "' is still unknown", unanswered);
+			// Said once: without the reference there is no heartbeat, and the
+			// broker takes a provider away that promised one and is not heard.
+			boolean first = unreferenced.add(String.valueOf(impl.getImplementationId()));
+			LOG.log(first ? Level.WARNING : Level.FINE, () -> "[DDSR-Client] '" + impl.getImplementationId()
+					+ "' cannot be looked up at the broker, so no heartbeat is sent for it and the broker takes it "
+					+ "away after two missed ones. A provider needs the role service-consumer as well. The broker said: "
+					+ unanswered.getMessage());
 			return null;
 		}
 	}

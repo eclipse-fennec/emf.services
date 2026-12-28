@@ -21,6 +21,10 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.eclipse.fennec.services.ConsumerCapability;
 import org.eclipse.fennec.services.Diagnostic;
@@ -35,6 +39,7 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerImplementations;
 import org.eclipse.fennec.services.broker.core.BrokerLookup;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.client.Registration;
 import org.junit.jupiter.api.Test;
 
@@ -94,7 +99,7 @@ class ProviderImplHeartbeatTest {
 	}
 
 	/** Lists the one reference the broker currently holds for the provider — none when {@code held} is null. */
-	private static final class FakeLookup implements BrokerLookup {
+	private static class FakeLookup implements BrokerLookup {
 
 		String held;
 		private final ServiceProvider provider;
@@ -147,6 +152,51 @@ class ProviderImplHeartbeatTest {
 		assertThat(owner.heartbeatAll(30)).isEqualTo(1);
 		assertThat(broker.heartbeats).containsExactly("ref-1");
 		assertThat(broker.intervals).containsExactly(30L);
+	}
+
+	@Test
+	void aProviderThatMayNotLookItselfUpIsToldOnceWhatComesOfIt() {
+		ServiceProvider provider = provider("payments-java");
+		FakeImplementations broker = new FakeImplementations();
+		FakeLookup lookup = new FakeLookup(provider) {
+			@Override
+			public List<ServiceReference> getServiceReferences(String interfaceName, String filter,
+					ConsumerCapability capability) {
+				throw new DdsrException("getServiceReferences needs service-consumer");
+			}
+		};
+		broker.lookup = lookup;
+		List<LogRecord> said = new ArrayList<>();
+		Handler listening = new Handler() {
+			@Override
+			public void publish(LogRecord line) {
+				if (line.getLevel() == Level.WARNING) {
+					said.add(line);
+				}
+			}
+
+			@Override
+			public void flush() {
+			}
+
+			@Override
+			public void close() {
+			}
+		};
+		Logger log = Logger.getLogger(ProviderImpl.class.getName());
+		log.addHandler(listening);
+		try {
+			ProviderImpl owner = new ProviderImpl(broker, lookup, 30);
+			owner.publish(provider, implementation(provider));
+			owner.heartbeatAll(30);
+			owner.heartbeatAll(30);
+		} finally {
+			log.removeHandler(listening);
+		}
+
+		assertThat(broker.heartbeats).isEmpty();
+		assertThat(said).singleElement().extracting(LogRecord::getMessage).asString()
+				.contains("no heartbeat", "service-consumer");
 	}
 
 	@Test

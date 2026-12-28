@@ -46,8 +46,10 @@ Every caller of the broker needs one of these. The names are fixed.
 | `tags-consumer` | read the registry under a tag, through the facade | applications that may see only a part |
 
 - **A node that offers needs both** `service-provider` and `service-consumer`:
-  when it restarts, it looks up what it had registered. So does every node of an
-  RSA role.
+  when it restarts, it looks up what it had registered, and it learns the
+  reference it sends its heartbeats for the same way. So does every node of an
+  RSA role. With `service-provider` alone it is registered, sends no heartbeat, and
+  is taken away after two missed ones; the log of the provider says so.
 - `service-admin` does not contain the others. It is common to let it contain
   `condition-admin` in the identity provider; the broker itself does not.
 - Nothing contains `condition-reporter`. Whose report counts is also said by the

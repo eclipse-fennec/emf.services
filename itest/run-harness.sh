@@ -619,12 +619,16 @@ require_port_free 9093
 rm -f "$WORK/broker-open.in" && mkfifo "$WORK/broker-open.in"
 exec {OPEN_CONSOLE}<>"$WORK/broker-open.in"
 (cd "$WORK" && mkdir -p broker-open && cd broker-open \
-  && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$OPEN_URL" \
+  && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_HTTP_HOST=127.0.0.1 DDSR_PUBLIC_URL="$OPEN_URL" \
        java -jar "$BROKER_JAR") <"$WORK/broker-open.in" >"$WORK/broker-open.log" 2>&1 &
 OPEN_PID=$!
 PIDS+=("$OPEN_PID")
 wait_for_url "$OPEN_URL/catalog" 60
 wait_for_broker_contracts "$OPEN_URL"
+# Open means open to whoever reaches it, so it has to stay where it is told.
+if curl -s -m 5 -o /dev/null "http://127.0.0.2:8897/ddsr/rest/catalog"; then
+  echo "SCENARIO N FAILED: a broker bound to 127.0.0.1 answers on another address"; exit 1
+fi
 (cd "$TS/examples/payment" \
   && exec env -u DDSR_OAUTH_TOKEN_URI BROKER_URL="$OPEN_URL" SERVICE_URL="http://localhost:9093/payments" \
        node --import tsx provider.ts) >"$WORK/provider-open.log" 2>&1 &
@@ -670,7 +674,7 @@ kill -0 "$OPEN_STREAM_PID" 2>/dev/null \
 kill "$OPEN_STREAM_PID" "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
 wait "$OPEN_STREAM_PID" "$OPEN_PROVIDER_PID" "$OPEN_PID" 2>/dev/null || true
 exec {OPEN_CONSOLE}>&-
-echo "Scenario N OK: no token anywhere — published, and listed to a caller without one; an open event stream held nothing up"
+echo "Scenario N OK: bound to one address; no token anywhere — published, and listed to a caller without one; an open event stream held nothing up"
 
 # ============================================================ Scenario W
 log "Scenario W: tags beside the broker"

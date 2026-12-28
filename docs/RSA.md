@@ -618,7 +618,8 @@ Not every interface somebody waits for can be somebody else's service.
 Interfaces of the platform (`org.osgi`, `org.eclipse.emf`, `jakarta`,
 `javax` and the like) and of this project's own parts
 (`org.eclipse.fennec.services`, `…conditions`, `…tags`) are never looked
-up at the broker and never imported from a description. What remains are
+up at the broker and never imported from a description; the log says so per
+interface at FINE. What remains are
 the interfaces of applications, the examples, and
 `org.eclipse.fennec.conditions.client.api`. The references to services
 that check a caller or hold a credential refuse an imported service on

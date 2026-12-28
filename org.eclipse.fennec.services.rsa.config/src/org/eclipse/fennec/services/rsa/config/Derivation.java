@@ -119,7 +119,7 @@ public final class Derivation {
 		if (settings.manageHttp() && settings.servesOverRest()) {
 			plan.add(DerivedConfiguration.ofFactory(FELIX_HTTP_FACTORY, settings.httpId(), Map.of(
 					"org.osgi.service.http.port", String.valueOf(settings.httpPort()),
-					"org.osgi.service.http.host", settings.httpHost(),
+					"org.apache.felix.http.host", settings.httpHost(),
 					"org.apache.felix.http.context_path", settings.effectiveContextPath(),
 					"org.apache.felix.http.name", settings.registryName() + " HTTP",
 					"org.apache.felix.http.runtime.init.id", settings.httpId())));

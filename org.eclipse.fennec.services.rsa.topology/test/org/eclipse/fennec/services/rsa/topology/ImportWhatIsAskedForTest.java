@@ -209,10 +209,12 @@ class ImportWhatIsAskedForTest {
 		RecordingDiscovery discovery = new RecordingDiscovery();
 		new ImportWhatIsAskedFor().with(new IdleAdmin(), discovery).added(List.of(
 				listenerFor("(objectClass=com.acme.Thing)"),
+				listenerFor("(objectClass=org.gecko.weather.Forecast)"),
+				listenerFor("(objectClass=org.gecko.messaging.api.MessagingService)"),
 				listenerFor("(objectClass=org.eclipse.fennec.services.examples.rsa.api.Greeter)"),
 				listenerFor("(objectClass=org.eclipse.fennec.conditions.client.api.Conditions)")));
 
-		assertThat(discovery.watched).containsExactlyInAnyOrder("Thing", "Greeter", "Conditions");
+		assertThat(discovery.watched).containsExactlyInAnyOrder("Thing", "Forecast", "Greeter", "Conditions");
 	}
 
 	@Test

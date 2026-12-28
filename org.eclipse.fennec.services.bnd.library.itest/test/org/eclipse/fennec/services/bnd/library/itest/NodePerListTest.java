@@ -16,6 +16,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -36,6 +39,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -128,6 +132,41 @@ class NodePerListTest {
 	@ParameterizedTest
 	@MethodSource("nodes")
 	void aNodeOfThisListComesUp(Node node) throws Exception {
+		running(node, () -> { });
+	}
+
+	/** The name of the setting is Felix' own, and an unknown one is ignored: the node is then open to the network. */
+	@Test
+	void aNodeListensWhereItIsToldAndNowhereElse() throws Exception {
+		int port;
+		try (ServerSocket free = new ServerSocket(0)) {
+			port = free.getLocalPort();
+		}
+		Map<String, Object> role = new Hashtable<>(role("fennec.rest").get(OURS + "rsa.provider"));
+		role.put("http.port", String.valueOf(port));
+		role.put("http.host", "127.0.0.1");
+		running(new Node("bound", List.of("client", "rsa"), true, Map.of(OURS + "rsa.provider", role), List.of(ADMIN)),
+				() -> {
+					assertThat(within(10, () -> listens("127.0.0.1", port))).as("where it is told").isTrue();
+					assertThat(listens("127.0.0.2", port)).as("on another address of this machine").isFalse();
+				});
+	}
+
+	private static boolean listens(String host, int port) {
+		try (Socket socket = new Socket()) {
+			socket.connect(new InetSocketAddress(host, port), 1000);
+			return true;
+		} catch (IOException refused) {
+			return false;
+		}
+	}
+
+	private interface Check {
+		void run() throws Exception;
+	}
+
+	/** Starts the node, waits for what it offers, looks at it, and stops it. */
+	private void running(Node node, Check check) throws Exception {
 		Set<String> names = new LinkedHashSet<>(container("base"));
 		names.addAll(container("client"));
 		if (node.serves()) {
@@ -153,6 +192,7 @@ class NodePerListTest {
 				boolean there = within(10, () -> offered(context, offer));
 				assertThat(there).as("a service %s; waiting: %s", offer, there ? "" : waiting(context)).isTrue();
 			}
+			check.run();
 		} finally {
 			framework.stop();
 			framework.waitForStop(20_000);

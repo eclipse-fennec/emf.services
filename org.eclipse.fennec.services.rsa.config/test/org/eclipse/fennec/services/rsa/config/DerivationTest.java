@@ -57,6 +57,7 @@ class DerivationTest {
 				.containsEntry("public.url", "http://localhost:9095/services");
 		assertThat(byLabel(plan, "org.apache.felix.http~ddsrHttp").properties())
 				.containsEntry("org.osgi.service.http.port", "9095")
+				.containsEntry("org.apache.felix.http.host", "0.0.0.0")
 				.containsEntry("org.apache.felix.http.context_path", "services");
 	}
 

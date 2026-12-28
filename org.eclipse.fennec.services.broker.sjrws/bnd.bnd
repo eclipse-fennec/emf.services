@@ -1,0 +1,19 @@
+# The broker with SJRWS in place of Jersey, on Java 25: broker-sjrws.bndrun,
+# and what only it needs. For trying out; nothing here is published.
+-maven-release: local
+
+-sub: *.bnd
+
+# Built before the launch is exported.
+-dependson: org.eclipse.fennec.services.broker.rest
+
+# For the ranges of what the wrapped client imports.
+-library: enableEMF
+-buildpath: \
+	org.osgi.service.component.annotations;version=latest,\
+	org.eclipse.fennec.emf.osgi.api;version=latest,\
+	org.eclipse.fennec.model.atlas.scope.api;version=latest,\
+	org.eclipse.fennec.model.atlas.action.api;version=latest,\
+	org.eclipse.fennec.model.atlas.rest.client.api;version=latest,\
+	tools.jackson.core.jackson-databind;version=latest,\
+	jakarta.ws.rs-api;version=latest

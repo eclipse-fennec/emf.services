@@ -17,6 +17,11 @@ ARG APP_HOME=/opt/services
 ARG DATA_DIR=${APP_HOME}/data
 ARG TMPDIR=/tmp/services
 ARG BROKER_JAR=${APP_HOME}/broker.jar
+# The broker with SJRWS on Java 25 is the same image with two things changed:
+#   podman build --build-arg JAR=broker-sjrws.jar \
+#     --build-arg JAVA_IMAGE=gcr.io/distroless/java25-debian13:nonroot docker/broker/
+ARG JAR=broker.jar
+ARG JAVA_IMAGE=gcr.io/distroless/java21-debian12:nonroot
 
 FROM eclipse-temurin:21-jre-alpine AS builder
 
@@ -24,6 +29,7 @@ ARG APP_HOME
 ARG DATA_DIR
 ARG TMPDIR
 ARG BROKER_JAR
+ARG JAR
 
 # 65532 = the `nonroot` user of the distroless base. The data dir has to
 # be writable by it: the broker persists its registry synchronously
@@ -34,11 +40,11 @@ RUN set -eux; \
     chown -R 65532:65532 "${APP_HOME}" "${TMPDIR}"; \
     chmod -R u+rwX,go-rwx "${DATA_DIR}" "${TMPDIR}"
 
-COPY content/broker.jar "${BROKER_JAR}"
+COPY content/${JAR} "${BROKER_JAR}"
 
 RUN chown -R 65532:65532 "${APP_HOME}"
 
-FROM gcr.io/distroless/java21-debian12:nonroot
+FROM ${JAVA_IMAGE}
 
 ARG APP_HOME
 ARG DATA_DIR

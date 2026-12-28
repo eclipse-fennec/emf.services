@@ -230,6 +230,7 @@ drain in scenario G.
 ./itest/run-harness.sh          # host processes: A + B + F + G + H + T + N (podman only for Keycloak)
 ./itest/run-harness-podman.sh   # containers (podman, --network=host): A + B + C + D + E + I + R + S + K + J + U + Q + F + G + H
 HARNESS_AUTH=none ./itest/run-harness.sh   # open broker, no Keycloak, no podman
+HARNESS_BROKER=sjrws JAVA_25_HOME=/path/to/jdk-25 ./itest/run-harness.sh   # the broker with SJRWS
 ```
 
 Both run the broker **secured** by default: Keycloak

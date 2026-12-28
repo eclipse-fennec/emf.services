@@ -314,6 +314,29 @@ podman build -t emf.services/broker:local docker/broker/
 is the same layout the CI container job assembles — so a local build and
 a CI build read the same `Dockerfile` with the same context.
 
+### The image with SJRWS on Java 25
+
+The same broker can serve REST with
+[SJRWS](https://github.com/geckoprojects-org/sjrws) instead of Jersey. This image is
+for trying it out and is **not published**; build it yourself:
+
+```bash
+./gradlew :org.eclipse.fennec.services.broker.sjrws:export.broker-sjrws
+./gradlew :docker:broker:prepareDocker
+podman build -t emf.services/broker:sjrws \
+  --build-arg JAR=broker-sjrws.jar \
+  --build-arg JAVA_IMAGE=gcr.io/distroless/java25-debian13:nonroot \
+  docker/broker/
+```
+
+Our bundles, the environment variables and the data directory are the same, so
+you can change the image in both directions. The launch is
+`broker-sjrws.bndrun`; it takes `broker.bndrun` and replaces only the REST
+implementation. It includes the client of the Model Atlas. The published
+client accepts Jakarta REST 3.1 only, so the build repackages it with a wider
+range; the code is unchanged. CI runs the host harness against this broker,
+too (`HARNESS_BROKER=sjrws`).
+
 ## The CI pipeline
 
 ```

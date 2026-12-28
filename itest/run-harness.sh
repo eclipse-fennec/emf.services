@@ -113,12 +113,12 @@ wait_for_line() { # file pattern timeout_s
 # Starts a jar in the background; the pid lands in LAST_PID. Deliberately
 # NOT $(command substitution): that would fork a subshell and the PIDS
 # bookkeeping (and thus the cleanup trap) would silently lose the child.
-start_jar() { # name jar workdir
+start_jar() { # name jar workdir [java]
   local name="$1" jar="$2" dir="$3"
   mkdir -p "$dir"
   # --nointeractive: without a TTY the gogo shell would otherwise stop
   # the framework right after startup.
-  (cd "$dir" && exec java -Dgosh.args=--nointeractive -jar "$jar") >"$WORK/$name.log" 2>&1 &
+  (cd "$dir" && exec "${4:-java}" -Dgosh.args=--nointeractive -jar "$jar") >"$WORK/$name.log" 2>&1 &
   LAST_PID=$!
   PIDS+=("$LAST_PID")
 }
@@ -161,6 +161,21 @@ if secured; then
 fi
 echo "java: $(java -version 2>&1 | head -1)"
 echo "auth: $HARNESS_AUTH"
+# HARNESS_BROKER=sjrws runs every scenario against the broker with SJRWS in
+# place of Jersey. It needs Java 25, everything else stays on the Java above.
+HARNESS_BROKER="${HARNESS_BROKER:-jersey}"
+case "$HARNESS_BROKER" in
+  jersey)
+    BROKER_JAVA=java
+    BROKER_EXPORT=:org.eclipse.fennec.services.broker.rest:export.broker
+    BROKER_JAR="$ROOT/org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar" ;;
+  sjrws)
+    BROKER_JAVA="${JAVA_25_HOME:?HARNESS_BROKER=sjrws needs JAVA_25_HOME, the home of a Java 25}/bin/java"
+    BROKER_EXPORT=:org.eclipse.fennec.services.broker.sjrws:export.broker-sjrws
+    BROKER_JAR="$ROOT/org.eclipse.fennec.services.broker.sjrws/generated/distributions/executable/broker-sjrws.jar" ;;
+  *) echo "HARNESS_BROKER is jersey or sjrws, not '$HARNESS_BROKER'" >&2; exit 1 ;;
+esac
+echo "broker: $HARNESS_BROKER, $("$BROKER_JAVA" -version 2>&1 | head -1)"
 echo "node: $(node --version), pnpm: $(corepack pnpm --version)"
 
 # ---------------------------------------------------------------- build
@@ -170,19 +185,18 @@ mkdir -p "$WORK"
 # The bnd export task embeds dependency bundles but its Gradle
 # up-to-date check does not track them — delete the outputs so the
 # export always re-runs against fresh workspace bundles.
-rm -f "$ROOT"/org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar \
+rm -f "$BROKER_JAR" \
       "$ROOT"/org.eclipse.fennec.services.examples.payment/generated/distributions/executable/payment-provider.jar \
       "$ROOT"/org.eclipse.fennec.services.client.java/generated/distributions/executable/client.jar \
       "$ROOT"/org.eclipse.fennec.services.examples.rsa/generated/distributions/executable/rsa-example.jar \
       "$ROOT"/org.eclipse.fennec.services.examples.rsa.consumer/generated/distributions/executable/rsa-consumer.jar
 (cd "$ROOT" && ./gradlew build \
-  :org.eclipse.fennec.services.broker.rest:export.broker \
+  "$BROKER_EXPORT" \
   :org.eclipse.fennec.services.examples.payment:export.payment-provider \
   :org.eclipse.fennec.services.client.java:export.client \
   :org.eclipse.fennec.services.examples.rsa:export.rsa-example \
   :org.eclipse.fennec.services.examples.rsa.consumer:export.rsa-consumer) >"$WORK/gradle.log" 2>&1 \
   || { tail -30 "$WORK/gradle.log"; exit 1; }
-BROKER_JAR="$ROOT/org.eclipse.fennec.services.broker.rest/generated/distributions/executable/broker.jar"
 PROVIDER_JAR="$ROOT/org.eclipse.fennec.services.examples.payment/generated/distributions/executable/payment-provider.jar"
 CLIENT_JAR="$ROOT/org.eclipse.fennec.services.client.java/generated/distributions/executable/client.jar"
 RSA_EXPORT_JAR="$ROOT/org.eclipse.fennec.services.examples.rsa/generated/distributions/executable/rsa-example.jar"
@@ -202,7 +216,7 @@ log "starting broker"
 require_port_free 8887
 require_port_free 9091
 require_port_free 9090
-as_broker start_jar broker "$BROKER_JAR" "$WORK/broker"
+as_broker start_jar broker "$BROKER_JAR" "$WORK/broker" "$BROKER_JAVA"
 BROKER_PID=$LAST_PID
 wait_for_url "$BROKER_URL/catalog" 60
 wait_for_broker_contracts
@@ -620,7 +634,7 @@ rm -f "$WORK/broker-open.in" && mkfifo "$WORK/broker-open.in"
 exec {OPEN_CONSOLE}<>"$WORK/broker-open.in"
 (cd "$WORK" && mkdir -p broker-open && cd broker-open \
   && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_HTTP_HOST=127.0.0.1 DDSR_PUBLIC_URL="$OPEN_URL" \
-       java -jar "$BROKER_JAR") <"$WORK/broker-open.in" >"$WORK/broker-open.log" 2>&1 &
+       "$BROKER_JAVA" -jar "$BROKER_JAR") <"$WORK/broker-open.in" >"$WORK/broker-open.log" 2>&1 &
 OPEN_PID=$!
 PIDS+=("$OPEN_PID")
 wait_for_url "$OPEN_URL/catalog" 60
@@ -720,7 +734,7 @@ require_port_free 9093
 start_tags_broker() { # log
   (cd "$WORK" && mkdir -p broker-tags && cd broker-tags \
     && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$TAGS_URL" \
-         java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/$1.log" 2>&1 &
+         "$BROKER_JAVA" -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/$1.log" 2>&1 &
   TAGS_BROKER_PID=$!
   PIDS+=("$TAGS_BROKER_PID")
   wait_for_url "$TAGS_URL/catalog" 60
@@ -912,7 +926,7 @@ require_port_free 9093
 start_co_broker() { # log
   (cd "$WORK" && mkdir -p broker-co && cd broker-co \
     && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$CO_URL" \
-         java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/$1.log" 2>&1 &
+         "$BROKER_JAVA" -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/$1.log" 2>&1 &
   CO_BROKER_PID=$!
   PIDS+=("$CO_BROKER_PID")
   wait_for_url "$CO_URL/catalog" 60
@@ -1109,7 +1123,7 @@ require_port_free 9091
 require_port_free 9095
 (cd "$WORK" && rm -rf broker-x && mkdir -p broker-x && cd broker-x \
   && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8897 DDSR_PUBLIC_URL="$X_URL" \
-       java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-x.log" 2>&1 &
+       "$BROKER_JAVA" -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-x.log" 2>&1 &
 X_BROKER_PID=$!
 PIDS+=("$X_BROKER_PID")
 wait_for_url "$X_URL/catalog" 60
@@ -1292,7 +1306,7 @@ if command -v podman >/dev/null 2>&1; then
   (cd "$WORK" && mkdir -p broker-atlas && cd broker-atlas \
     && exec env -u DDSR_AUTH_MODE -u DDSR_JWT_ISSUER DDSR_HTTP_PORT=8896 DDSR_PUBLIC_URL="$ATLAS_BROKER_URL" \
          DDSR_MODELS=atlas DDSR_MODELS_STRICT=true DDSR_MODELS_ATLAS_URI="$ATLAS_URL" DDSR_MODELS_ATLAS_SCOPE=fennec \
-         java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-atlas.log" 2>&1 &
+         "$BROKER_JAVA" -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-atlas.log" 2>&1 &
   ATLAS_BROKER_PID=$!
   PIDS+=("$ATLAS_BROKER_PID")
   wait_for_url "$ATLAS_BROKER_URL/catalog" 60
@@ -1378,7 +1392,7 @@ require_port_free 8899
        DDSR_HTTPS_CLIENT_CERTIFICATE=needs DDSR_MTLS_TRUSTED_ISSUERS="CN=Fennec Harness CA,O=Fennec" \
        DDSR_MTLS_ROLES="java-client=service-consumer,service-provider|payment-java=service-provider,service-consumer|rsa-example=service-provider,service-consumer|rsa-example-consumer=service-consumer|ts-provider=service-provider,service-consumer|ts-ledger=service-provider,service-consumer|harness=service-admin" \
        DDSR_MTLS_GATEWAY_HEADER=X-Client-Cert DDSR_MTLS_GATEWAY_ADDRESSES=127.0.0.1 \
-       java -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-mtls.log" 2>&1 &
+       "$BROKER_JAVA" -Dgosh.args=--nointeractive -jar "$BROKER_JAR") >"$WORK/broker-mtls.log" 2>&1 &
 MTLS_PID=$!
 PIDS+=("$MTLS_PID")
 as_certificate() { # holder curl-args...

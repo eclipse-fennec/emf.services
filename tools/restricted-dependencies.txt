@@ -11,3 +11,10 @@ org.geckoprojects.messaging/org.gecko.messaging.mqtt
 org.geckoprojects.messaging/org.gecko.messaging.mqtt3
 org.geckoprojects.paho/org.eclipse.paho.client.mqttv3
 org.geckoprojects.paho/org.eclipse.paho.mqttv5.client
+# Only in the launch broker-sjrws, which is not published.
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.client
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.client.apache
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.common
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.server
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.server.servlet
+org.geckoprojects.sjrws/org.eclipse.osgitech.sjrws.whiteboard

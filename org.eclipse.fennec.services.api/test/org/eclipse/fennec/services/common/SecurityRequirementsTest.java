@@ -110,4 +110,15 @@ class SecurityRequirementsTest {
 		requirement.getScopes().addAll(List.of(scopes));
 		return requirement;
 	}
+
+	@Test
+	void oneGuardedOperationMakesAContractAGuardedOne() {
+		ServiceInterface contract = contract(null);
+		operation(contract, "ping", requirement(false));
+		assertThat(SecurityRequirements.demandsAuthentication(contract)).isFalse();
+
+		operation(contract, "charge", requirement(true, "payment-writer"));
+		assertThat(SecurityRequirements.demandsAuthentication(contract)).isTrue();
+		assertThat(SecurityRequirements.demandsAuthentication((ServiceInterface) null)).isFalse();
+	}
 }

@@ -242,4 +242,20 @@ class NimbusJwtVerifierTest {
 		when(config.clock_skew_seconds()).thenReturn(5);
 		return config;
 	}
+
+	@Test
+	void anExpiredTokenIsAcceptedForTheClockSkewAndNoLonger() throws Exception {
+		verifier.init(tokens.keys(), TestTokens.ISSUER, Set.of(TestTokens.AUDIENCE), "scope", 30);
+		long now = System.currentTimeMillis();
+
+		assertThat(verifier.verify(expiring(now - 5_000)).subject()).isEqualTo("node");
+		assertThatThrownBy(() -> verifier.verify(expiring(now - 45_000))).isInstanceOf(TokenRejectedException.class);
+
+		verifier.init(tokens.keys(), TestTokens.ISSUER, Set.of(TestTokens.AUDIENCE), "scope", 0);
+		assertThatThrownBy(() -> verifier.verify(expiring(now - 5_000))).isInstanceOf(TokenRejectedException.class);
+	}
+
+	private String expiring(long at) throws JOSEException {
+		return tokens.token(tokens.key, "node", null, null, new Date(at), TestTokens.ISSUER, TestTokens.AUDIENCE);
+	}
 }

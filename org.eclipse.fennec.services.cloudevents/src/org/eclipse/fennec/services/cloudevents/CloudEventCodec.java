@@ -31,7 +31,6 @@ import java.util.function.UnaryOperator;
 
 import io.cloudevents.model.ce.CloudEvent;
 import io.cloudevents.model.ce.CloudEventsFactory;
-import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
@@ -185,7 +184,9 @@ public final class CloudEventCodec {
 		JsonObject json;
 		try (JsonReader reader = json().createReader(new ByteArrayInputStream(payload))) {
 			json = reader.readObject();
-		} catch (JsonException | IllegalStateException | ClassCastException malformed) {
+		} catch (RuntimeException malformed) {
+			// Any: the parser refuses a document that nests too deep with a
+			// plain RuntimeException.
 			throw new CloudEventException("not a JSON object: " + malformed.getMessage(), malformed);
 		}
 		CloudEvent envelope = CloudEventsFactory.eINSTANCE.createCloudEvent();
@@ -239,7 +240,7 @@ public final class CloudEventCodec {
 	private static JsonValue jsonValue(byte[] data) {
 		try (JsonReader reader = json().createReader(new ByteArrayInputStream(data))) {
 			return reader.readValue();
-		} catch (JsonException | IllegalStateException notJson) {
+		} catch (RuntimeException notJson) {
 			throw new CloudEventException("the data is declared JSON and is not: " + notJson.getMessage(),
 					notJson);
 		}
@@ -259,7 +260,7 @@ public final class CloudEventCodec {
 			try (JsonReader reader = json().createReader(new StringReader(content))) {
 				reader.readValue();
 				return content.getBytes(StandardCharsets.UTF_8);
-			} catch (JsonException | IllegalStateException justAString) {
+			} catch (RuntimeException justAString) {
 				// Falls through: it only looked like a document.
 			}
 		}

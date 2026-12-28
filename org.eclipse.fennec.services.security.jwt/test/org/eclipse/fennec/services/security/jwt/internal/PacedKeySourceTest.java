@@ -112,4 +112,36 @@ class PacedKeySourceTest {
 	private void pass(Duration time) {
 		nanos += time.toNanos();
 	}
+
+	@Test
+	void aCallerLearnsWhenToAskAgain() throws Exception {
+		assertThatThrownBy(() -> verifier.verify(tokens.token("node", null, null)))
+				.isInstanceOfSatisfying(KeysUnavailableException.class,
+						unavailable -> assertThat(unavailable.retryAfter()).isPositive());
+	}
+
+	@Test
+	void theWindowBeginsWithItsFirstFetch() throws Exception {
+		reachable = true;
+		String forged = tokens.token(tokens.otherKey, "node", null, null,
+				new Date(System.currentTimeMillis() + 60_000), TestTokens.ISSUER, TestTokens.AUDIENCE);
+		refused(forged);
+		int first = asked;
+		assertThat(first).isEqualTo(PacedKeySource.FETCHES);
+
+		pass(PacedKeySource.WINDOW.minusSeconds(1));
+		refused(forged);
+		assertThat(asked).as("still the same window").isEqualTo(first);
+
+		pass(Duration.ofSeconds(1));
+		refused(forged);
+		assertThat(asked).as("a window of its own, with as many fetches").isEqualTo(2 * PacedKeySource.FETCHES);
+	}
+
+	/** Often enough to use up whatever fetches are left. */
+	private void refused(String forged) {
+		for (int i = 0; i < 5; i++) {
+			assertThatThrownBy(() -> verifier.verify(forged)).isInstanceOf(TokenRejectedException.class);
+		}
+	}
 }

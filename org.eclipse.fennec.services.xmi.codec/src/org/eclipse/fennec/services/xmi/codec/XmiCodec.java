@@ -321,7 +321,13 @@ public final class XmiCodec {
 			// Settles what a registered package or the document itself
 			// answers. Any other reference stays a proxy — which is the
 			// state the broker's rewiring logic expects.
-			resolveKnown(res);
+			try {
+				resolveKnown(res);
+			} catch (ClassCastException | ArrayStoreException unfit) {
+				LOG.warning(() -> "rejected wire body: a reference to an object of another type");
+				throw new XmiCodecException(XmiCodecException.Reason.MALFORMED,
+						"malformed or unacceptable request body");
+			}
 			List<EObject> roots = new ArrayList<>(res.getContents());
 			res.getContents().clear();
 			return new XmiBundle(roots);

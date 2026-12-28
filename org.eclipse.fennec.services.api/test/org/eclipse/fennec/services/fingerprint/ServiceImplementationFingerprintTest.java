@@ -395,4 +395,41 @@ class ServiceImplementationFingerprintTest {
 		assertThat(ServiceImplementationFingerprint.fingerprint(null)).isNull();
 		assertThat(ServiceImplementationFingerprint.canonicalForm(null)).isNull();
 	}
+
+	@Test
+	void theOrderInWhichBindingsAreListedDoesNotMatter() throws Exception {
+		String oneWay = ServiceImplementationFingerprint.canonicalForm(bound(List.of("amount", "currency")));
+
+		assertThat(ServiceImplementationFingerprint.canonicalForm(bound(List.of("currency", "amount"))))
+				.isEqualTo(oneWay);
+		assertThat(oneWay.lines().map(String::strip).filter(line -> line.startsWith("pb|") || line.startsWith("xb|")))
+				.containsExactly("pb|amount|binding=QUERY|wireName=amount", "pb|currency|binding=QUERY|wireName=currency",
+						"xb|amount|status=409", "xb|currency|status=409");
+	}
+
+	/** One operation whose parameters and errors of these names are bound in this order. */
+	private static ServiceImplementation bound(List<String> names) {
+		ServiceImplementation implementation = ServicesFactory.eINSTANCE.createServiceImplementation();
+		implementation.setImplementationId("fixture:bound:1");
+		RestFlavor flavor = ServicesFactory.eINSTANCE.createRestFlavor();
+		RestOperationFlavor operation = ServicesFactory.eINSTANCE.createRestOperationFlavor();
+		flavor.getOperationFlavors().add(operation);
+		implementation.getFlavors().add(flavor);
+		for (String name : names) {
+			Parameter parameter = ServicesFactory.eINSTANCE.createParameter();
+			parameter.setName(name);
+			RestParameterBinding placed = ServicesFactory.eINSTANCE.createRestParameterBinding();
+			placed.setParameter(parameter);
+			placed.setBinding(ParameterBinding.QUERY);
+			placed.setWireName(name);
+			operation.getParameterBindings().add(placed);
+			ServiceException declared = ServicesFactory.eINSTANCE.createServiceException();
+			declared.setName(name);
+			RestExceptionBinding answered = ServicesFactory.eINSTANCE.createRestExceptionBinding();
+			answered.setException(declared);
+			answered.setStatus(409);
+			operation.getExceptionBindings().add(answered);
+		}
+		return implementation;
+	}
 }

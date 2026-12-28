@@ -216,6 +216,9 @@ and a configured verifier (`org.eclipse.fennec.services.security.jwt`).
 - An annotation at the method replaces the one at the interface.
 - Annotations of an inherited interface count. If two contradict each other, the
   export is refused.
+- **`@PermitAll` lets calls without a token in, not calls with a bad one.** An expired token or
+  one for another receiver is refused with `401` for every operation. A client that does not
+  renew its token therefore loses the open operations too.
 - `@DenyAll` is refused; leave the method out of the interface.
 - Required roles are part of the contract. Changing one changes its fingerprint.
 

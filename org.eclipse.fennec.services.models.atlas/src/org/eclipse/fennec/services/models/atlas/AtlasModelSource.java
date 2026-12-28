@@ -78,10 +78,10 @@ public final class AtlasModelSource implements ModelSource {
 			description = "Reads the payload models a broker's contracts pin from a Model Atlas")
 	@interface Config {
 
-		@AttributeDefinition(description = "Base URI of the atlas REST API, e.g. http://atlas:8080/atlas/rest; empty = no atlas")
+		@AttributeDefinition(required = false, description = "Base URI of the atlas REST API, e.g. http://atlas:8080/atlas/rest; empty = no atlas")
 		String base_uri() default "";
 
-		@AttributeDefinition(description = "The atlas scope the models are read from")
+		@AttributeDefinition(required = false, description = "The atlas scope the models are read from")
 		String scope() default "";
 
 		@AttributeDefinition(description = "The stage a model must have reached")

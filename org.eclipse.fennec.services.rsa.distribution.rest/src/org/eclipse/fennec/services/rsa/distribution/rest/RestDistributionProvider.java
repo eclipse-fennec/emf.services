@@ -84,18 +84,18 @@ public class RestDistributionProvider implements FlavorDistribution {
 						+ "exported contract is served under its own path below it.")
 		String public_url();
 
-		@AttributeDefinition(name = "Token issuer",
+		@AttributeDefinition(required = false, name = "Token issuer",
 				description = "The issuer of the bearer tokens this node's verifier accepts. With it, this "
 						+ "distribution promises the intent fennec.bearer and serves contracts that demand "
 						+ "authentication; without it, such contracts are not exported. Empty means none.")
 		String issuer() default "";
 
-		@AttributeDefinition(name = "Token audiences",
+		@AttributeDefinition(required = false, name = "Token audiences",
 				description = "The audiences a token for this node must carry one of — what a consumer asks "
 						+ "its identity provider for, per target.")
 		String[] audiences() default {};
 
-		@AttributeDefinition(name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
+		@AttributeDefinition(required = false, name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
 		String jwks_uri() default "";
 
 		@AttributeDefinition(name = "Scope claim",

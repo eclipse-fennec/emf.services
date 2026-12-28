@@ -77,19 +77,19 @@ public class MqttDistributionProvider extends MessagingExports {
 						+ "consumer, which reads the encoding off the announced flavor.")
 		String content_type() default "";
 
-		@AttributeDefinition(name = "Token issuer",
+		@AttributeDefinition(required = false, name = "Token issuer",
 				description = "The issuer of the bearer tokens this node's verifier accepts (#347). With it, this "
 						+ "distribution promises the intent fennec.bearer: a contract that demands a caller is "
 						+ "served with a bearer scheme, each call carries a token in its envelope and is held to "
 						+ "the operation's roles. Without it, such contracts are not exported. Empty means none.")
 		String issuer() default "";
 
-		@AttributeDefinition(name = "Token audiences",
+		@AttributeDefinition(required = false, name = "Token audiences",
 				description = "The audiences a token for this node must carry one of — what a consumer asks "
 						+ "its identity provider for.")
 		String[] audiences() default {};
 
-		@AttributeDefinition(name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
+		@AttributeDefinition(required = false, name = "JWKS URI", description = "Where the issuer's signing keys are fetched.")
 		String jwks_uri() default "";
 
 		@AttributeDefinition(name = "Scope claim",

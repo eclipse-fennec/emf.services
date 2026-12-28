@@ -242,6 +242,7 @@ A node that only consumes:
   "org.eclipse.fennec.services.rsa.consumer": {
     "broker.url": "http://localhost:8887/ddsr/rest",
     "registry.name": "my-consumer",
+    "import.interfaces": ["com.acme.api.*"],
     "consumer.id": "my-consumer"
   }
 }

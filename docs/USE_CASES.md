@@ -387,7 +387,8 @@ classpath. The first choice for Java.
 "org.eclipse.fennec.services.rsa.consumer": {
   "broker.url": "http://broker:8887/ddsr/rest",
   "registry.name": "dashboard",
-  "consumer.id": "dashboard"
+  "consumer.id": "dashboard",
+  "import.interfaces": ["com.example.Forecast"]
 }
 ```
 
@@ -396,7 +397,9 @@ classpath. The first choice for Java.
 private volatile Forecast forecast;
 ```
 
-The node looks for an interface once somebody waits for it.
+The node looks for an interface once somebody waits for it and
+`import.interfaces` names it, with its full name or with its package as
+`com.example.api.*`.
 
 **See that it works.** `[DDSR] … is wanted here — watching for Forecast`, then
 `[DDSR] imported … as [com.example.Forecast]`.
@@ -414,12 +417,15 @@ The node looks for an interface once somebody waits for it.
   a thread that Declarative Services needs. Start a thread of your own.
 - Interfaces below `org.osgi`, `jakarta`, `javax`, `org.eclipse.emf` and
   `org.eclipse.fennec.services` are never imported.
-- **Say what must stay local.** With `import.policy=promiscuous`, the default, the node
-  asks the registry for every other interface a component waits for, also for one that is
-  meant only for the inside of the application. Who offers a service of that name is asked
-  nowhere, `service-provider` is enough. A reference that has to be served from this
-  framework says so: `target = "(!(service.imported=*))"`. A node that imports nothing sets
+- **State `import.interfaces` on every node that imports.** Without it the node asks the
+  registry for every other interface a component waits for, also for one that is meant only
+  for the inside of the application, and warns of it at the start. Who offers a service of
+  that name is asked nowhere, `service-provider` is enough. A node that imports nothing sets
   `import.policy` to `manual`.
+- **An interface that is missing in the list** is never found, and only a line at FINE says
+  so. A new remote interface needs a new entry.
+- A reference that has to be served from this framework though its interface is on the list
+  says so: `target = "(!(service.imported=*))"`.
 - **After a restart a node may import itself for a moment**: the registry still has the
   registration of the run before, and to the new run it is somebody else's. A component
   that must not call itself uses the same target.

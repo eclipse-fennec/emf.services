@@ -92,6 +92,14 @@ class GuardedResource extends XMIResourceImpl {
 		atTheEnd = false;
 		try {
 			super.doLoad(in, options);
+		} catch (XmiCodecException refused) {
+			throw refused;
+		} catch (RuntimeException unfit) {
+			// EMF expects a document of its own making and answers some
+			// broken ones with whatever went wrong inside it. To a caller
+			// it is a document that cannot be read, like any other. The
+			// message may repeat a value, so only its kind is told.
+			throw unreadable(unfit);
 		} finally {
 			identified = null;
 		}
@@ -101,9 +109,15 @@ class GuardedResource extends XMIResourceImpl {
 					OutsideTypes.check(all.next());
 				} catch (IllegalArgumentException refused) {
 					throw new Resource.IOWrappedException(refused);
+				} catch (RuntimeException unfit) {
+					throw unreadable(unfit);
 				}
 			}
 		}
+	}
+
+	private static IOException unreadable(RuntimeException unfit) {
+		return new IOException("not a document of this model (" + unfit.getClass().getSimpleName() + ")");
 	}
 
 	@Override

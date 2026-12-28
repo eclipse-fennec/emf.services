@@ -260,4 +260,13 @@ class CloudEventCodecTest {
 					.as(odd).isInstanceOf(CloudEventException.class);
 		}
 	}
+
+	@Test
+	void jsonThatNestsTooDeepIsNoEnvelope() {
+		String deep = "{\"specversion\":\"1.0\",\"id\":\"1\",\"source\":\"/a\",\"type\":\"t\",\"data\":"
+				+ "[".repeat(5000) + "]".repeat(5000) + "}";
+
+		assertThatThrownBy(() -> CloudEventCodec.readStructured(deep.getBytes(StandardCharsets.UTF_8)))
+				.isInstanceOf(CloudEventException.class);
+	}
 }

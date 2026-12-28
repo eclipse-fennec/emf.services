@@ -444,4 +444,22 @@ void aRequiredEnumAttributeIsAlwaysOnTheWire() throws IOException {
 				.extracting(XmiCodecHardeningTest::reasonOf)
 				.isEqualTo(XmiCodecException.Reason.TOO_LARGE);
 	}
+
+	@Test
+	void theLimitHoldsHoweverTheBytesAreTaken() throws IOException {
+		InputStream oneByOne = WireBody.limited(new ByteArrayInputStream(new byte[9]), 8);
+		for (int i = 0; i < 8; i++) {
+			assertThat(oneByOne.read()).isZero();
+		}
+		assertThatThrownBy(oneByOne::read).isInstanceOf(XmiCodecException.class);
+
+		InputStream skipping = WireBody.limited(new ByteArrayInputStream(new byte[9]), 8);
+		assertThat(skipping.skip(8)).isEqualTo(8);
+		assertThatThrownBy(() -> skipping.skip(1)).isInstanceOf(XmiCodecException.class);
+
+		InputStream exactly = WireBody.limited(new ByteArrayInputStream(new byte[8]), 8);
+		assertThat(exactly.read(new byte[64])).isEqualTo(8);
+		assertThat(exactly.read()).as("the end is not a byte").isEqualTo(-1);
+		assertThat(exactly.read(new byte[64])).isEqualTo(-1);
+	}
 }

@@ -44,6 +44,8 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.StringListProperty;
 import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.UpdatePolicy;
+import org.eclipse.fennec.services.FloatProperty;
+import org.eclipse.fennec.services.DoubleProperty;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -635,5 +637,52 @@ class ServiceDescriptionFingerprintTest {
 		privilege.setValue("MANAGE");
 		assertThat(ServiceDescriptionFingerprint.fingerprint(lights))
 				.as("another value is another contract").isNotEqualTo(operate);
+	}
+
+	@Test
+	void theOrderInWhichErrorsAreListedDoesNotMatter() {
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(raising("Busy", "Absent")))
+				.isEqualTo(ServiceDescriptionFingerprint.canonicalForm(raising("Absent", "Busy")))
+				.contains("    x|Absent\n    x|Busy");
+	}
+
+	private static ServiceInterface raising(String... errors) {
+		ServiceInterface lights = ServicesFactory.eINSTANCE.createServiceInterface();
+		lights.setName("Lights");
+		ServiceOperation toggle = ServicesFactory.eINSTANCE.createServiceOperation();
+		toggle.setName("toggle");
+		lights.getOperations().add(toggle);
+		for (String error : errors) {
+			ServiceException declared = ServicesFactory.eINSTANCE.createServiceException();
+			declared.setName(error);
+			lights.getExceptions().add(declared);
+			toggle.getExceptions().add(declared);
+		}
+		return lights;
+	}
+
+	@Test
+	void minusZeroIsZero() {
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(weighing(-0.0f, -0.0)))
+				.isEqualTo(ServiceDescriptionFingerprint.canonicalForm(weighing(0.0f, 0.0)));
+		assertThat(ServiceDescriptionFingerprint.canonicalForm(weighing(1.5f, 2.5)))
+				.contains("bits:3fc00000").contains("bits:4004000000000000");
+	}
+
+	private static ServiceInterface weighing(float single, double twice) {
+		ServiceInterface scales = ServicesFactory.eINSTANCE.createServiceInterface();
+		scales.setName("Scales");
+		ServiceOperation weigh = ServicesFactory.eINSTANCE.createServiceOperation();
+		weigh.setName("weigh");
+		scales.getOperations().add(weigh);
+		FloatProperty f = ServicesFactory.eINSTANCE.createFloatProperty();
+		f.setName("f");
+		f.setValue(single);
+		DoubleProperty d = ServicesFactory.eINSTANCE.createDoubleProperty();
+		d.setName("d");
+		d.setValue(twice);
+		weigh.getProperties().add(f);
+		weigh.getProperties().add(d);
+		return scales;
 	}
 }

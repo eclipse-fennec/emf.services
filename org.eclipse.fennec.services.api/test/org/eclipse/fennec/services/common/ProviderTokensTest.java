@@ -173,4 +173,14 @@ class ProviderTokensTest {
 		flavor.getSecuritySchemes().add(scheme);
 		return flavor;
 	}
+
+	@Test
+	void onlyAFlavorThatNamesNothingButTheBrokerAsksForItsToken() {
+		assertThat(ProviderTokens.asksForTheBrokersToken(flavor("ddsr-broker"), tokens)).isTrue();
+		assertThat(ProviderTokens.asksForTheBrokersToken(flavor(" ddsr-broker ", "openid"), tokens)).isTrue();
+		assertThat(ProviderTokens.asksForTheBrokersToken(flavor("ddsr-broker", "ledger"), tokens)).isFalse();
+		assertThat(ProviderTokens.asksForTheBrokersToken(flavor("ledger"), tokens)).isFalse();
+		assertThat(ProviderTokens.asksForTheBrokersToken(flavor(), tokens)).as("no audience at all").isFalse();
+		assertThat(ProviderTokens.asksForTheBrokersToken(F.createRestFlavor(), tokens)).as("no scheme").isFalse();
+	}
 }

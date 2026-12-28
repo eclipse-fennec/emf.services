@@ -120,6 +120,20 @@ class PayloadModelsTest {
 	}
 
 	@Test
+	void aParameterIsASlotToo() {
+		broker.useModels(store, true);
+		ServiceInterface unpinned = contractPinning(null);
+		unpinned.getModels().clear();
+		ServiceOperation latest = unpinned.getOperations().get(0);
+		latest.getParameters().add(latest.getReturnValue());
+
+		Diagnostic refused = broker.addCatalogEntry(unpinned, "provider-a");
+
+		assertThat(latest.getReturnValue()).isNull();
+		assertThat(refused.getMessage()).contains("does not pin");
+	}
+
+	@Test
 	void aClassOfANestedPackageIsPinnedWithItsRoot() throws IOException {
 		// An OpenAPI schema described inline: the codec gives it a class of the
 		// sub-package `inline`, and the contract pins the root, which carries it.

@@ -17,12 +17,12 @@ import java.util.Dictionary;
 import java.util.List;
 import java.util.logging.Logger;
 
-import org.eclipse.fennec.services.BearerTokenScheme;
 import org.eclipse.fennec.services.MutualTlsScheme;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.SecuritySchemeKind;
 import org.eclipse.fennec.services.ServiceOperationFlavor;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.common.BearerSchemes;
 import org.eclipse.fennec.services.common.SecurityRequirements;
 import org.eclipse.fennec.services.common.ServingModes;
 
@@ -124,22 +124,10 @@ final class ServedSecurity {
 	static void announceScheme(String contract, RestFlavor flavor, Object mode, String issuer, String[] audiences,
 			String jwksUri, String scopeClaim, String[] trustedIssuers) {
 		if (BEARER.equals(mode) || BEARER_OPTIONAL.equals(mode)) {
-			if (SecurityRequirements.bearerScheme(flavor) != null) {
-				return;
-			}
-			if (issuer == null || issuer.isBlank()) {
+			if (!BearerSchemes.announce(flavor, issuer, audiences, jwksUri, scopeClaim)) {
 				LOG.warning("[DDSR] " + contract + " is served in mode " + mode + " and announced without a"
 						+ " bearer scheme — configure its issuer, or callers cannot tell which token to bring");
-				return;
 			}
-			BearerTokenScheme bearer = ServicesFactory.eINSTANCE.createBearerTokenScheme();
-			bearer.setName(BEARER);
-			bearer.setKind(SecuritySchemeKind.BEARER_TOKEN);
-			bearer.setIssuer(issuer.strip());
-			bearer.getAudiences().addAll(nonBlank(audiences));
-			bearer.setJwksUri(jwksUri == null || jwksUri.isBlank() ? null : jwksUri.strip());
-			bearer.setScopeClaim(scopeClaim == null || scopeClaim.isBlank() ? null : scopeClaim.strip());
-			flavor.getSecuritySchemes().add(bearer);
 		} else if (MTLS.equals(mode) && SecurityRequirements.mutualTlsScheme(flavor) == null) {
 			MutualTlsScheme certificates = ServicesFactory.eINSTANCE.createMutualTlsScheme();
 			certificates.setName(MTLS);

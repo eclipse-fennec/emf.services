@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -39,13 +40,16 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.client.announce.ServedRegistration;
 import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.jakartars.runtime.JakartarsServiceRuntime;
 import org.osgi.service.jakartars.runtime.dto.ApplicationDTO;
 import org.osgi.service.jakartars.runtime.dto.RuntimeDTO;
@@ -69,9 +73,8 @@ class GenericRestDistributionOrderTest {
 		ServiceRegistration<Object> condition = mock(ServiceRegistration.class);
 		ServiceRegistration<Application> application = mock(ServiceRegistration.class);
 		Configuration announcement = mock(Configuration.class);
-		set(distribution, "servedRegistration", condition);
+		set(distribution, "served", registered(condition, announcement, persons()));
 		set(distribution, "application", application);
-		set(distribution, "announcement", announcement);
 
 		distribution.deactivate();
 
@@ -212,9 +215,7 @@ class GenericRestDistributionOrderTest {
 		}).when(condition).setProperties(any());
 		set(distribution, "config", config);
 		set(distribution, "application", application);
-		set(distribution, "servedRegistration", condition);
-		set(distribution, "served", new ServedContract("pid", "persons", "",
-				implementationOf(ServicesFactory.eINSTANCE.createRestFlavor()), null, () -> ""));
+		set(distribution, "served", registered(condition, mock(Configuration.class), persons()));
 
 		Thread first = Thread.ofPlatform().start(() -> distribution.bindRuntime(runtime));
 		assertThat(raising.await(10, TimeUnit.SECONDS)).isTrue();
@@ -224,6 +225,23 @@ class GenericRestDistributionOrderTest {
 		first.join(Duration.ofSeconds(10));
 
 		assertThat(said).containsExactly("true", "false");
+	}
+
+	private static ServedContract persons() {
+		return new ServedContract("pid", "persons", "",
+				implementationOf(ServicesFactory.eINSTANCE.createRestFlavor()), null, () -> "");
+	}
+
+	/** The condition in the registry, as the distribution registers it. */
+	private static ServedRegistration registered(ServiceRegistration<Object> condition, Configuration announcement,
+			ServedContract contract) throws Exception {
+		BundleContext context = mock(BundleContext.class);
+		doReturn(condition).when(context).registerService(any(String[].class), any(), any());
+		ConfigurationAdmin configurations = mock(ConfigurationAdmin.class);
+		when(configurations.getFactoryConfiguration(any(), any(), any())).thenReturn(announcement);
+		ServedRegistration served = ServedRegistration.of(context, "pid", contract);
+		served.announce(configurations);
+		return served;
 	}
 
 	private static ServiceImplementation implementationOf(RestFlavor flavor) {

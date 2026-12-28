@@ -11,24 +11,24 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-package org.eclipse.fennec.services.provider.messaging;
+package org.eclipse.fennec.services.common;
 
 import org.eclipse.fennec.services.BearerTokenScheme;
-import org.eclipse.fennec.services.MessagingFlavor;
 import org.eclipse.fennec.services.SecuritySchemeKind;
+import org.eclipse.fennec.services.ServiceFlavor;
 import org.eclipse.fennec.services.ServicesFactory;
-import org.eclipse.fennec.services.common.SecurityRequirements;
 
 /**
- * The bearer scheme a node that serves over messaging checks its callers
- * with (#345), written into the flavor it serves.
+ * The bearer scheme a node checks its callers with, written into the flavor
+ * it serves.
  *
  * <p>The issuer a node trusts is a deployment fact: a contract document
  * written once cannot carry it, and an exported interface has no document
- * at all. Both the generic distribution and Remote Service Admin's
- * messaging providers therefore take it from their configuration and say
- * it here — the same scheme in both, so that a caller learns which token
- * to bring and the dispatcher knows that it is to check one.
+ * at all. The generic distributions and Remote Service Admin's providers
+ * therefore take it from their configuration and say it here, the same for
+ * every transport — so that a caller learns which token to bring and the
+ * dispatcher knows that it is to check one. Whoever serves a flavor without
+ * one of them calls this itself.
  */
 public final class BearerSchemes {
 
@@ -42,7 +42,7 @@ public final class BearerSchemes {
 	 *
 	 * @return whether the flavor names a bearer scheme now
 	 */
-	public static boolean announce(MessagingFlavor flavor, String issuer, String[] audiences, String jwksUri,
+	public static boolean announce(ServiceFlavor flavor, String issuer, String[] audiences, String jwksUri,
 			String scopeClaim) {
 		if (SecurityRequirements.bearerScheme(flavor) != null) {
 			return true;

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.fennec.services.client.announce.ServiceBehind;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceEvent;
@@ -84,7 +85,7 @@ final class ServedImplementation implements AutoCloseable {
 		try {
 			context.addServiceListener(listener, filter);
 		} catch (InvalidSyntaxException malformed) {
-			throw new IllegalStateException("service filter is not a filter: " + filter, malformed);
+			throw ServiceBehind.noFilter(filter, malformed);
 		}
 	}
 
@@ -100,7 +101,7 @@ final class ServedImplementation implements AutoCloseable {
 			seen = changes;
 		}
 		if (reference == null) {
-			reference = find();
+			reference = ServiceBehind.find(context, filter, self);
 			if (reference == null) {
 				return null;
 			}
@@ -137,32 +138,6 @@ final class ServedImplementation implements AutoCloseable {
 		// Another call was faster, or the service went meanwhile.
 		taken.release();
 		return there == null ? null : there.service();
-	}
-
-	/** The highest ranked service that matches and is no transport of the contract itself. */
-	@SuppressWarnings("unchecked")
-	private ServiceReference<Object> find() {
-		ServiceReference<?>[] candidates;
-		try {
-			candidates = context.getServiceReferences((String) null, filter);
-		} catch (InvalidSyntaxException malformed) {
-			throw new IllegalStateException("service filter is not a filter: " + filter, malformed);
-		}
-		ServiceReference<?> found = null;
-		for (ServiceReference<?> candidate : candidates == null ? new ServiceReference<?>[0] : candidates) {
-			// Another transport of the same contract is not an implementation
-			// of it: DS copies `ddsr.contract` from a distribution's
-			// configuration onto the service it registers, so without this the
-			// two generic distributions serve each other.
-			if (candidate.getProperty("ddsr.distribution") != null
-					|| self != null && self.equals(candidate.getProperty("component.id"))) {
-				continue;
-			}
-			if (found == null || candidate.compareTo(found) > 0) {
-				found = candidate;
-			}
-		}
-		return (ServiceReference<Object>) found;
 	}
 
 	private void serviceChanged(ServiceEvent event) {

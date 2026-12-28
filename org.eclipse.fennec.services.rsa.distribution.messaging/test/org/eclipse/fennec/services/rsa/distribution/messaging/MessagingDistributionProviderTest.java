@@ -299,6 +299,9 @@ class MessagingDistributionProviderTest {
 
 		assertThat(flavorOf(provider.export(new Object(), ledger(false),
 				Map.of("fennec.mqtt.broker", "tcp://other:1883"))).getBrokers()).containsExactly("tcp://other:1883");
+		assertThat(amqp(new Broker(), new Framework(), AMQP).export(new Object(), ledger(false),
+				Map.of("fennec.amqp.broker", "amqp://other:5672")).properties())
+				.containsEntry("fennec.amqp.broker", "amqp://other:5672");
 		assertThatIllegalArgumentException().isThrownBy(() -> provider.export(new Object(), ledger(false),
 				Map.of("fennec.mqtt.broker", 7))).withMessageContaining("fennec.mqtt.broker");
 	}

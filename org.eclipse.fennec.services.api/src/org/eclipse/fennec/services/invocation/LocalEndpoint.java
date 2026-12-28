@@ -13,22 +13,25 @@
 
 package org.eclipse.fennec.services.invocation;
 
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.UUID;
 
 import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.StringProperty;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceRegistration;
 
 /**
  * A service this framework serves, as a consumer in the same framework
  * may call it: directly, without a transport (#340).
  *
  * <p>Whoever serves an implementation — the RSA admin, the generic REST or
- * messaging distribution — gives it a key of its own ({@link #newKey()}),
- * stamps it on the implementation it announces ({@link #stamp}) and
- * registers one of these under the same key as service property
- * {@link #PROPERTY}. A consumer finds the key on the implementation a
+ * messaging distribution — {@linkplain #offer offers} one of these under a
+ * key of its own, which is stamped on the implementation it announces and is
+ * the service property {@link #PROPERTY} here. A consumer finds the key on the implementation a
  * lookup hands it, and a {@code LocalEndpoint} with that key in its own
  * framework means the implementation is served right here.
  *
@@ -66,6 +69,22 @@ public interface LocalEndpoint {
 	interface ServiceCall {
 
 		Object on(Object service) throws ReflectiveOperationException;
+	}
+
+	/**
+	 * Offers an implementation to consumers in this framework: gives it a
+	 * fresh key and registers {@code endpoint} under the same one.
+	 *
+	 * @param implementation what is announced; stamped before this returns
+	 * @return to be unregistered before the service object is given back
+	 */
+	static ServiceRegistration<LocalEndpoint> offer(BundleContext context, ServiceImplementation implementation,
+			LocalEndpoint endpoint) {
+		String key = newKey();
+		stamp(implementation, key);
+		Dictionary<String, Object> properties = new Hashtable<>();
+		properties.put(PROPERTY, key);
+		return context.registerService(LocalEndpoint.class, endpoint, properties);
 	}
 
 	/** A fresh key for one export. */

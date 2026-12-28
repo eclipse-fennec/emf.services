@@ -13,7 +13,6 @@
 
 package org.eclipse.fennec.services.provider.rest;
 
-import java.io.IOException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Dictionary;
@@ -28,7 +27,6 @@ import java.util.logging.Logger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.common.Contracts;
@@ -37,16 +35,17 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.client.announce.ContractAnnouncement;
 import org.eclipse.fennec.services.client.announce.ServedContract;
+import org.eclipse.fennec.services.client.announce.ServedDocument;
+import org.eclipse.fennec.services.client.announce.ServedRegistration;
+import org.eclipse.fennec.services.client.announce.ServiceBehind;
 import org.eclipse.fennec.services.invocation.LocalEndpoint;
 import org.eclipse.fennec.services.flavor.rest.PublicUrl;
 import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiBundleMessageBodyWriter;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyReader;
 import org.eclipse.fennec.services.xmi.codec.jakartars.XmiMessageBodyWriter;
-import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
-import org.osgi.framework.InvalidSyntaxException;
 import org.osgi.framework.ServiceObjects;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
@@ -297,9 +296,7 @@ public class GenericRestDistribution extends Application {
 	private ConfigurationAdmin configurations;
 
 	/** What is served, as a condition whoever announces waits for. */
-	private volatile ServedContract served;
-
-	private ServiceRegistration<?> servedRegistration;
+	private ServedRegistration served;
 
 	/** Whether the condition currently says {@code publish=true}; read and written by the telling thread. */
 	private boolean publishing;
@@ -309,9 +306,6 @@ public class GenericRestDistribution extends Application {
 
 	/** Something changed while it did: it looks once more. */
 	private boolean lookAgain;
-
-	/** The announcement's configuration, derived from this one and deleted with it. */
-	private Configuration announcement;
 
 	/**
 	 * The whiteboards, watched for the one moment that matters here: the
@@ -366,7 +360,8 @@ public class GenericRestDistribution extends Application {
 		// it while still reading the documents it loaded would pull the
 		// ground out from under the dispatcher.
 		this.publishedFrom = resourceSets.getService();
-		ServiceImplementation implementation = load(context, config, publishedFrom);
+		ServiceImplementation implementation = ServedDocument.read(context, config.model_bundle(), config.model_entry(),
+				config.model_url(), publishedFrom);
 		RestFlavor flavor = restFlavorOf(implementation);
 		String contract = implementation.getServiceInterfaces().get(0).getName();
 		// Where the document mounts it. Kept, because announcing writes the
@@ -416,11 +411,9 @@ public class GenericRestDistribution extends Application {
 		// The condition first and saying "not yet": whoever announces can
 		// only bind it once the whiteboard has listed what is registered
 		// next.
-		ServedContract served = new ServedContract(pid, config.ddsr_contract() + "-distribution",
-				config.broker_url(), implementation, publishedFrom,
-				() -> deployed(config, implementation, publicUrl, mountPath, mode));
-		ServiceRegistration<?> condition = context.registerService(ServedContract.serviceTypes(), served,
-				served.properties(false));
+		ServedRegistration served = ServedRegistration.of(context, pid, new ServedContract(pid,
+				config.ddsr_contract() + "-distribution", config.broker_url(), implementation, publishedFrom,
+				() -> deployed(config, implementation, publicUrl, mountPath, mode)));
 		ServiceRegistration<Application> registered = context.registerService(Application.class, this,
 				applicationProperties(componentContext.getProperties(), flavor));
 		// A runtime that lists the application before the fields are set is
@@ -428,24 +421,12 @@ public class GenericRestDistribution extends Application {
 		synchronized (this) {
 			this.config = config;
 			this.served = served;
-			this.servedRegistration = condition;
 			this.application = registered;
 		}
 		if (config.publish()) {
-			this.announcement = announcementFor(pid);
+			served.announce(configurations);
 		}
 		reconsider();
-	}
-
-	/** The configuration of the component that announces this contract. */
-	private Configuration announcementFor(String pid) {
-		try {
-			return ServedContract.announcementFor(configurations, pid);
-		} catch (IOException | RuntimeException failure) {
-			LOG.log(Level.WARNING, "[DDSR] " + config.ddsr_contract() + " is served but cannot be announced: "
-					+ "its announcement could not be configured", failure);
-			return null;
-		}
 	}
 
 	/**
@@ -545,13 +526,13 @@ public class GenericRestDistribution extends Application {
 	 * thread — the announcement it activates calls the broker.
 	 */
 	private void tell() {
-		ServiceRegistration<?> condition;
+		ServedRegistration condition;
 		ServiceRegistration<Application> self;
 		synchronized (this) {
-			if (servedRegistration == null || config == null || !config.publish()) {
+			if (served == null || config == null || !config.publish()) {
 				return;
 			}
-			condition = servedRegistration;
+			condition = served;
 			self = application;
 		}
 		Deployment deployment = deployment(self);
@@ -564,11 +545,8 @@ public class GenericRestDistribution extends Application {
 		if (publish == publishing) {
 			return;
 		}
-		try {
-			condition.setProperties(served.properties(publish));
+		if (condition.publish(publish)) {
 			publishing = publish;
-		} catch (IllegalStateException unregistered) {
-			// on the way down
 		}
 	}
 
@@ -577,25 +555,13 @@ public class GenericRestDistribution extends Application {
 		// FR-P3 on the way down: the condition goes first, which takes the
 		// announcement down with it — consumers hear of the withdrawal
 		// while the endpoint still answers, and only then does it go.
-		ServiceRegistration<?> condition;
+		ServedRegistration withdrawn;
 		synchronized (this) {
-			condition = servedRegistration;
-			servedRegistration = null;
+			withdrawn = served;
+			served = null;
 		}
-		if (condition != null) {
-			try {
-				condition.unregister();
-			} catch (IllegalStateException alreadyGone) {
-				// the framework is on its way out and took it already
-			}
-		}
-		if (announcement != null) {
-			try {
-				announcement.delete();
-			} catch (IOException | RuntimeException failure) {
-				LOG.log(Level.FINE, "[DDSR] the announcement's configuration could not be deleted", failure);
-			}
-			announcement = null;
+		if (withdrawn != null) {
+			withdrawn.close();
 		}
 		// Outside the monitor as well: a whiteboard may wait until its own
 		// thread has let go of the application, and that thread tells of the
@@ -646,9 +612,7 @@ public class GenericRestDistribution extends Application {
 	 */
 	private static ServiceRegistration<LocalEndpoint> serveLocally(BundleContext context,
 			ServiceImplementation implementation, HeldImplementation holding, String serviceFilter, Object self) {
-		String key = LocalEndpoint.newKey();
-		LocalEndpoint.stamp(implementation, key);
-		LocalEndpoint endpoint = call -> {
+		return LocalEndpoint.offer(context, implementation, call -> {
 			ServiceObjects<Object> objects = holding.holding(implementation(context, serviceFilter, self));
 			Object service = objects == null ? null : objects.getService();
 			if (service == null) {
@@ -663,10 +627,7 @@ public class GenericRestDistribution extends Application {
 					// gone before it was returned
 				}
 			}
-		};
-		Dictionary<String, Object> properties = new Hashtable<>();
-		properties.put(LocalEndpoint.PROPERTY, key);
-		return context.registerService(LocalEndpoint.class, endpoint, properties);
+		});
 	}
 
 	/**
@@ -674,94 +635,10 @@ public class GenericRestDistribution extends Application {
 	 * provider that comes and goes is followed without bookkeeping.
 	 * Through {@link ServiceObjects} so a PROTOTYPE-scoped implementation
 	 * yields an instance per call instead of one shared across consumers.
-	 *
-	 * <p>By filter rather than by a typed reference on purpose: an
-	 * implementation registers under whatever interface it has, and a
-	 * generic transport must not require it to be one this bundle knows.
 	 */
-	@SuppressWarnings("unchecked")
 	private static ServiceObjects<Object> implementation(BundleContext context, String serviceFilter, Object self) {
-		try {
-			ServiceReference<?>[] candidates = context.getServiceReferences((String) null, serviceFilter);
-			if (candidates == null) {
-				return null;
-			}
-			ServiceReference<?> chosen = someoneElse(candidates, self);
-			return chosen == null ? null : (ServiceObjects<Object>) context.getServiceObjects(chosen);
-		} catch (InvalidSyntaxException malformed) {
-			throw new IllegalStateException("service filter is not a filter: " + serviceFilter, malformed);
-		}
-	}
-
-	/**
-	 * The candidate the framework prefers — the highest
-	 * {@code service.ranking}, the oldest among equals — that is not this
-	 * component itself.
-	 *
-	 * <p>Declarative Services propagates configuration properties onto
-	 * the service it registers, so a configuration that names the
-	 * contract makes this component match the very filter it uses to
-	 * look for an implementation of that contract. Left alone it would
-	 * find itself and try to invoke the contract's operations on this
-	 * class — which fails with a message about a missing method and
-	 * tells nobody what actually went wrong.
-	 */
-	static ServiceReference<?> someoneElse(ServiceReference<?>[] candidates, Object self) {
-		if (candidates == null) {
-			return null;
-		}
-		ServiceReference<?> chosen = null;
-		for (ServiceReference<?> candidate : candidates) {
-			// Not this component, and not another transport of the same
-			// contract either: a distribution serves an implementation,
-			// it is not one.
-			if (candidate.getProperty("ddsr.distribution") != null) {
-				continue;
-			}
-			if (self != null && self.equals(candidate.getProperty("component.id"))) {
-				continue;
-			}
-			// getServiceReferences promises no order.
-			if (chosen == null || candidate.compareTo(chosen) > 0) {
-				chosen = candidate;
-			}
-		}
-		return chosen;
-	}
-
-	/**
-	 * The implementation document, from the bundle that owns it. The model
-	 * stays where the provider keeps it — this component only needs to be
-	 * told which bundle and which entry.
-	 */
-	private static ServiceImplementation load(BundleContext context, Config config, ResourceSet resourceSet) {
-		boolean fromUrl = config.model_url() != null && !config.model_url().isBlank();
-		boolean fromBundle = config.model_bundle() != null && !config.model_bundle().isBlank();
-		if (fromUrl == fromBundle) {
-			throw new IllegalStateException("say where the document is: model.url, or model.bundle and model.entry — "
-					+ (fromUrl ? "not both" : "neither is set"));
-		}
-		if (fromUrl) {
-			Resource document = resourceSet.getResource(URI.createURI(config.model_url().strip()), true);
-			return ((ServiceProvider) document.getContents().get(0)).getImplementations().get(0);
-		}
-		Bundle owner = null;
-		for (Bundle candidate : context.getBundles()) {
-			if (candidate.getSymbolicName().equals(config.model_bundle())) {
-				owner = candidate;
-				break;
-			}
-		}
-		if (owner == null) {
-			throw new IllegalStateException("no bundle " + config.model_bundle() + " to read the model from");
-		}
-		URL entry = owner.getEntry(config.model_entry());
-		if (entry == null) {
-			throw new IllegalStateException(config.model_bundle() + " carries no entry " + config.model_entry());
-		}
-		Resource document = resourceSet.getResource(URI.createURI(entry.toString()), true);
-		ServiceProvider provider = (ServiceProvider) document.getContents().get(0);
-		return provider.getImplementations().get(0);
+		ServiceReference<Object> chosen = ServiceBehind.find(context, serviceFilter, self);
+		return chosen == null ? null : context.getServiceObjects(chosen);
 	}
 
 	/** Nothing of an answer held back, so that a stream flows ({@link RestDispatcher#APPLICATION_PROPERTIES}). */

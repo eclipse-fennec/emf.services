@@ -132,6 +132,69 @@ describe('DdsrClientImpl session lifecycle', () => {
     expect(put?.body).toContain('id="ref-9"');
   });
 
+  it('asks again soon when the broker did not take the session, and not only after the interval', async () => {
+    vi.useFakeTimers();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      // A restarted broker serves its events a moment before its sessions.
+      const answers = [404, 503, 200];
+      let puts = 0;
+      const { fetchFn: taken } = fakeFetch([
+        { method: 'PUT', urlIncludes: '/consumers/', body: OK_DIAGNOSTIC_XMI },
+        { method: 'DELETE', urlIncludes: '/consumers/', body: OK_DIAGNOSTIC_XMI },
+      ]);
+      const client = DdsrClientImpl.create({
+        brokerUrl: BROKER,
+        fetchFn: async (input, init) => {
+          if (init?.method !== 'PUT') return taken(input, init);
+          const status = answers[puts++] ?? 200;
+          return status === 200 ? taken(input, init) : new Response('not yet', { status });
+        },
+        consumerId: 'session-tester',
+        providerHeartbeatSeconds: 0,
+        eventSource: eventSource().source,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(puts, 'the first one, refused').toBe(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(puts, 'five seconds later').toBe(2);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(puts, 'then ten').toBe(3);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(puts, 'taken: the next one is in the interval').toBe(3);
+      await client.close();
+    } finally {
+      said.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks nothing any more once it is closed', async () => {
+    vi.useFakeTimers();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      let puts = 0;
+      const client = DdsrClientImpl.create({
+        brokerUrl: BROKER,
+        fetchFn: async (_input, init) => {
+          if (init?.method === 'PUT') puts++;
+          return new Response('no', { status: 404 });
+        },
+        consumerId: 'session-tester',
+        providerHeartbeatSeconds: 0,
+        eventSource: eventSource().source,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(puts).toBe(1);
+      await client.close();
+      await vi.advanceTimersByTimeAsync(1_300_000);
+      expect(puts).toBe(1);
+    } finally {
+      said.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('puts the session again when the event stream comes back: a restarted broker has forgotten it', async () => {
     const { fetchFn, requests } = fakeFetch([
       { urlIncludes: '/references', body: lookupResultXmi('payments-ts', 'ref-9') },

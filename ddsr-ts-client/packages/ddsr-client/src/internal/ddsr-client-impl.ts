@@ -27,6 +27,7 @@ import type { CallTracer } from '@ddsr/telemetry';
 import type { TokenSupplier } from './bearer-token.js';
 import { LocalCalls } from '../local/local-calls.js';
 import { sharedLocalEndpoints } from '../local/local-endpoints.js';
+import { SessionRenewal } from './session-renewal';
 
 export interface DdsrClientOptions {
   /** Broker base URL, e.g. http://localhost:8887/ddsr/rest */
@@ -230,12 +231,17 @@ export class DdsrClientImpl implements DdsrClient {
       // The current set of known reference ids IS the acquisition list,
       // so the first PUT carries whatever the lookups right after
       // construction found.
-      client.sessionTimer = repeat(interval, () => client.renewSession());
+      const renewal = new SessionRenewal(() => client.putSession());
+      const timer = repeat(interval, () => renewal.now());
+      client.sessionTimer = {
+        stop() {
+          timer.stop();
+          renewal.stop();
+        },
+      };
       // And whenever the event stream comes back: a broker that restarted
       // has forgotten the session, and the interval is ten minutes.
-      afterConnect = () => {
-        if (client.sessionTimer) void client.renewSession();
-      };
+      afterConnect = () => void renewal.now();
     }
     if (heartbeat > 0) {
       client.heartbeatTimer = repeat(heartbeat, () => client.heartbeatRegistrations(heartbeat));
@@ -266,7 +272,12 @@ export class DdsrClientImpl implements DdsrClient {
    * wants a lease reported sooner than that.
    */
   async renewSession(): Promise<void> {
-    if (!this.broker || !this.consumerId) return;
+    await this.putSession();
+  }
+
+  /** Whether the broker has this client's session now. */
+  private async putSession(): Promise<boolean> {
+    if (!this.broker || !this.consumerId) return true;
     try {
       const diagnostic = await this.broker.putConsumerSession(
         this.consumerId,
@@ -277,12 +288,15 @@ export class DdsrClientImpl implements DdsrClient {
         // it, answered, and the answer was no. Said as loudly as a
         // network failure, because until the next renewal the broker
         // holds none of this client's leases (#170).
-        console.error(`[ddsr] session renewal refused (${diagnostic.code}), retrying next interval: `
+        console.error(`[ddsr] session renewal refused (${diagnostic.code}), trying again: `
           + `${diagnostic.message ?? ''}`);
+        return false;
       }
+      return true;
     } catch (error) {
       // Best-effort: a missed renewal is ordinary silence for the TTL.
-      console.error(`[ddsr] session renewal failed, retrying next interval: ${String(error)}`);
+      console.error(`[ddsr] session renewal failed, trying again: ${String(error)}`);
+      return false;
     }
   }
 

@@ -305,6 +305,7 @@ contracts that change often, use several brokers.
 ## Building the image locally
 
 ```bash
+./gradlew jar      # the export takes the bundles as they are, and does not build them
 ./gradlew :org.eclipse.fennec.services.broker.rest:export.broker \
           :docker:broker:prepareDocker
 podman build -t emf.services/broker:local docker/broker/
@@ -321,6 +322,7 @@ The same broker can serve REST with
 for trying it out and is **not published**; build it yourself:
 
 ```bash
+./gradlew jar      # as above
 ./gradlew :org.eclipse.fennec.services.broker.sjrws:export.broker-sjrws
 ./gradlew :docker:broker:prepareDocker
 podman build -t emf.services/broker:sjrws \

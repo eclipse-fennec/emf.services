@@ -188,7 +188,9 @@ public class ImportWhatIsAskedFor implements ListenerHook {
 	}
 
 	private void apply(TopologyPolicy policy) {
-		manual = TopologyPolicy.MANUAL.equals(policy.policy());
+		// Either of them: the general one means that nothing happens on its own.
+		manual = TopologyPolicy.MANUAL.equals(policy.policy())
+				|| TopologyPolicy.MANUAL.equals(policy.import_policy());
 		if (manual) {
 			LOG.info("[DDSR] topology policy is manual — nothing is imported on its own");
 			// Whatever is already watched stays: dropping it would

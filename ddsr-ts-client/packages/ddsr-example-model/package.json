@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@emfts/core": "0.3.0-next.4"
+    "@emfts/core": "0.3.0-next.7"
   },
   "devDependencies": {
     "@emfts/codegen": "0.0.2-next.8",

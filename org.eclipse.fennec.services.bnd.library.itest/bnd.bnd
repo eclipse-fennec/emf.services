@@ -8,6 +8,37 @@ Bundle-Description: \
 	The lists are read from the very directories the library ships \
 	(-library: <dir>;version=file in test.bndrun).
 
+# The same lists again for the plain tests in test/: NodePerListTest starts
+# one framework per list, and finds the bundles on its class path.
+-include: container.bnd
+
+-library: \
+	../org.eclipse.fennec.services.bnd.library.project/library/client;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/rsa;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/security;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/securityRest;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/mqtt;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/rsaMqtt;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/amqp;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/rsaAmqp;version=file;include=bndrun.bnd,\
+	../org.eclipse.fennec.services.bnd.library.project/library/conditions;version=file;include=bndrun.bnd
+
+-testpath: \
+	org.apache.felix.framework;version=latest,\
+	junit-platform-launcher;version=latest,\
+	${-runbundles.fennec.services.client},\
+	${-runbundles.fennec.services.rsa},\
+	${-runbundles.fennec.services.security},\
+	${-runbundles.fennec.services.security.rest},\
+	${-runbundles.fennec.services.mqtt},\
+	${-runbundles.fennec.services.rsa.mqtt},\
+	${-runbundles.fennec.services.amqp},\
+	${-runbundles.fennec.services.rsa.amqp},\
+	${-runbundles.fennec.services.conditions},\
+	${container.base},\
+	${container.client},\
+	${container.server}
+
 Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.annotation.Testable;CONCRETE}
 
 -buildpath: \

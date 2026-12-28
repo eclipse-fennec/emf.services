@@ -22,6 +22,7 @@
 jersey.deps:
 
 -runrequires: \
+	bnd.identity;id='org.gecko.messaging.mqtt3',\
 	bnd.identity;id='org.eclipse.fennec.services.itest.mqtt.config',\
 	bnd.identity;id='org.eclipse.fennec.services.client.java',\
 	bnd.identity;id='org.eclipse.fennec.services.client.rest',\

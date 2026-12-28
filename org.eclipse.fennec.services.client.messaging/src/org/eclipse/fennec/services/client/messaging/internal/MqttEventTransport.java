@@ -63,7 +63,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 		configurationPid = "org.eclipse.fennec.services.client.mqtt",
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MqttEventTransport.Config.class)
-@RequireMessaging(protocol = "mqtt3")
+@RequireMessaging
 public final class MqttEventTransport implements EventSource {
 
 	private static final Logger LOG = Logger.getLogger(MqttEventTransport.class.getName());

@@ -211,11 +211,9 @@ binding never comes up — the instance it waits for is not there.
 
 **Mosquitto needs `set_tcp_nodelay true`.** By default TCP holds a small
 packet back until the one before it is acknowledged, about 40 ms, and a
-call is several small packets each way. Mosquitto leaves this on unless
-its configuration says otherwise. Of the clients, the TypeScript ones
-switch it off themselves; the MQTT client of the Java side does not yet,
-which costs a call to or from a Java node 40 ms. RabbitMQ needs no
-setting.
+call is several small packets each way. The clients, Java and
+TypeScript, switch that off themselves; Mosquitto does so only when its
+configuration says it. RabbitMQ needs no setting.
 
 What the instance gives each of them:
 

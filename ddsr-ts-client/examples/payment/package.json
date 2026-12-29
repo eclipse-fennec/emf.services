@@ -17,7 +17,7 @@
     "@ddsr/stubs": "workspace:*",
     "@ddsr/transport-mqtt": "workspace:*",
     "@emfts/core": "0.3.0-next.7",
-    "mqtt": "^5.15.2",
+    "mqtt": "^5.18.1",
     "@ddsr/telemetry-otel": "workspace:*",
     "@ddsr/tags-model": "workspace:*",
     "@ddsr/conditions": "workspace:*",

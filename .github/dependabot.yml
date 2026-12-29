@@ -47,6 +47,12 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(deps)"
+    ignore:
+      # @emfts/core declares peer sax "^1.4.3", and we have sax only for it.
+      # With sax 2 beside it pnpm installs @emfts/core twice, and the types of
+      # the two do not fit (#453). Lift this once @emfts/core takes sax 2.
+      - dependency-name: "sax"
+        update-types: ["version-update:semver-major"]
 
   # The base image of the broker.
   - package-ecosystem: "docker"

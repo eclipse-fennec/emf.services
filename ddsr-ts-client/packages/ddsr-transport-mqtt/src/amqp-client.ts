@@ -298,6 +298,8 @@ export async function openAmqp(
   const socketOptions: Record<string, unknown> = {
     clientProperties: { connection_name: clientId },
     recovery: { waitForConnect: false },
+    // As over MQTT: a small message is not held back by TCP.
+    noDelay: true,
   };
   if (tls) {
     for (const [key, value] of Object.entries({

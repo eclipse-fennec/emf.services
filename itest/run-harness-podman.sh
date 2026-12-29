@@ -1038,6 +1038,7 @@ certfile /mosquitto/config/tls/server.crt
 keyfile /mosquitto/config/tls/server.key
 require_certificate true
 use_identity_as_username true
+set_tcp_nodelay true
 acl_file /mosquitto/config/tls/acl
 CONF
 cat >"$MQ/acl" <<'ACL'
@@ -1148,6 +1149,7 @@ certfile /mosquitto/config/tls/server.crt
 keyfile /mosquitto/config/tls/server.key
 require_certificate true
 use_identity_as_username true
+set_tcp_nodelay true
 CONF
 chmod 0644 "$MN"/*
 podman rm -f -v ddsr-mosquitto-n >/dev/null 2>&1 || true

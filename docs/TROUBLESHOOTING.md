@@ -187,6 +187,7 @@ reads.
 | --- | --- |
 | a call fails after 10 seconds | the default. `read.timeout.millis` at `…client.rest`, `reply.timeout.seconds` over messaging, `timeoutMillis` in TypeScript |
 | the first call over MQTT takes long, or fails | it opens the connection. `connect.timeout.seconds`, 30 by default |
+| every call over MQTT takes 40 or 80 milliseconds | TCP holds small packets back. Mosquitto needs `set_tcp_nodelay true` in its configuration ([transports](TRANSPORTS.md#the-messaging-connection)) |
 | components hang at the start | a call from `activate`. Call from a thread of your own |
 | `413` | the document is above 1 MiB: `max.body.bytes` |
 | `the answer to … is larger than …` | the answer is above the limit of the caller, 1 MiB for a document: `max.body.bytes` at `…client.rest`, or on its RSA role |

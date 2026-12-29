@@ -11,8 +11,8 @@
  *   Data In Motion Consulting - initial implementation
  ********************************************************************/
 
-import { createServer } from 'node:net';
-import type { AddressInfo, Socket } from 'node:net';
+import { createServer, Socket } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { DDSRFactory } from '@ddsr/model';
 import type { MessagingFlavor, ServiceOperation } from '@ddsr/model';
@@ -22,7 +22,7 @@ import { MqttEventSource } from '../src/mqtt-event-source';
 import { MqttFlavorPlugin } from '../src/mqtt-flavor-plugin';
 import type { MqttFlavorPluginOptions } from '../src/mqtt-flavor-plugin';
 import { MqttOperationServer } from '../src/mqtt-operation-server';
-import { encodeBroadcast, encodeRequest } from '../src/mqtt-rpc';
+import { connectMqtt, encodeBroadcast, encodeRequest } from '../src/mqtt-rpc';
 import type { MqttRpcClientLike } from '../src/mqtt-rpc';
 
 // What happens to calls, streams and events when a messaging broker is
@@ -433,6 +433,25 @@ describe('with the real mqtt.js', () => {
       expect((await failureOf(call(plugin, one))).message).toMatch(/timed out/);
       await plugin.close();
     } finally {
+      said.mockRestore();
+    }
+  }, 20_000);
+
+  it('sends small packets at once, also after it was away', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const atOnce = vi.spyOn(Socket.prototype, 'setNoDelay');
+    try {
+      const broker = await miniBroker();
+      const client = await connectMqtt(`tcp://127.0.0.1:${broker.port}`, 'at-once');
+      expect(atOnce).toHaveBeenCalledWith(true);
+      const before = new Set(atOnce.mock.contexts);
+      await broker.stop();
+      const back = await miniBroker(broker.port);
+      await vi.waitFor(() => expect(atOnce.mock.contexts.some(socket => !before.has(socket))).toBe(true), 10_000);
+      await client.endAsync(true);
+      await back.stop();
+    } finally {
+      atOnce.mockRestore();
       said.mockRestore();
     }
   }, 20_000);

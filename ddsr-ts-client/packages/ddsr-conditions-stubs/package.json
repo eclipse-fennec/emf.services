@@ -30,6 +30,6 @@
   "devDependencies": {
     "@ddsr/codegen": "workspace:*",
     "typescript": "~7.1.2",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

@@ -209,6 +209,14 @@ taken, and the protocol's response topic and correlation data travel
 beside the envelope's. A connection told `5` in a launch without the
 binding never comes up — the instance it waits for is not there.
 
+**Mosquitto needs `set_tcp_nodelay true`.** By default TCP holds a small
+packet back until the one before it is acknowledged, about 40 ms, and a
+call is several small packets each way. Mosquitto leaves this on unless
+its configuration says otherwise. Of the clients, the TypeScript ones
+switch it off themselves; the MQTT client of the Java side does not yet,
+which costs a call to or from a Java node 40 ms. RabbitMQ needs no
+setting.
+
 What the instance gives each of them:
 
 - **The connection is its own.** It reconnects with a backoff of 1 s

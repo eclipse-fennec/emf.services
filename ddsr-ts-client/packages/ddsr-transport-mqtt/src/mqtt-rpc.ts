@@ -457,6 +457,14 @@ export async function connectMqtt(brokerUrl: string, clientId: string, tls?: Tls
   const client = await connectAsync(brokerUrl, { clientId, ...tlsConnectOptions(tls) }, false);
   // An 'error' nobody listens to would end the process.
   client.on('error', error => console.error(`[ddsr-mqtt-rpc] connection to ${shown(brokerUrl)}: ${String(error)}`));
+  // Small packets go out at once. mqtt.js leaves that to TCP, which holds a
+  // publish back until the packet before it is acknowledged - 40 ms with
+  // most systems, on every call. Each reconnect has a new socket.
+  const atOnce = (): void => {
+    (client.stream as unknown as { setNoDelay?: (on: boolean) => unknown }).setNoDelay?.(true);
+  };
+  atOnce();
+  client.on('connect', atOnce);
   return client as unknown as MqttRpcClientLike;
 }
 

@@ -106,6 +106,10 @@ class ClientWaitsForInvokersTest {
 		if (configuration != null) {
 			configuration.delete();
 			configuration = null;
+			// Until Declarative Services has heard of it: Felix SCR takes a
+			// configuration for the deleted one when it comes under the same
+			// PID before that, and keeps the old values.
+			await("the configuration of the previous test is gone", () -> !isConfigured());
 		}
 		for (ServiceRegistration<?> registration : registered) {
 			try {
@@ -243,6 +247,13 @@ class ClientWaitsForInvokersTest {
 		}
 		Object flavors = provider.getProperty(InvokerProvider.FLAVORS);
 		return flavors instanceof String[] names ? List.of(names) : List.of();
+	}
+
+	/** Whether any component still runs on, or waits with, the client's configuration. */
+	private boolean isConfigured() {
+		return components.getComponentDescriptionDTOs().stream()
+				.filter(description -> Arrays.asList(description.configurationPid).contains(CLIENT_PID))
+				.anyMatch(description -> !components.getComponentConfigurationDTOs(description).isEmpty());
 	}
 
 	/** The client's one component configuration, or null while it has none. */

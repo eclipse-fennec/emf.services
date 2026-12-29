@@ -143,14 +143,14 @@ importers:
         version: link:../ddsr-telemetry
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -178,13 +178,13 @@ importers:
         version: 0.1.0-next.1
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -221,14 +221,14 @@ importers:
     dependencies:
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
         version: 0.0.2-next.8
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -265,14 +265,14 @@ importers:
     dependencies:
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
         version: 0.0.2-next.8
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -318,11 +318,11 @@ importers:
         version: link:../ddsr-telemetry
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -334,14 +334,14 @@ importers:
     dependencies:
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
         version: 0.0.2-next.8
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       tsx:
         specifier: ^4.21.0
         version: 4.22.3
@@ -368,14 +368,14 @@ importers:
         version: 0.1.0-next.1
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@ddsr/codegen':
         specifier: workspace:*
         version: link:../ddsr-codegen
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -387,14 +387,14 @@ importers:
     dependencies:
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
     devDependencies:
       '@emfts/codegen':
         specifier: 0.0.2-next.8
         version: 0.0.2-next.8
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -483,7 +483,7 @@ importers:
         version: link:../ddsr-model
       '@emfts/core':
         specifier: 0.3.0-next.7
-        version: 0.3.0-next.7(sax@1.6.0)
+        version: 0.3.0-next.7(sax@2.0.0)
       amqplib:
         specifier: ^2.4.4
         version: 2.4.5
@@ -492,8 +492,8 @@ importers:
         version: 5.15.2
     devDependencies:
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -514,8 +514,8 @@ importers:
         version: 0.1.0-next.1
     devDependencies:
       sax:
-        specifier: ^1.4.3
-        version: 1.6.0
+        specifier: ^2.0.0
+        version: 2.0.0
       typescript:
         specifier: ~7.1.2
         version: 7.1.2
@@ -1526,6 +1526,10 @@ packages:
     resolution: {integrity: sha512-6R3J5M4AcbtLUdZmRv2SygeVaM7IhrLXu9BmnOGmmACak8fiUtOsYNWUS4uK7upbmHIBbLBeFeI//477BKLBzA==}
     engines: {node: '>=11.0.0'}
 
+  sax@2.0.0:
+    resolution: {integrity: sha512-/uNnF3CshqWeVUk22AKAqN8GSYZL0zUX8dO1IB3GaR+cBHQjCMf41GoQWXX0HIKvUK4AxLhcsY6EYxOVxSzIfg==}
+    engines: {node: '>=22'}
+
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
@@ -1753,6 +1757,10 @@ snapshots:
   '@emfts/core@0.3.0-next.7(sax@1.6.0)':
     dependencies:
       sax: 1.6.0
+
+  '@emfts/core@0.3.0-next.7(sax@2.0.0)':
+    dependencies:
+      sax: 2.0.0
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
@@ -2585,6 +2593,8 @@ snapshots:
   safe-buffer@5.2.1: {}
 
   sax@1.6.0: {}
+
+  sax@2.0.0: {}
 
   semver@7.8.6: {}
 

@@ -210,7 +210,7 @@ export function sessionPrefixFor(flavor: FlavorLike, opFlavor: OperationFlavorLi
  */
 export function sessionReplyChannelFor(flavor: FlavorLike, subtree: string, sessionId: string): string {
   const separator = separatorFor(flavor);
-  return `${subtree}${separator}session${separator}${topicSegment(sessionId)}`;
+  return `${subtree}${separator}session${separator}${topicSegment(flavor, sessionId)}`;
 }
 
 /**
@@ -230,29 +230,31 @@ export function replyBaseFor(flavor: FlavorLike, opFlavor: OperationFlavorLike):
 }
 
 /**
- * A name as a topic level: MQTT's own separator and wildcards cannot
- * appear in one, and a consumer calling itself `a/#` must not thereby
- * name a subtree it was never given.
+ * A name as one level of a channel. The separator and the wildcards of
+ * the flavor's protocol cannot appear in one: a consumer calling itself
+ * `a/#` must not thereby name a subtree it was never given. Everything
+ * else stays, because a broker's ACL is written against the name - over
+ * MQTT a dot is an ordinary character, and a certificate's CN is often a
+ * host name. The twin of MessagingFlavors.segment, character for
+ * character.
  */
-export function topicSegment(name: string | undefined): string {
+export function topicSegment(flavor: FlavorLike, name: string | undefined): string {
   if (!name || !name.trim()) return 'anonymous';
-  // The separators and wildcards of both protocols: a name is one level
-  // of a topic and one word of a routing key alike.
-  return name.replace(/[/+#.*\s]/g, '_');
+  return name.replace(isAmqpFlavor(flavor) ? /[.*#\s]/g : /[/+#\s]/g, '_');
 }
 
 /** Where one consumer's answers arrive: its own subtree under the base. */
 export function replySubtreeFor(
   flavor: FlavorLike, opFlavor: OperationFlavorLike, consumer: string,
 ): string {
-  return `${replyBaseFor(flavor, opFlavor)}${separatorFor(flavor)}${topicSegment(consumer)}`;
+  return `${replyBaseFor(flavor, opFlavor)}${separatorFor(flavor)}${topicSegment(flavor, consumer)}`;
 }
 
 /** The topic one call's answer arrives on. */
 export function replyTopicFor(
   flavor: FlavorLike, opFlavor: OperationFlavorLike, consumer: string, requestId: string,
 ): string {
-  return `${replySubtreeFor(flavor, opFlavor, consumer)}${separatorFor(flavor)}${topicSegment(requestId)}`;
+  return `${replySubtreeFor(flavor, opFlavor, consumer)}${separatorFor(flavor)}${topicSegment(flavor, requestId)}`;
 }
 
 /**

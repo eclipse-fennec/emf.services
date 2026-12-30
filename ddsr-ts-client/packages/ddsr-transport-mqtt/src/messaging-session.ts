@@ -98,7 +98,7 @@ export type SessionKind = 'open' | 'accept' | 'ready' | 'credit' | 'ping' | 'clo
 
 /** A channel of one session, under the generated prefix and the owner's name. */
 export function sessionChannelFor(owner: string): string {
-  const name = owner.replace(/[/#+.*]/g, '_') || 'node';
+  const name = owner.replace(/[/#+.*\s]/g, '_') || 'node';
   return `${SESSION_REPLY_PREFIX}/${name}/${randomUUID()}`;
 }
 

@@ -688,9 +688,11 @@ messaging instance provide one, the TypeScript track listens under
 separated by an ACL written against the contract — a deployment that
 wants one names the place in the flavor.
 
-A name is sanitised before it becomes a topic level: `/`, `+` and `#`
-are replaced, so a consumer calling itself `a/#` cannot name a subtree
-it was never given.
+A name is sanitised before it becomes a topic level: `/`, `+`, `#` and
+white space become `_`, so a consumer calling itself `a/#` cannot name a
+subtree it was never given. A dot stays, so a host name as a certificate's
+CN is the segment as it is. In an AMQP routing key it is `.`, `*`, `#` and
+white space that are replaced. Both languages follow the same rule.
 
 One subtree per consumer, not one topic per request: a caller
 subscribes once and `correlationid` tells its calls apart, which is

@@ -50,7 +50,7 @@
 	org.eclipse.fennec.services.model;version=snapshot,\
 	org.eclipse.fennec.services.runtime;version=snapshot,\
 	org.eclipse.fennec.services.xmi.codec;version=snapshot,\
-	org.eclipse.paho.client.mqttv3;version='[1.3.0,1.3.1)',\
+	org.eclipse.paho.client.mqttv3;version='[1.3.1,1.3.2)',\
 	org.eclipse.parsson.jakarta.json;version='[1.1.9,1.1.10)',\
 	org.gecko.messaging.api;version='[2.0.0,2.0.1)',\
 	org.gecko.messaging.core;version='[2.0.0,2.0.1)',\

@@ -148,8 +148,18 @@ describe('a channel is spelled the way the flavor\'s protocol spells it (#138)',
     expect(replyTopicFor(flavor, opFlavor, 'node-a', 'r-1')).toBe('ddsr.reply.node-a.r-1');
   });
 
-  it('keeps the separators and wildcards of both protocols out of a name', () => {
-    expect(topicSegment('a.b/c#d*e+f')).toBe('a_b_c_d_e_f');
+  // The same names as MessagingFlavorsTest.aNameCannotChangeWhatAChannelMeans:
+  // both clients have to write one consumer's channel alike (#462).
+  it('keeps the separator and wildcards of its own protocol out of a name, and nothing else', () => {
+    const mqtt = { kind: 'MQTT' };
+    const amqp = { kind: 'AMQP' };
+    expect(topicSegment(mqtt, 'a/b+c#d e')).toBe('a_b_c_d_e');
+    expect(topicSegment(amqp, 'a.b*c#d e')).toBe('a_b_c_d_e');
+    expect(topicSegment(mqtt, ' ')).toBe('anonymous');
+    expect(topicSegment(mqtt, 'a.b')).toBe('a.b');
+    expect(topicSegment(amqp, 'a/b')).toBe('a/b');
+    expect(topicSegment(mqtt, 'a*b')).toBe('a*b');
+    expect(topicSegment(amqp, 'a+b')).toBe('a+b');
   });
 });
 

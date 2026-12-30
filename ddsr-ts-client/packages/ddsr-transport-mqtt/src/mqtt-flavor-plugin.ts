@@ -40,7 +40,6 @@ import {
   replySubtreeFor,
   requestTopicFor,
   separatorFor,
-  topicSegment,
 } from './mqtt-rpc.js';
 import { DEFAULT_CONNECT_TIMEOUT_MS } from './amqp-client.js';
 import type { AmqpConnectOptions } from './amqp-client.js';
@@ -218,7 +217,7 @@ export class MqttFlavorPlugin implements FlavorPlugin {
     // subtree, so a broker can be told who may read what. An id alone
     // separates by obscurity, which is not a separation a deployment
     // can enforce.
-    const consumer = topicSegment(this.options.consumer ?? this.options.originLabel ?? 'ts');
+    const consumer = this.options.consumer ?? this.options.originLabel ?? 'ts';
     const subtree = replySubtreeFor(mqttFlavor, mqttOp, consumer);
     const source = `/consumer/${this.options.originLabel ?? 'ts'}`;
     const token = await this.bearerFor(flavor, operation);

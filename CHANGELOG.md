@@ -73,6 +73,10 @@ The first release. There is nothing to migrate from; this is what it contains.
 - One broker has one authentication mode and one domain. Brokers do not talk to each
   other.
 - A remote call carries the identity of the calling node, not of its user.
+- Over MQTT, a TypeScript consumer with a dot in its name now listens under that
+  name, as a Java one does: `…/res/node.example.1/…`, no longer
+  `…/res/node_example_1/…`. An ACL written for the old spelling has to be adapted.
+  A `*` over MQTT, and `/` and `+` over AMQP, stay as well.
 - Events have no history: after an interruption a client reads the current state and
   tells its listeners what changed.
 - The OpenTelemetry integration is not part of this release; the interface it plugs

@@ -527,9 +527,26 @@ describe('MQTT reply isolation', () => {
   });
 
   it('a name with a wildcard in it cannot claim a subtree it was not given', () => {
-    expect(topicSegment('a/#')).toBe('a__');
-    expect(topicSegment('+')).toBe('_');
-    expect(topicSegment(undefined)).toBe('anonymous');
+    const { flavor } = paymentMqttFlavor();
+    expect(topicSegment(flavor, 'a/#')).toBe('a__');
+    expect(topicSegment(flavor, '+')).toBe('_');
+    expect(topicSegment(flavor, undefined)).toBe('anonymous');
+  });
+
+  it('a host name as consumer is answered under that name, which is what an ACL on the CN permits (#462)', async () => {
+    const { flavor, charge } = paymentMqttFlavor();
+    const { broker, clientFactory } = testHarness();
+    const topics: string[] = [];
+    broker.onPublish(topic => topics.push(topic));
+    const server = new MqttOperationServer(flavor, { charge: () => 1 }, { clientFactory, log: () => undefined });
+    await server.start();
+    const plugin = new MqttFlavorPlugin({ clientFactory, log: () => undefined, consumer: 'node.example.1' });
+
+    expect(await plugin.invoke(charge, {}, flavor, firstOpFlavor(flavor))).toBe(1);
+
+    expect(topics.at(-1)).toMatch(/^ddsr\/rpc\/payments\/charge\/reply\/node\.example\.1\/[^/]+$/);
+    await plugin.close();
+    await server.stop();
   });
 
   it('two consumers of one provider do not share a reply subtree', async () => {
@@ -671,6 +688,26 @@ describe('a stream a service returns travels over the messaging broker', () => {
     // tree the flavor names, and the provider's below the request channel.
     expect(topics.value).toMatch(/^ddsr\/rpc\/ticker\/count\/reply\/[^/]+\/session\/[^/]+$/);
     expect(topics.ready).toMatch(/^ddsr\/rpc\/ticker\/count\/session\/[^/]+$/);
+    await plugin.close();
+    await server.stop();
+  });
+
+  it('answers a host name as consumer under that name (#462)', async () => {
+    const { flavor, count } = tickerFlavor();
+    const { broker, clientFactory } = testHarness();
+    const values: string[] = [];
+    broker.onPublish((topic, payload) => {
+      const { type, extensions } = readStructured(payload).attributes;
+      if (!extensions.replysession && type.endsWith('invoke.reply')) values.push(topic);
+    });
+    const server = new MqttOperationServer(flavor, { count: () => upTo(1) }, { clientFactory, log: () => undefined });
+    await server.start();
+    const plugin = new MqttFlavorPlugin({ clientFactory, log: () => undefined, consumer: 'node.example.1' });
+
+    expect(await collect(await plugin.invoke(count, {}, flavor, firstOpFlavor(flavor)))).toEqual([1]);
+
+    expect(values).toHaveLength(1);
+    expect(values[0]).toMatch(/^ddsr\/rpc\/ticker\/count\/reply\/node\.example\.1\/session\/[^/]+$/);
     await plugin.close();
     await server.stop();
   });

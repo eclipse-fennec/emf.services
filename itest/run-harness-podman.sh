@@ -202,7 +202,8 @@ wait_for_log ddsr-payment-java "published payments-java" 150
 # shellcheck disable=SC2046
 podman rm -f -v ddsr-probe >/dev/null 2>&1 || true
 podman run -d --name ddsr-probe --network=host $(client_args harness-probe-ts) \
-  -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java ddsr/ts harness-probe.ts >/dev/null
+  -e BROKER_URL="$BROKER_URL" -e EXPECT_LANG=java \
+  -e EXPECT_ACCOUNT="$(secured && echo payment-java || true)" ddsr/ts harness-probe.ts >/dev/null
 CONTAINERS+=(ddsr-probe)
 
 wait_for_log ddsr-probe "PROBE_READY" 150

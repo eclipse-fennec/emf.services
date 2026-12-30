@@ -368,6 +368,48 @@ be reachable around it. PEM, URL-encoded PEM and base64 DER are understood.
 A node that gets its certificate at runtime should not start without it:
 [Several nodes in one framework](USE_CASES.md#several-nodes-in-one-framework).
 
+## Check who offers a service
+
+**When.** A caller must be sure that a service was registered by the account it
+expects, not only that somebody with the role `service-provider` offers it.
+
+The broker writes the account it verified onto every reference:
+
+| Property | Content |
+| --- | --- |
+| `ddsr.principal.subject` | the name the broker read from the proof, as for the consumer id |
+| `ddsr.principal.issuer` | the issuer of the token, or the CA of the certificate |
+
+As a filter of the lookup:
+
+```java
+client.consumer().findFirst("AppStore",
+	"(&(ddsr.principal.subject=app-store)(ddsr.principal.issuer=https://idp.example/realms/apps))");
+```
+
+or on what was found, in TypeScript:
+
+```ts
+const subject = propertyOf(locator.reference, PRINCIPAL_SUBJECT_PROPERTY);
+const issuer = propertyOf(locator.reference, PRINCIPAL_ISSUER_PROPERTY);
+```
+
+**Good to know**
+
+- Prefer the filter. A caller whose service goes away looks for another one with the same
+  filter; a check in code has to be repeated after every such change.
+- Compare both. The same subject from another issuer is somebody else.
+- Absent means *not verified*: the broker runs without authentication, or the
+  service is one of the broker's own. Do not treat it as a match.
+- Read them from the **reference**. A provider cannot write them there; in the
+  implementation that travels with it, a provider can write anything.
+- Update the broker first. One from before these properties passes on whatever a
+  provider says under the names.
+- `ddsr.provider.name` is no proof: a provider name is free again once nothing is
+  registered under it. `ddsr.origin` is what a system calls itself.
+- Everybody who may look up sees these accounts.
+- The proxies of Remote Service Admin do not carry them, as no `ddsr.` name.
+
 ## Protect topics
 
 Over MQTT and AMQP a call passes a third party. Two protections complement each

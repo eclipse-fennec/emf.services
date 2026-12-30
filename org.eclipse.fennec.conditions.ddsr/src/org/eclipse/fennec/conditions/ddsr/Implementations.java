@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceProvider;
+import org.eclipse.fennec.services.common.BrokerProperties;
 
 /** What a filter and an expression see of an implementation. */
 final class Implementations {
@@ -39,7 +40,7 @@ final class Implementations {
 		for (Property property : implementation.getProperties()) {
 			EStructuralFeature feature = property.eClass().getEStructuralFeature("value");
 			Object value = feature == null ? null : property.eGet(feature);
-			if (property.getName() != null && value != null) {
+			if (property.getName() != null && value != null && !BrokerProperties.isTheBrokers(property.getName())) {
 				properties.put(property.getName(), value);
 			}
 		}

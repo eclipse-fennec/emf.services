@@ -236,6 +236,17 @@ class ConditionsOnDdsrTest {
 	}
 
 	@Test
+	void aProviderCannotSayWhatOnlyTheBrokerSays() {
+		provide("one", "eu", "A");
+		StringProperty claim = ServicesFactory.eINSTANCE.createStringProperty();
+		claim.setName("ddsr.principal.subject");
+		claim.setValue("somebody-else");
+		catalog.registry.getImplementations().get(0).getProperties().add(claim);
+
+		assertThat(source.offers().iterator().next().properties()).doesNotContainKey("ddsr.principal.subject");
+	}
+
+	@Test
 	void theSameProblemIsReportedOnce() {
 		provide("one", "eu", "A");
 		provide("two", "eu", "A");

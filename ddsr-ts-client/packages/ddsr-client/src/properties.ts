@@ -41,6 +41,18 @@ export type PropertyValue = string | number | boolean | string[];
 export const FINGERPRINT_PROPERTY = 'ddsr.fingerprint';
 
 /**
+ * The subject of the account that registered a service, as the broker
+ * verified it; absent when it verified nobody. An account is subject and
+ * issuer together. Read both from the reference: the implementation that
+ * travels with it is the provider's own document. The twin of Java's
+ * BrokerProperties.
+ */
+export const PRINCIPAL_SUBJECT_PROPERTY = 'ddsr.principal.subject';
+
+/** Who vouches for that subject; absent when the credential names no issuer. */
+export const PRINCIPAL_ISSUER_PROPERTY = 'ddsr.principal.issuer';
+
+/**
  * The value of a property along its type.
  *
  * @throws DdsrClientError for a whole number a JavaScript number cannot

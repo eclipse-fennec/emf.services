@@ -30,6 +30,7 @@ import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
+import org.eclipse.fennec.services.common.BrokerProperties;
 import org.eclipse.fennec.tags.service.TagSubjects;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -198,7 +199,7 @@ public final class DdsrTagSubjects implements TagSubjects {
 		Map<String, Object> properties = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 		for (Property property : implementation.getProperties()) {
 			Object value = valueOf(property);
-			if (property.getName() != null && value != null) {
+			if (property.getName() != null && value != null && !BrokerProperties.isTheBrokers(property.getName())) {
 				properties.put(property.getName(), value);
 			}
 		}

@@ -131,7 +131,12 @@ reason a consumer can address it at all.
 - The broker rewires published implementations onto its **live catalog
   entries** and decorates every reference with the implementation's
   properties plus `ddsr.fingerprint`(`.…`) and `ddsr.impl.fingerprint`
-  ([FINGERPRINTS.md](FINGERPRINTS.md)).
+  ([FINGERPRINTS.md](FINGERPRINTS.md)), `ddsr.origin` (how the system calls
+  itself) and, when the publish was authenticated, `ddsr.principal.subject`
+  and `ddsr.principal.issuer` (the account the broker verified). Only the
+  broker writes these names: what a provider says under one of them, in any
+  case, does not reach the reference. It stays in the implementation, which
+  is the provider's document — read the broker's word from the reference.
 
 ### What a reader does not do for a document
 

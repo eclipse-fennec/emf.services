@@ -16,12 +16,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import org.eclipse.fennec.services.ConsumerSession;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
 import org.eclipse.fennec.services.Principal;
+import org.eclipse.fennec.services.Property;
 import org.eclipse.fennec.services.RestFlavor;
 import org.eclipse.fennec.services.ServiceImplementation;
 import org.eclipse.fennec.services.ServiceInterface;
@@ -29,8 +32,10 @@ import org.eclipse.fennec.services.ServiceOperation;
 import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServiceReference;
 import org.eclipse.fennec.services.ServicesFactory;
+import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.common.CallPrincipal;
+import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -193,6 +198,101 @@ class BrokerOwnershipTest {
 		Principal recorded = liveReference().getRegistration().getPrincipal();
 		assertThat(recorded).isNotSameAs(onTheThread);
 		assertThat(onTheThread.eContainer()).isNull();
+	}
+
+	// ------------------------------------------------------------------
+	// what a consumer is told
+	// ------------------------------------------------------------------
+
+	@Test
+	void theReferenceNamesTheVerifiedAccount() {
+		as("provider-a", () -> publish("1.0.0"));
+
+		assertThat(told()).containsEntry("ddsr.principal.subject", List.of("provider-a"))
+				.containsEntry("ddsr.principal.issuer", List.of(ISSUER));
+		assertThat(broker.getServiceReferences("Payment", "(ddsr.principal.subject=provider-a)", null)).hasSize(1);
+		assertThat(broker.getServiceReferences("Payment", "(ddsr.principal.subject=provider-b)", null)).isEmpty();
+	}
+
+	@Test
+	void whatAProviderSaysUnderTheBrokersNamesIsLeftOut() {
+		as("provider-b", () -> publishClaiming("provider-a"));
+
+		assertThat(told()).containsEntry("ddsr.principal.subject", List.of("provider-b"))
+				.containsEntry("ddsr.principal.issuer", List.of(ISSUER))
+				.containsEntry("region", List.of("provider-a"))
+				.doesNotContainKeys("DDSR.Principal.Subject", "ddsr.fingerprint.Other");
+		assertThat(told().values()).allSatisfy(values -> assertThat(values).hasSize(1));
+		assertThat(broker.getServiceReferences("Payment", "(ddsr.principal.subject=provider-a)", null)).isEmpty();
+	}
+
+	@Test
+	void withoutAVerifiedCallerNoAccountIsNamed() {
+		publishClaiming("provider-a");
+
+		assertThat(told()).doesNotContainKeys("ddsr.principal.subject", "DDSR.Principal.Subject",
+				"ddsr.principal.issuer");
+	}
+
+	@Test
+	void theAccountIsStillNamedAfterAModification() {
+		as("provider-a", () -> publish("1.0.0"));
+
+		Diagnostic modified = as("provider-a", () -> {
+			ServiceProvider changed = claiming("provider-b");
+			return broker.modifyImplementation(changed, changed.getImplementations().get(0));
+		});
+
+		assertThat(modified.getSeverity()).as(modified.getMessage()).isNotEqualTo(DiagnosticSeverity.ERROR);
+		assertThat(told()).containsEntry("ddsr.principal.subject", List.of("provider-a"))
+				.containsEntry("region", List.of("provider-b"));
+	}
+
+	@Test
+	void whoClaimsARegistrationWithoutAnOwnerIsNamed() {
+		publish("1.0.0");
+
+		as("provider-a", () -> {
+			ServiceProvider changed = claiming("provider-b");
+			return broker.modifyImplementation(changed, changed.getImplementations().get(0));
+		});
+
+		assertThat(told()).containsEntry("ddsr.principal.subject", List.of("provider-a"));
+	}
+
+	@Test
+	void theAccountIsStillNamedAfterARestart() {
+		as("provider-b", () -> publishClaiming("provider-a"));
+		broker.close();
+
+		broker = new DdsrBrokerImpl(tmp.resolve("broker-state.xmi"), new InMemoryLookupBackend());
+
+		assertThat(told()).containsEntry("ddsr.principal.subject", List.of("provider-b"))
+				.containsEntry("ddsr.principal.issuer", List.of(ISSUER));
+	}
+
+	/** The properties of the one reference, every value of a name that is there more than once. */
+	private Map<String, List<Object>> told() {
+		return liveReference().getProperties().stream().collect(Collectors.groupingBy(Property::getName,
+				Collectors.mapping(Invocations::plainValue, Collectors.toList())));
+	}
+
+	private Diagnostic publishClaiming(String text) {
+		ServiceProvider provider = claiming(text);
+		return broker.publishImplementation(provider, provider.getImplementations().get(0));
+	}
+
+	/** A provider that says {@code text} under every name of the broker's, and under one of its own. */
+	private static ServiceProvider claiming(String text) {
+		ServiceProvider provider = provider("1.0.0");
+		for (String name : List.of("ddsr.principal.subject", "ddsr.principal.issuer", "DDSR.Principal.Subject",
+				"ddsr.fingerprint", "ddsr.fingerprint.Other", "ddsr.impl.fingerprint", "ddsr.origin", "region")) {
+			StringProperty property = ServicesFactory.eINSTANCE.createStringProperty();
+			property.setName(name);
+			property.setValue(text);
+			provider.getImplementations().get(0).getProperties().add(property);
+		}
+		return provider;
 	}
 
 	// ------------------------------------------------------------------

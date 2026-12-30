@@ -36,6 +36,8 @@ import {
   BrokerHttp,
   DdsrClientImpl,
   FINGERPRINT_PROPERTY,
+  PRINCIPAL_ISSUER_PROPERTY,
+  PRINCIPAL_SUBJECT_PROPERTY,
   fingerprint,
   knowsModel,
   propertiesOf,
@@ -63,6 +65,9 @@ const EXPECT_MQTT_PROBE = process.env.EXPECT_MQTT_PROBE === '1';
 // a configuration whose messaging broker is an amqp:// one, and this
 // consumer calls it with the same plugin built for AMQP.
 const EXPECT_AMQP_PROBE = process.env.EXPECT_AMQP_PROBE === '1';
+// The account the broker has to name on the provider's reference: the
+// client it published as, or empty for a broker that verifies nobody.
+const EXPECT_ACCOUNT = process.env.EXPECT_ACCOUNT;
 const GOLDEN = 'sd1:baafb26e152b76e0e6e713bb86a5e418c2d014d855b24df4d938a517c59807c0';
 
 const failures: string[] = [];
@@ -126,6 +131,13 @@ async function main(): Promise<void> {
   // decorates the reconnect anchor across the wire.
   const implFp = propertyOf(locator.reference, 'ddsr.impl.fingerprint');
   check('impl-fingerprint-present', typeof implFp === 'string' && implFp.startsWith('im1:'), `${implFp}`);
+
+  if (EXPECT_ACCOUNT !== undefined) {
+    const subject = propertyOf(locator.reference, PRINCIPAL_SUBJECT_PROPERTY);
+    const issuer = propertyOf(locator.reference, PRINCIPAL_ISSUER_PROPERTY);
+    check('verified-account', EXPECT_ACCOUNT ? subject === EXPECT_ACCOUNT && !!issuer : subject === undefined && issuer === undefined,
+      `${subject ?? 'none'} (${issuer ?? 'no issuer'})`);
+  }
 
   // 3. typed properties (the agreed cross-language property set, D8)
   const p = propertiesOf(locator.reference);

@@ -193,6 +193,13 @@ in `Registrations` and `Sessions`, where `immutableAfterPublish` is
 enforced too. It closes the session-takeover hole recorded in
 [Acquisition](ACQUISITION.md) §7.
 
+Whose a registration is also reaches the consumer: every reference carries
+the verified account as `ddsr.principal.subject` and `ddsr.principal.issuer`.
+`ServiceRegistration.principal` itself is runtime state and stays at the
+broker. The names belong to the broker, which leaves out what a provider
+says under them. Without an authenticated publish both are absent, and
+absent means *not verified*.
+
 A **domain** — a tenant, a topology — is a deployment fact in the first
 version: an issuer-plus-audience pair. A broker is configured with the
 domains it serves and refuses tokens of others; "one broker per domain,

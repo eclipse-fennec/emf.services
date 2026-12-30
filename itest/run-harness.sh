@@ -292,7 +292,8 @@ grep -q "ServiceInvocationResult" "$WORK/sse-tap.log" \
 echo "  ✓ sse-frame-is-a-cloud-event: $(echo "$SSE_FRAME" | cut -c1-96)…"
 
 (cd "$TS/examples/payment" && export_client harness-probe-ts \
-  && BROKER_URL="$BROKER_URL" EXPECT_LANG=java EXPECT_BINDINGS=1 corepack pnpm exec tsx harness-probe.ts) \
+  && EXPECT_ACCOUNT="$(secured && echo payment-java || true)" \
+    BROKER_URL="$BROKER_URL" EXPECT_LANG=java EXPECT_BINDINGS=1 corepack pnpm exec tsx harness-probe.ts) \
   >"$WORK/probe-a.log" 2>&1 &
 PROBE_PID=$!
 PIDS+=("$PROBE_PID")

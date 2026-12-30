@@ -45,6 +45,7 @@ import org.eclipse.fennec.services.StringProperty;
 import org.eclipse.fennec.services.broker.core.DdsrDiagnostics;
 import org.eclipse.fennec.services.broker.core.LookupBackend;
 import org.eclipse.fennec.services.broker.core.ServiceEventReasons;
+import org.eclipse.fennec.services.common.BrokerProperties;
 import org.eclipse.fennec.services.common.CallOrigin;
 import org.eclipse.fennec.services.common.CallPrincipal;
 import org.eclipse.fennec.services.fingerprint.ServiceDescriptionFingerprint;
@@ -127,6 +128,7 @@ final class Registrations implements Retirement, Republication {
 			if (impl.eContainer() instanceof ServiceProvider provider) {
 				ServiceRegistration reg = pairFor(provider, impl);
 				reg.setPrincipal(state.owners().of(Owners.keyOf(reg)));
+				decorateReference(reg.getReference(), impl);
 				state.register(reg);
 				lookup.serviceAdded(impl, reg.getReference());
 			}
@@ -143,6 +145,7 @@ final class Registrations implements Retirement, Republication {
 		// Who published it, as verified — what withdraw, modify and
 		// heartbeat are held against. publishedBy is only the claim.
 		Ownership.claim(reg);
+		decorateReference(reg.getReference(), implementation);
 		state.owners().set(Owners.keyOf(reg), reg.getPrincipal(), change);
 		state.register(reg);
 		change.undo(() -> state.drop(reg));
@@ -150,7 +153,11 @@ final class Registrations implements Retirement, Republication {
 		return reg;
 	}
 
-	/** The reference and registration pair consumers look up against. */
+	/**
+	 * The reference and registration pair consumers look up against. Its
+	 * properties say whose it is, so they are written once that is known
+	 * ({@link #decorateReference}).
+	 */
 	private ServiceRegistration pairFor(ServiceProvider provider, ServiceImplementation implementation) {
 		ServiceReference ref = ServicesFactory.eINSTANCE.createServiceReference();
 		ref.setId(UUID.randomUUID().toString());
@@ -166,7 +173,6 @@ final class Registrations implements Retirement, Republication {
 		reg.setPublishedBy(CallOrigin.requestor(null));
 		reg.setDomain(state.domain());
 		ref.setRegistration(reg);
-		decorateReference(ref, implementation);
 		return reg;
 	}
 
@@ -740,17 +746,23 @@ final class Registrations implements Retirement, Republication {
 	 * {@code ddsr.fingerprint} (single interface) or
 	 * {@code ddsr.fingerprint.<interfaceName>} (several), so any party
 	 * can compare its view of the contract against the broker's.
+	 *
+	 * <p>What the broker writes, only the broker writes: a property of
+	 * the provider under one of {@link BrokerProperties those names} is
+	 * left out.
 	 */
 	static void decorateReference(ServiceReference reference, ServiceImplementation implementation) {
 		for (Property property : implementation.getProperties()) {
-			reference.getProperties().add(EcoreUtil.copy(property));
+			if (!BrokerProperties.isTheBrokers(property.getName())) {
+				reference.getProperties().add(EcoreUtil.copy(property));
+			}
 		}
 		List<ServiceInterface> interfaces = implementation.getServiceInterfaces();
 		if (interfaces.size() == 1) {
-			addFingerprint(reference, "ddsr.fingerprint", interfaces.get(0));
+			addFingerprint(reference, BrokerProperties.FINGERPRINT, interfaces.get(0));
 		} else {
 			for (ServiceInterface si : interfaces) {
-				addFingerprint(reference, "ddsr.fingerprint." + si.getName(), si);
+				addFingerprint(reference, BrokerProperties.FINGERPRINT + "." + si.getName(), si);
 			}
 		}
 		// im1 beside the sd1s (ACQUISITION.md §11.1): computed AFTER the
@@ -758,12 +770,7 @@ final class Registrations implements Retirement, Republication {
 		// the contract components are the catalog truth. Providers compare
 		// it on reconnect to decide lease-renew vs re-publish.
 		String implFingerprint = ServiceImplementationFingerprint.fingerprint(implementation);
-		if (implFingerprint != null) {
-			StringProperty property = ServicesFactory.eINSTANCE.createStringProperty();
-			property.setName("ddsr.impl.fingerprint");
-			property.setValue(implFingerprint);
-			reference.getProperties().add(property);
-		}
+		add(reference, BrokerProperties.IMPLEMENTATION_FINGERPRINT, implFingerprint);
 		// The origin, projected from the registration onto the reference
 		// (#125). The registration itself is runtime state — it is in no
 		// snapshot and in no wire document — so the field alone could be
@@ -771,21 +778,29 @@ final class Registrations implements Retirement, Republication {
 		// reference, so this is where an auditor and an event can see it,
 		// and there is still exactly one source: the field.
 		ServiceRegistration registration = reference.getRegistration();
-		if (registration != null && registration.getPublishedBy() != null) {
-			StringProperty property = ServicesFactory.eINSTANCE.createStringProperty();
-			property.setName("ddsr.origin");
-			property.setValue(registration.getPublishedBy());
-			reference.getProperties().add(property);
+		if (registration == null) {
+			return;
+		}
+		add(reference, BrokerProperties.ORIGIN, registration.getPublishedBy());
+		// The origin is what the system calls itself; this is the account
+		// the broker verified, projected for the same reason.
+		Principal owner = registration.getPrincipal();
+		if (owner != null) {
+			add(reference, BrokerProperties.PRINCIPAL_SUBJECT, owner.getSubject());
+			add(reference, BrokerProperties.PRINCIPAL_ISSUER, owner.getIssuer());
 		}
 	}
 	static void addFingerprint(ServiceReference reference, String propertyName, ServiceInterface si) {
-		String fingerprint = ServiceDescriptionFingerprint.fingerprint(si);
-		if (fingerprint == null) {
+		add(reference, propertyName, ServiceDescriptionFingerprint.fingerprint(si));
+	}
+
+	private static void add(ServiceReference reference, String name, String value) {
+		if (value == null) {
 			return;
 		}
 		StringProperty property = ServicesFactory.eINSTANCE.createStringProperty();
-		property.setName(propertyName);
-		property.setValue(fingerprint);
+		property.setName(name);
+		property.setValue(value);
 		reference.getProperties().add(property);
 	}
 }

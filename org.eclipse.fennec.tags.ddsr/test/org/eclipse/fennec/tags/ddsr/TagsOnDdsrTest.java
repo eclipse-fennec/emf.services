@@ -188,7 +188,7 @@ class TagsOnDdsrTest {
 
 	@Test
 	void aPropertyDoesNotSayWhoTheProviderIs() {
-		for (String name : List.of("ddsr.provider.name", "DDSR.Implementation.Name")) {
+		for (String name : List.of("ddsr.provider.name", "DDSR.Implementation.Name", "ddsr.principal.subject")) {
 			StringProperty claim = ServicesFactory.eINSTANCE.createStringProperty();
 			claim.setName(name);
 			claim.setValue("somebody-else");
@@ -196,7 +196,8 @@ class TagsOnDdsrTest {
 		}
 
 		endpoint.putRule("payment/terms/instant", "implementation",
-				"(|(ddsr.provider.name=somebody-else)(ddsr.implementation.name=somebody-else))");
+				"(|(ddsr.provider.name=somebody-else)(ddsr.implementation.name=somebody-else)"
+						+ "(ddsr.principal.subject=somebody-else))");
 
 		assertThat(endpoint.find(List.of("payment/terms/instant"), MatchMode.ANY, "implementation").getKeys()).isEmpty();
 	}

@@ -58,6 +58,8 @@ The first release. There is nothing to migrate from; this is what it contains.
   contract, on every transport ([Security](docs/SECURITY.md)). The broker image is
   secured unless told otherwise.
 - API keys for calls to endpoints outside Fennec Services.
+- A reference names the account that registered the service, as the broker verified it
+  ([Check who offers a service](docs/SECURITY_SETUP.md#check-who-offers-a-service)).
 
 ### Around it
 

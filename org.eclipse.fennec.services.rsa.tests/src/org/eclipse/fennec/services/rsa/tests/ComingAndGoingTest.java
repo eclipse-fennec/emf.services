@@ -217,7 +217,10 @@ class ComingAndGoingTest {
 				String.join(",", (String[]) service.getProperty(Constants.OBJECTCLASS)), 1, Integer::sum));
 		Configuration[] kept = configurations.listConfigurations(null);
 		Map<String, Integer> threads = new TreeMap<>();
-		Thread.getAllStackTraces().keySet()
+		// The JVM carries virtual threads on up to one thread per processor, as
+		// many as were busy at once, and keeps them for a while.
+		Thread.getAllStackTraces().keySet().stream()
+				.filter(thread -> !"jdk.internal.misc.CarrierThread".equals(thread.getClass().getName()))
 				.forEach(thread -> threads.merge(thread.getName().replaceAll("[0-9a-f]{4,}|\\d+", "#"), 1, Integer::sum));
 		return new Left(services, kept == null ? List.of() : Arrays.stream(kept).map(Configuration::getPid).sorted()
 				.toList(), threads, ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed());

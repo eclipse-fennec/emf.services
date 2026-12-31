@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import org.eclipse.fennec.services.client.DdsrClient;
@@ -35,8 +37,11 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceListener;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
+import org.osgi.service.cm.ConfigurationEvent;
+import org.osgi.service.cm.ConfigurationListener;
 import org.osgi.service.cm.ManagedService;
 import org.osgi.test.common.annotation.InjectBundleContext;
 import org.osgi.test.common.annotation.InjectService;
@@ -64,6 +69,9 @@ class ComingAndGoingTest {
 			"org.eclipse.fennec.services.rsa.config", "org.eclipse.fennec.services.rsa.topology",
 			"org.eclipse.fennec.conditions.client");
 
+	/** A configuration nobody uses: its event says that those before it were delivered. */
+	private static final String MARKER = "org.eclipse.fennec.services.rsa.tests.marker";
+
 	private static final int ROUNDS = setting("FENNEC_DYNAMICS_ROUNDS", 60);
 
 	private static final int SEED = setting("FENNEC_DYNAMICS_SEED", new Random().nextInt(100_000));
@@ -79,6 +87,9 @@ class ComingAndGoingTest {
 	private final Map<String, Configuration> nodes = new LinkedHashMap<>();
 
 	private final List<ServiceListener> asking = new ArrayList<>();
+
+	/** Whether configurations may be on their way out since {@link #whatWasDeletedIsGone()}. */
+	private boolean deleting;
 
 	@Test
 	@DisplayName("nothing is left of what came and went")
@@ -112,6 +123,35 @@ class ComingAndGoingTest {
 		}
 	}
 
+	/**
+	 * Returns when everybody was told of the configurations deleted so far.
+	 *
+	 * <p>A bundle must not start in between: Felix SCR (2.3.0) reads the
+	 * configurations of the components of a starting bundle, and when one is
+	 * deleted before SCR has used it, the event comes too early. The component
+	 * then runs with the deleted configuration until its bundle stops.
+	 */
+	private void whatWasDeletedIsGone() throws Exception {
+		// Once for the role, whose part then deletes what it derived, and once for that.
+		for (int i = 0; i < 2; i++) {
+			CountDownLatch told = new CountDownLatch(1);
+			ServiceRegistration<ConfigurationListener> listener = context.registerService(ConfigurationListener.class,
+					event -> {
+						if (MARKER.equals(event.getPid()) && event.getType() == ConfigurationEvent.CM_UPDATED) {
+							told.countDown();
+						}
+					}, null);
+			Dictionary<String, Object> now = new Hashtable<>();
+			now.put("at", System.nanoTime());
+			Configuration marker = configurations.getConfiguration(MARKER, "?");
+			marker.update(now);
+			assertThat(told.await(30, TimeUnit.SECONDS)).as("configuration events are delivered, seed " + SEED).isTrue();
+			listener.unregister();
+			marker.delete();
+		}
+		deleting = false;
+	}
+
 	private void rounds(int count) throws Exception {
 		for (int i = 0; i < count; i++) {
 			step();
@@ -120,6 +160,7 @@ class ComingAndGoingTest {
 		}
 		for (Configuration node : nodes.values()) {
 			node.delete();
+			deleting = true;
 		}
 		nodes.clear();
 		asking.forEach(context::removeServiceListener);
@@ -132,12 +173,14 @@ class ComingAndGoingTest {
 		case 0, 1 -> {
 			Configuration role = configurations.getFactoryConfiguration(CONSUMER, node, "?");
 			role.update(role(node, random.nextBoolean(), random.nextBoolean()));
-			nodes.put(node, role);
+			// Another role takes back what the one before derived.
+			deleting |= nodes.put(node, role) != null;
 		}
 		case 2 -> {
 			Configuration gone = nodes.remove(node);
 			if (gone != null) {
 				gone.delete();
+				deleting = true;
 			}
 		}
 		case 3 -> {
@@ -154,6 +197,9 @@ class ComingAndGoingTest {
 			Bundle bundle = bundle(BUNDLES.get(random.nextInt(BUNDLES.size())));
 			bundle.stop();
 			Thread.sleep(random.nextInt(50));
+			if (deleting) {
+				whatWasDeletedIsGone();
+			}
 			bundle.start();
 		}
 		}
@@ -239,10 +285,11 @@ class ComingAndGoingTest {
 		}
 	}
 
-	private static void await(String what, BooleanSupplier condition) throws InterruptedException {
+	private void await(String what, BooleanSupplier condition) throws InterruptedException {
 		long until = System.nanoTime() + 30_000_000_000L;
 		while (!condition.getAsBoolean()) {
-			assertThat(System.nanoTime() < until).as("waited 30 s: " + what + ", seed " + SEED).isTrue();
+			assertThat(System.nanoTime() < until).as("waited 30 s: " + what + ", seed " + SEED + ", there are "
+					+ clients() + " and " + services("(fennec.node=*)")).isTrue();
 			Thread.sleep(50);
 		}
 	}

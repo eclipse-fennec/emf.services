@@ -317,7 +317,7 @@ public final class PayloadModelFetch {
 	 * service — which is how emf.osgi offers a generated model, and how
 	 * this class offers what it fetched.
 	 */
-	private static Known registeredIn(BundleContext context) {
+	static Known registeredIn(BundleContext context) {
 		return nsURI -> {
 			EPackage global = EPackage.Registry.INSTANCE.getEPackage(nsURI);
 			if (global != null) {

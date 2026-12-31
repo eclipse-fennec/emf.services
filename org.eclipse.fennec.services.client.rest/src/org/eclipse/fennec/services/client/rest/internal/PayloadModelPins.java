@@ -14,19 +14,31 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import java.io.IOException;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.fennec.services.ModelReference;
 import org.eclipse.fennec.services.ServiceInterface;
+import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.models.ContractPins;
 import org.eclipse.fennec.services.models.PinnedModels;
 
 /**
  * A provider's half of payload models (#256): before a contract goes to
- * the broker, every package its slots are typed with is handed in.
+ * the broker, every package its slots are typed with is handed in, and
+ * every other package it pins that this node has (#466).
+ *
+ * <p>The others are the packages no slot names: a slot typed
+ * {@code EObject}, or with a common supertype, carries objects of
+ * packages only the provider knows, and it lists them in the contract's
+ * {@code models}. One this node does not have is left to the broker,
+ * which takes the contract if it knows the model already.
  *
  * <p>A contract is pinned when it is made (#359, {@link ContractPins}),
  * so here a pin is checked, not written: the broker's fingerprint must be
@@ -46,12 +58,15 @@ final class PayloadModelPins {
 	}
 
 	/**
+	 * @param here   the package this node has under an nsURI, or
+	 *               {@code null}
 	 * @param handIn hands one Ecore document to the broker and answers its
 	 *               fingerprint, or empty when the broker takes no models
 	 * @return why the contract cannot go, or empty when it can
 	 */
-	static Optional<String> pin(ServiceInterface contract, Function<byte[], Optional<String>> handIn) {
-		for (EPackage ePackage : ContractPins.packagesOf(contract).values()) {
+	static Optional<String> pin(ServiceInterface contract, Function<String, EPackage> here,
+			Function<byte[], Optional<String>> handIn) {
+		for (EPackage ePackage : packagesOf(contract, here)) {
 			byte[] ecore;
 			try {
 				ecore = ecoreOf(ePackage);
@@ -70,10 +85,31 @@ final class PayloadModelPins {
 						+ ", but the package this node has is " + fingerprint.get());
 			}
 			if (pinned.isEmpty()) {
-				ContractPins.pin(contract, nsURI -> fingerprint);
+				// This package only: the fingerprint says nothing about another one.
+				ContractPins.pin(contract,
+						nsURI -> nsURI.equals(ePackage.getNsURI()) ? fingerprint : Optional.empty());
 			}
 		}
 		return Optional.empty();
+	}
+
+	/** The packages of the slots, then those the contract pins beside them and this node has. */
+	private static Collection<EPackage> packagesOf(ServiceInterface contract, Function<String, EPackage> here) {
+		Map<String, EPackage> packages = ContractPins.packagesOf(contract);
+		for (ModelReference model : contract.getModels()) {
+			String nsURI = model.getNsURI();
+			if (nsURI == null || nsURI.isBlank() || model.getFingerprint() == null || packages.containsKey(nsURI)
+					|| EcorePackage.eNS_URI.equals(nsURI) || ServicesPackage.eNS_URI.equals(nsURI)) {
+				continue;
+			}
+			EPackage ePackage = here.apply(nsURI);
+			// A pin carries a root package with everything in it; a nested
+			// one has no document of its own.
+			if (ePackage != null && ePackage.getESuperPackage() == null) {
+				packages.put(nsURI, ePackage);
+			}
+		}
+		return packages.values();
 	}
 
 	/**

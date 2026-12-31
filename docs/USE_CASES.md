@@ -672,6 +672,10 @@ fetches them. In Java both happen by themselves.
 
 - The contract pins the exact version. A provider whose package differs from
   the one pinned is stopped with an error instead of being misread later.
+- An operation that takes or returns any `EObject` does not say which packages
+  travel. List them in the contract's `models`: the Java client hands in each one
+  its node has, and consumers fetch them. A package that is missing there cannot
+  be read by a consumer that does not have it.
 - `DDSR_MODELS_STRICT=true` refuses contracts that pin nothing. The contracts
   `Tags` and `Conditions` are refused then as well.
 - A model above 1 MiB needs `DDSR_MODELS_MAX_BYTES`.

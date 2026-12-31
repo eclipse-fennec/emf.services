@@ -144,7 +144,14 @@ Four things to know:
   to its own, #374 - the broker reads it under another URI, and fp1
   keys a reference it cannot resolve by that reference's URI), and a pin that differs from it stops the contract with an error
   `Diagnostic` - it describes a model version the broker does not get.
-  A package the contract does not pin at all (a hand-written document)
+  Handed in are the packages of the slots, and every other package the
+  contract pins that this node has (#466): list those in `models`
+  yourself when a slot is typed `EObject` or with a common supertype,
+  because no slot names them. One the node does not have (no `EPackage`
+  service with that `emf.nsURI`, not in the global registry) is left to
+  the broker, which refuses the contract unless it knows the model
+  already.
+  A package of a slot that the contract does not pin (a hand-written document)
   is pinned there with the broker's fingerprint, on the object you pass
   to `addCatalogEntry`; such a contract's address is that object's,
   taken after the call. A different version of a payload model moves

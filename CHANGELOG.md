@@ -18,7 +18,8 @@ The first release. There is nothing to migrate from; this is what it contains.
 - Contracts and implementations are addressed by their content, `sd1` and `im1`,
   computed alike in Java and TypeScript ([Fingerprints](docs/FINGERPRINTS.md)).
 - A contract pins the Ecore models of its payload. The broker keeps them, or reads
-  them from a Model Atlas, and consumers fetch what they lack.
+  them from a Model Atlas, and consumers fetch what they lack. A Java provider
+  hands in every model its contract pins and it has, also those no parameter names.
 - Consumers hear that a service goes before it is gone. Providers that promise a
   heartbeat are retired when it stops ([Eventing](docs/EVENTING.md)).
 - A container image, configured by environment variables

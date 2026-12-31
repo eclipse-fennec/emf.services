@@ -15,14 +15,19 @@ package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.lang.annotation.Annotation;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.GenericType;
@@ -33,11 +38,17 @@ import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.NewCookie;
 import jakarta.ws.rs.core.Response;
 
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.fennec.services.Diagnostic;
 import org.eclipse.fennec.services.DiagnosticSeverity;
+import org.eclipse.fennec.services.ModelReference;
+import org.eclipse.fennec.services.ServiceInterface;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.junit.jupiter.api.Test;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.ServiceReference;
 
 /**
  * How the proxies turn an HTTP response into the Diagnostic the SDK
@@ -179,5 +190,47 @@ class CatalogHttpProxyTest {
 				.startsWith("the request body is not readable")
 				.doesNotContain("could not parse");
 		assertThat(refused.closed).isTrue();
+	}
+
+	/** #466: the package is an EPackage service of this framework, and no slot names it. */
+	@Test
+	void aPinnedPackageOfThisFrameworkIsHandedInBeforeTheContract() throws Exception {
+		String nsURI = "http://example.org/pinned-only/1.0";
+		EPackage ePackage = EcoreFactory.eINSTANCE.createEPackage();
+		ePackage.setName("pinned");
+		ePackage.setNsPrefix("pinned");
+		ePackage.setNsURI(nsURI);
+		@SuppressWarnings("unchecked")
+		ServiceReference<EPackage> reference = mock(ServiceReference.class);
+		BundleContext context = mock(BundleContext.class);
+		when(context.getServiceReferences(EPackage.class, "(emf.nsURI=" + nsURI + ")")).thenReturn(List.of(reference));
+		when(context.getService(reference)).thenReturn(ePackage);
+		ServiceInterface contract = ServicesFactory.eINSTANCE.createServiceInterface();
+		contract.setName("Readings");
+		ModelReference model = ServicesFactory.eINSTANCE.createModelReference();
+		model.setNsURI(nsURI);
+		model.setFingerprint("fp1:pinned");
+		contract.getModels().add(model);
+		List<String> requests = new CopyOnWriteArrayList<>();
+		try (RealHttp http = new RealHttp()) {
+			http.serve("/broker", exchange -> {
+				String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+				requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath() + " "
+						+ body.contains("nsURI=\"" + nsURI + "\""));
+				boolean models = exchange.getRequestURI().getPath().endsWith("/models");
+				byte[] answer = (models ? "fp1:pinned" : "taken").getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().add("Content-Type", "text/plain");
+				exchange.sendResponseHeaders(200, answer.length);
+				exchange.getResponseBody().write(answer);
+				exchange.close();
+			});
+			CatalogHttpProxy catalog = new CatalogHttpProxy();
+			RealHttp.set(catalog, "tx", http.transport(Map.of()));
+			RealHttp.set(catalog, "context", context);
+
+			catalog.addCatalogEntry(contract, "me");
+		}
+
+		assertThat(requests).containsExactly("PUT /broker/models true", "POST /broker/catalog true");
 	}
 }

@@ -26,6 +26,8 @@ import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.broker.core.BrokerCatalog;
 import org.eclipse.fennec.services.common.RetryLaterException;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Modified;
@@ -69,6 +71,10 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 	@Reference(name = "transport")
 	private RestTransport tx;
 
+	/** Where the packages a contract pins beside those of its slots are found (#466). */
+	@Activate
+	private BundleContext context;
+
 	/**
 	 * The requestor a governance call names.
 	 *
@@ -86,7 +92,8 @@ public final class CatalogHttpProxy implements BrokerCatalog {
 	public Diagnostic addCatalogEntry(ServiceInterface serviceInterface, String requestor) {
 		// The payload models first (#256). The contract pins them already
 		// (#359); a pin that is not the broker's stops it here.
-		Optional<String> mismatch = PayloadModelPins.pin(serviceInterface, this::handInModel);
+		Optional<String> mismatch = PayloadModelPins.pin(serviceInterface,
+				PayloadModelFetch.registeredIn(context), this::handInModel);
 		if (mismatch.isPresent()) {
 			Diagnostic refused = ServicesFactory.eINSTANCE.createDiagnostic();
 			refused.setSeverity(DiagnosticSeverity.ERROR);

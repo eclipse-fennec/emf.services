@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
@@ -46,6 +47,11 @@ import org.junit.jupiter.api.Test;
 
 /** A provider hands in its payload models and pins the broker's fingerprint (#256). */
 class PayloadModelPinsTest {
+
+	/** A node that has no package beside those the slots are typed with. */
+	private static final Function<String, EPackage> NOTHING_ELSE = nsURI -> null;
+
+	private static final String READINGS = "http://example.org/readings/1.0";
 
 	private static EPackage readings() {
 		EPackage ePackage = EcoreFactory.eINSTANCE.createEPackage();
@@ -89,7 +95,7 @@ class PayloadModelPinsTest {
 				EcorePackage.Literals.EOBJECT);
 		List<String> handedIn = new ArrayList<>();
 
-		PayloadModelPins.pin(contract, ecore -> {
+		PayloadModelPins.pin(contract, NOTHING_ELSE, ecore -> {
 			handedIn.add(new String(ecore, StandardCharsets.UTF_8));
 			return Optional.of("fp1:from-the-broker");
 		});
@@ -108,7 +114,7 @@ class PayloadModelPinsTest {
 	void aBrokerThatTakesNoModelsLeavesTheContractAsItWas() {
 		ServiceInterface contract = typedWith((EClass) readings().getEClassifier("Reading"));
 
-		PayloadModelPins.pin(contract, ecore -> Optional.empty());
+		PayloadModelPins.pin(contract, NOTHING_ELSE, ecore -> Optional.empty());
 
 		assertThat(contract.getModels()).isEmpty();
 	}
@@ -122,7 +128,7 @@ class PayloadModelPinsTest {
 	void aPinThatMatchesTheBrokersFingerprintIsKept() {
 		ServiceInterface contract = pinnedAt("fp1:from-the-broker");
 
-		assertThat(PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker"))).isEmpty();
+		assertThat(PayloadModelPins.pin(contract, NOTHING_ELSE, ecore -> Optional.of("fp1:from-the-broker"))).isEmpty();
 
 		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint)
 				.containsExactly("fp1:from-the-broker");
@@ -132,7 +138,7 @@ class PayloadModelPinsTest {
 	void aPinThatDiffersFromTheBrokersFingerprintStopsTheContract() {
 		ServiceInterface contract = pinnedAt("fp1:another-version");
 
-		assertThat(PayloadModelPins.pin(contract, ecore -> Optional.of("fp1:from-the-broker")))
+		assertThat(PayloadModelPins.pin(contract, NOTHING_ELSE, ecore -> Optional.of("fp1:from-the-broker")))
 				.hasValueSatisfying(reason -> assertThat(reason).contains("fp1:another-version", "fp1:from-the-broker"));
 		assertThat(contract.getModels()).extracting(ModelReference::getFingerprint)
 				.as("never corrected silently").containsExactly("fp1:another-version");
@@ -149,7 +155,7 @@ class PayloadModelPinsTest {
 		String before = ContractAddressing.fingerprint(original);
 		ServiceInterface sent = EcoreUtil.copy(original);
 
-		PayloadModelPins.pin(sent, ecore -> Optional.of("fp1:from-the-broker"));
+		PayloadModelPins.pin(sent, NOTHING_ELSE, ecore -> Optional.of("fp1:from-the-broker"));
 
 		assertThat(ContractAddressing.fingerprint(sent)).isEqualTo(before);
 		assertThat(ContractAddressing.fingerprint(original)).isEqualTo(before);
@@ -205,5 +211,82 @@ class PayloadModelPinsTest {
 				EcorePackage.Literals.ETYPED_ELEMENT__ETYPE, false);
 		assertThat(EcoreUtil.getURI(proxy)).isEqualTo(EcoreUtil.getURI(unit));
 		assertThat(readReading.getEStructuralFeature("previous").getEType()).isSameAs(readReading);
+	}
+
+	@Test
+	void twoPackagesWithoutAPinEachGetTheirOwnFingerprint() {
+		EPackage units = readings();
+		units.setNsURI("http://example.org/units/1.0");
+		units.eResource().setURI(URI.createURI(units.getNsURI()));
+		ServiceInterface contract = typedWith((EClass) readings().getEClassifier("Reading"),
+				(EClass) units.getEClassifier("Reading"));
+
+		assertThat(PayloadModelPins.pin(contract, NOTHING_ELSE, ecore -> Optional.of(
+				new String(ecore, StandardCharsets.UTF_8).contains("units/1.0") ? "fp1:units" : "fp1:readings"))).isEmpty();
+
+		assertThat(contract.getModels()).extracting(ModelReference::getNsURI, ModelReference::getFingerprint)
+				.containsExactly(tuple("http://example.org/readings/1.0", "fp1:readings"),
+						tuple("http://example.org/units/1.0", "fp1:units"));
+	}
+
+	/** A contract whose slot is typed EObject, so that only its pins say what travels. */
+	private static ServiceInterface pinning(String nsURI, String fingerprint) {
+		ServiceInterface contract = typedWith(EcorePackage.Literals.EOBJECT);
+		ModelReference model = ServicesFactory.eINSTANCE.createModelReference();
+		model.setNsURI(nsURI);
+		model.setFingerprint(fingerprint);
+		contract.getModels().add(model);
+		return contract;
+	}
+
+	@Test
+	void aPinnedPackageNoSlotNamesIsHandedInWhenThisNodeHasIt() {
+		EPackage readings = readings();
+		ServiceInterface contract = pinning(READINGS, "fp1:readings");
+		String before = ContractAddressing.fingerprint(contract);
+		List<String> handedIn = new ArrayList<>();
+
+		assertThat(PayloadModelPins.pin(contract, nsURI -> READINGS.equals(nsURI) ? readings : null, ecore -> {
+			handedIn.add(new String(ecore, StandardCharsets.UTF_8));
+			return Optional.of("fp1:readings");
+		})).isEmpty();
+
+		assertThat(handedIn).singleElement().asString().contains("nsURI=\"" + READINGS + "\"");
+		assertThat(ContractAddressing.fingerprint(contract)).isEqualTo(before);
+	}
+
+	@Test
+	void aPinnedPackageNoSlotNamesStopsTheContractWhenThisNodeHasAnotherVersion() {
+		EPackage readings = readings();
+
+		assertThat(PayloadModelPins.pin(pinning(READINGS, "fp1:another-version"), nsURI -> readings,
+				ecore -> Optional.of("fp1:readings")))
+				.hasValueSatisfying(reason -> assertThat(reason).contains("fp1:another-version", "fp1:readings"));
+	}
+
+	@Test
+	void aPinnedPackageThisNodeDoesNotHaveIsLeftToTheBroker() {
+		List<byte[]> handedIn = new ArrayList<>();
+
+		assertThat(PayloadModelPins.pin(pinning(READINGS, "fp1:readings"), NOTHING_ELSE, ecore -> {
+			handedIn.add(ecore);
+			return Optional.of("fp1:readings");
+		})).isEmpty();
+
+		assertThat(handedIn).isEmpty();
+	}
+
+	@Test
+	void aPackageASlotNamesAndTheContractPinsIsHandedInOnce() {
+		EPackage readings = readings();
+		ServiceInterface contract = pinnedAt("fp1:readings");
+		List<byte[]> handedIn = new ArrayList<>();
+
+		PayloadModelPins.pin(contract, nsURI -> readings, ecore -> {
+			handedIn.add(ecore);
+			return Optional.of("fp1:readings");
+		});
+
+		assertThat(handedIn).hasSize(1);
 	}
 }

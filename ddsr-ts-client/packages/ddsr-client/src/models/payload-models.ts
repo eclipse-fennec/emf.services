@@ -87,28 +87,117 @@ export async function pinModels(contract: ServiceInterface, ecores: string[], br
   }
 }
 
+/** A model this node got from the broker, as opposed to one it has of its own. */
+interface Fetched {
+  ePackage: EPackage;
+  /** What it was read from, and is read from again when a package it refers to is exchanged. */
+  ecore: string;
+  fingerprint: string | undefined;
+  /** The references it has followed already, in this version and those before. */
+  followed: Set<string>;
+}
+
+const fetchedModels = new Map<string, Fetched>();
+
+/** How many registrations a package remembers; forgetting one costs at most one more exchange. */
+const MAX_FOLLOWED = 1000;
+
+/** The fetched model of this nsURI, as long as nobody put another one in its place. */
+function fetchedOf(nsURI: string): Fetched | undefined {
+  const own = fetchedModels.get(nsURI);
+  if (!own) return undefined;
+  if (EPackageRegistry.INSTANCE.get(nsURI) === own.ePackage) return own;
+  fetchedModels.delete(nsURI);
+  return undefined;
+}
+
+function follow(own: Fetched, referenceId: string | undefined): void {
+  if (!referenceId) return;
+  own.followed.add(referenceId);
+  if (own.followed.size > MAX_FOLLOWED) own.followed.delete(own.followed.values().next().value!);
+}
+
+/** Puts another version in place of a fetched model, and reads what refers to it again. */
+function exchange(nsURI: string, own: Fetched, ecore: string, fingerprint: string): void {
+  const before = own.ePackage;
+  EPackageRegistry.INSTANCE.delete(nsURI);
+  try {
+    own.ePackage = registerModel(ecore);
+  } catch (error) {
+    EPackageRegistry.INSTANCE.set(nsURI, before);
+    throw error;
+  }
+  own.ecore = ecore;
+  own.fingerprint = fingerprint;
+  const changed = [nsURI];
+  const seen = new Set(changed);
+  for (const target of changed) {
+    for (const [referring, one] of [...fetchedModels]) {
+      if (seen.has(referring) || !one.ecore.includes(`${target}#`) || fetchedOf(referring) !== one) continue;
+      seen.add(referring);
+      changed.push(referring);
+      EPackageRegistry.INSTANCE.delete(referring);
+      one.ePackage = registerModel(one.ecore);
+    }
+  }
+}
+
 /**
  * Fetches and registers every model the contract pins that this node does
  * not know yet.
  *
+ * A model that was fetched follows its provider (#468): when a
+ * registration not seen before pins it in another version, and the broker
+ * has that version, it is exchanged. Only one version of an nsURI can be
+ * read at a time; each registration causes at most one exchange, so two
+ * providers that pin different versions are not exchanged for each other
+ * again and again. A package this node has of its own is never touched.
+ *
+ * @param referenceId the registration that offers the contract; without
+ *   it nothing is exchanged
  * @returns the nsURIs fetched
  * @throws Error naming those the broker does not have, after the others
  *   were fetched
  */
-export async function ensureModels(contract: ServiceInterface, broker: ModelBroker): Promise<string[]> {
+export async function ensureModels(
+  contract: ServiceInterface, broker: ModelBroker, referenceId?: string
+): Promise<string[]> {
   const fetched: string[] = [];
   const missing: string[] = [];
   for (const model of toArray<{ nsURI?: string | null; fingerprint?: string | null }>(
     (contract as unknown as { models?: unknown }).models)) {
-    if (!model.nsURI || knowsModel(model.nsURI)) continue;
-    const ecore = await broker.fetchModel(model.nsURI, model.fingerprint ?? undefined);
+    if (!model.nsURI) continue;
+    const pin = model.fingerprint ?? undefined;
+    const before = fetchedOf(model.nsURI);
+    if (before ? !movesTo(before, pin, referenceId) : knowsModel(model.nsURI)) continue;
+    const ecore = await broker.fetchModel(model.nsURI, pin);
     if (ecore === undefined) {
-      missing.push(`${model.nsURI}${model.fingerprint ? ` at ${model.fingerprint}` : ''}`);
+      missing.push(`${model.nsURI}${pin ? ` at ${pin}` : ''}`);
       continue;
     }
-    registerModel(ecore);
+    // Looked at again: another lookup may have brought it meanwhile.
+    const own = fetchedOf(model.nsURI);
+    if (own) {
+      if (!pin || !movesTo(own, pin, referenceId)) continue;
+      if (own.ecore === ecore) own.fingerprint = pin;
+      else exchange(model.nsURI, own, ecore, pin);
+      follow(own, referenceId);
+    } else {
+      if (knowsModel(model.nsURI)) continue;
+      const fresh: Fetched = { ePackage: registerModel(ecore), ecore, fingerprint: pin, followed: new Set() };
+      follow(fresh, referenceId);
+      fetchedModels.set(model.nsURI, fresh);
+    }
     fetched.push(model.nsURI);
   }
   if (missing.length > 0) throw new Error(`the broker has no payload model ${missing.join(', ')}`);
   return fetched;
+}
+
+/** Whether this registration is the first to say that the model has another version now. */
+function movesTo(own: Fetched, pin: string | undefined, referenceId: string | undefined): boolean {
+  if (!pin || !referenceId || own.followed.has(referenceId)) return false;
+  if (own.fingerprint !== pin) return true;
+  follow(own, referenceId);
+  return false;
 }

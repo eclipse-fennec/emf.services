@@ -170,8 +170,22 @@ public final class LookupHttpProxy implements BrokerLookup {
 		if (envelope == null) {
 			return Collections.emptyList();
 		}
-		payloadModels.ensure(contractsIn(bundle));
+		payloadModels.ensureOffered(offersIn(envelope, bundle));
 		return new ArrayList<>(envelope.getReferences());
+	}
+
+	/** What each registration found offers, in the order of the answer; then the contracts no reference leads to. */
+	private List<PayloadModelFetch.Offer> offersIn(LocalServiceRegistry envelope, XmiBundle bundle) {
+		List<PayloadModelFetch.Offer> offers = new ArrayList<>();
+		for (ServiceReference reference : envelope.getReferences()) {
+			ServiceImplementation implementation = getImplementationForReference(reference);
+			if (implementation != null) {
+				offers.add(new PayloadModelFetch.Offer(reference.getId(),
+						List.copyOf(implementation.getServiceInterfaces())));
+			}
+		}
+		offers.add(new PayloadModelFetch.Offer(null, contractsIn(bundle)));
+		return offers;
 	}
 
 	/** The contracts a lookup answer carries: its sibling roots, and what the implementations name. */

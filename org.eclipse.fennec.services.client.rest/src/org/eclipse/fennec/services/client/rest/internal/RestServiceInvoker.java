@@ -75,6 +75,7 @@ import org.osgi.service.component.propertytypes.ServiceDescription;
 
 import io.cloudevents.model.ce.CloudEvent;
 import jakarta.ws.rs.ProcessingException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
@@ -613,9 +614,26 @@ public final class RestServiceInvoker implements ServiceInvoker {
 				throw new DdsrException(unread.getMessage(), unread);
 			}
 			throw RestFailures.brokenOff(unread, operationFlavor == null ? HttpMethod.POST : operationFlavor.getMethod());
+		} catch (WebApplicationException | ProcessingException unread) {
+			// The body readers refuse a document the way a server does; here
+			// it is an answer, and the provider did give it (#468).
+			if (!isRefusedDocument(unread)) {
+				throw unread;
+			}
+			throw DdsrException.unreadableAnswer(operationFlavor == null || operationFlavor.getOperation() == null
+					? "the call" : operationFlavor.getOperation().getName(), unread);
 		} finally {
 			response.close();
 		}
+	}
+
+	private static boolean isRefusedDocument(Throwable failure) {
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			if (cause instanceof WebApplicationException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** What a failing answer says; an answer that cannot be read is still a failure of its status. */

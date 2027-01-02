@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -34,9 +35,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -257,6 +260,10 @@ class MessagingServiceInvokerTest {
 
 	/** A connection whose provider answers each call at once, in the inbox. */
 	private MessagingLink answering() {
+		return answering(message -> message);
+	}
+
+	private MessagingLink answering(UnaryOperator<CloudEventCodec.Message> changed) {
 		MessagingLink link = link();
 		List<MessagingLink.Receiver> inboxes = new CopyOnWriteArrayList<>();
 		when(link.subscribe(any(), anyInt(), any(), any(MessagingLink.Watcher.class))).thenAnswer(call -> {
@@ -265,10 +272,30 @@ class MessagingServiceInvokerTest {
 		});
 		when(link.publishLater(any(), any(), anyInt())).thenAnswer(call -> {
 			CloudEventCodec.Message request = call.getArgument(1);
-			inboxes.get(inboxes.size() - 1).received("answers", answer(request.attributes().getEventId()));
+			inboxes.get(inboxes.size() - 1).received("answers",
+					changed.apply(answer(request.attributes().getEventId())));
 			return CompletableFuture.completedFuture(null);
 		});
 		return link;
+	}
+
+	@Test
+	void anAnswerThatCannotBeReadIsNoTransportFailure() {
+		links.put(BROKER, answering(message -> new CloudEventCodec.Message(message.attributes(),
+				new String(message.data(), StandardCharsets.UTF_8).replace("value=", "unknown=")
+						.getBytes(StandardCharsets.UTF_8))));
+		ServiceLocator locator = offered(Delivery.VALUE, flavor(BROKER, "answers"));
+
+		DdsrException failure = failure(locator);
+
+		// #468: the provider did answer, so nobody is bound away from it.
+		assertThat(failure).hasMessageContaining("the answer to charge arrived and cannot be read here");
+		assertThat(failure.isUnreadableAnswer()).isTrue();
+		assertThat(failure.isTransportFailure()).isFalse();
+		assertThat(failure.isRepeatable()).isFalse();
+		assertThat(invoker.invokeAsync(locator, "charge", Map.of(), Runnable::run).toCompletableFuture())
+				.failsWithin(Duration.ofSeconds(5)).withThrowableOfType(ExecutionException.class)
+				.withMessageContaining("cannot be read here");
 	}
 
 	@Test

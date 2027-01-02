@@ -27,12 +27,14 @@ public class DdsrException extends RuntimeException {
 	private final transient Diagnostic diagnostic;
 	private final boolean transportFailure;
 	private final boolean repeatable;
+	private final boolean unreadableAnswer;
 
 	public DdsrException(String message) {
 		super(message);
 		this.diagnostic = null;
 		this.transportFailure = false;
 		this.repeatable = false;
+		this.unreadableAnswer = false;
 	}
 
 	public DdsrException(String message, Throwable cause) {
@@ -40,6 +42,7 @@ public class DdsrException extends RuntimeException {
 		this.diagnostic = null;
 		this.transportFailure = false;
 		this.repeatable = false;
+		this.unreadableAnswer = false;
 	}
 
 	/** A failure with words of its own, and the Diagnostic it was read from. */
@@ -48,13 +51,16 @@ public class DdsrException extends RuntimeException {
 		this.diagnostic = diagnostic;
 		this.transportFailure = false;
 		this.repeatable = false;
+		this.unreadableAnswer = false;
 	}
 
-	private DdsrException(String message, Throwable cause, boolean transportFailure, boolean repeatable) {
+	private DdsrException(String message, Throwable cause, boolean transportFailure, boolean repeatable,
+			boolean unreadableAnswer) {
 		super(message, cause);
 		this.diagnostic = null;
 		this.transportFailure = transportFailure;
 		this.repeatable = repeatable;
+		this.unreadableAnswer = unreadableAnswer;
 	}
 
 	/**
@@ -64,7 +70,7 @@ public class DdsrException extends RuntimeException {
 	 * {@link #notSent} or {@link #unanswered}.
 	 */
 	public static DdsrException transport(String message, Throwable cause) {
-		return new DdsrException(message, cause, true, false);
+		return new DdsrException(message, cause, true, false, false);
 	}
 
 	/**
@@ -73,7 +79,7 @@ public class DdsrException extends RuntimeException {
 	 * proxy makes it again, once, with another registration (#59).
 	 */
 	public static DdsrException notSent(String message, Throwable cause) {
-		return new DdsrException(message, cause, true, true);
+		return new DdsrException(message, cause, true, true, false);
 	}
 
 	/**
@@ -85,12 +91,30 @@ public class DdsrException extends RuntimeException {
 	 *        makes the call again.
 	 */
 	public static DdsrException unanswered(String message, Throwable cause, boolean repeatable) {
-		return new DdsrException(message + " — the call may have been carried out", cause, true, repeatable);
+		return new DdsrException(message + " — the call may have been carried out", cause, true, repeatable, false);
+	}
+
+	/**
+	 * The provider answered, and this node cannot read the answer: it does
+	 * not know the model of the payload, or knows another version of it. No
+	 * transport failure — another registration would answer the same — and
+	 * never repeatable, because the call was carried out.
+	 *
+	 * @param what what was called, the start of the message
+	 */
+	public static DdsrException unreadableAnswer(String what, Throwable cause) {
+		return new DdsrException("the answer to " + what + " arrived and cannot be read here: " + cause.getMessage()
+				+ " — the call was carried out", cause, false, false, true);
 	}
 
 	/** The provider could not be reached or did not answer, as opposed to an answer that is a failure. */
 	public boolean isTransportFailure() {
 		return transportFailure;
+	}
+
+	/** Whether the provider answered and only the answer cannot be read here, see {@link #unreadableAnswer}. */
+	public boolean isUnreadableAnswer() {
+		return unreadableAnswer;
 	}
 
 	/**
@@ -110,6 +134,7 @@ public class DdsrException extends RuntimeException {
 		this.diagnostic = diagnostic;
 		this.transportFailure = false;
 		this.repeatable = false;
+		this.unreadableAnswer = false;
 	}
 
 	/** May be null if no diagnostic was available (e.g. transport failure). */

@@ -74,6 +74,7 @@ import org.eclipse.fennec.services.telemetry.CallTracer;
 import org.eclipse.fennec.services.telemetry.TraceCarrier;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
 import org.eclipse.fennec.services.xmi.codec.XmiCodec;
+import org.eclipse.fennec.services.xmi.codec.XmiCodecException;
 import org.gecko.messaging.api.annotations.RequireMessaging;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
@@ -1082,8 +1083,14 @@ public class MessagingServiceInvoker implements ServiceInvoker {
 			LOG.warning("[DDSR-MSG] the answer to " + request.getEventId() + " says it correlates with "
 					+ correlation);
 		}
-		XmiBundle bundle = XmiCodec.readBundle(new ByteArrayInputStream(message.data()), resourceSets,
-				message.attributes().getDatacontenttype(), prepared.config().max_body_bytes());
+		XmiBundle bundle;
+		try {
+			bundle = XmiCodec.readBundle(new ByteArrayInputStream(message.data()), resourceSets,
+					message.attributes().getDatacontenttype(), prepared.config().max_body_bytes());
+		} catch (XmiCodecException unreadable) {
+			// It did answer: no reason to bind away from it (#468).
+			throw DdsrException.unreadableAnswer(operationName, unreadable);
+		}
 		for (EObject root : bundle.roots()) {
 			if (root instanceof ServiceInvocationResult result) {
 				if (result.getDiagnostic() != null) {

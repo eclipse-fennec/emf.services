@@ -17,7 +17,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -98,6 +100,16 @@ import jakarta.ws.rs.core.Response;
  * in the global registry, not in a registry emf.osgi configures, and its
  * configurator takes out only itself.
  *
+ * <p><strong>A fetched package follows its provider (#468).</strong> A
+ * provider that is updated registers again and may pin another version of
+ * the same nsURI. If the broker has that version, the fetched package is
+ * exchanged for it, together with the fetched packages that refer to it:
+ * those would go on pointing at the classes of the old one. Only one
+ * version of an nsURI can be read at a time, so while two providers pin
+ * different ones, the registration seen last counts. Each registration
+ * causes at most one exchange, which is what keeps the two from being
+ * exchanged for each other on every lookup.
+ *
  * <p><strong>Nodes share what they fetched.</strong> A framework can read
  * only one package per nsURI, so a second node finds the model the first one
  * fetched. It goes with the last node that uses it.
@@ -144,8 +156,14 @@ public final class PayloadModelFetch {
 	 */
 	private static final ReentrantLock FETCHING = new ReentrantLock();
 
+	/** How many registrations a package remembers; forgetting one costs at most one more exchange. */
+	private static final int MAX_FOLLOWED = 1000;
+
 	/** Guarded by {@link #STATE}. */
 	private boolean closed;
+
+	/** nsURI + " " + fingerprint pinned while another version is used: said once at WARNING. */
+	private final Set<String> passedOver = ConcurrentHashMap.newKeySet();
 
 	/** nsURI + " " + fingerprint the broker did not have: said once at WARNING. */
 	private final Set<String> missing = ConcurrentHashMap.newKeySet();
@@ -155,14 +173,47 @@ public final class PayloadModelFetch {
 		final EPackage ePackage;
 		/** The nsURIs it refers to; whoever uses this one uses them as well. */
 		final Set<String> refersTo;
+		/** The version it was asked for in, {@code null} when it was only referred to. Guarded by {@link #STATE}. */
+		String fingerprint;
+		/** What it was read from, and is read from again when a package it refers to is exchanged. */
+		final byte[] document;
+		/** What it was exchanged for, or {@code null}. */
+		final EPackage predecessor;
+		/** The references it has followed already, in this version and those before. Guarded by {@link #STATE}. */
+		final Set<String> followed = Collections.newSetFromMap(new LinkedHashMap<>() {
+
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+				return size() > MAX_FOLLOWED;
+			}
+		});
 		final Set<PayloadModelFetch> users = new HashSet<>();
 		List<ServiceRegistration<?>> services = List.of();
 		boolean withdrawn;
 
-		Fetched(EPackage ePackage, Set<String> refersTo) {
-			this.ePackage = ePackage;
-			this.refersTo = refersTo;
+		Fetched(Read read, String fingerprint, EPackage predecessor) {
+			this.ePackage = read.ePackage();
+			this.refersTo = read.refersTo();
+			this.document = read.document();
+			this.fingerprint = fingerprint;
+			this.predecessor = predecessor;
 		}
+	}
+
+	/** A package as the broker gave it, not registered yet. */
+	private record Read(EPackage ePackage, Set<String> refersTo, byte[] document) {
+	}
+
+	/**
+	 * The contracts one registration offers.
+	 *
+	 * @param referenceId the reference the broker made for it, or
+	 *        {@code null} for contracts that came without one; those never
+	 *        exchange a package
+	 */
+	record Offer(String referenceId, Collection<ServiceInterface> contracts) {
 	}
 
 	@Activate
@@ -275,7 +326,8 @@ public final class PayloadModelFetch {
 		}
 		all.forEach((nsURI, own) -> {
 			Object now = EPackage.Registry.INSTANCE.get(nsURI);
-			if (now != null && now != own.ePackage) {
+			// Its predecessor is there for the moment it takes to exchange them.
+			if (now != null && now != own.ePackage && now != own.predecessor) {
 				yieldTo(nsURI, "the package in the global registry");
 			}
 		});
@@ -391,33 +443,232 @@ public final class PayloadModelFetch {
 	 * cannot read. Cheap when nothing is missing: no broker call is made.
 	 */
 	public void ensure(Collection<ServiceInterface> contracts) {
+		ensureOffered(List.of(new Offer(null, contracts)));
+	}
+
+	/**
+	 * The same for what a lookup found, and exchanges the fetched packages
+	 * a registration not seen before pins in another version (#468).
+	 *
+	 * @param offers in the order of the lookup, the latest registration last
+	 */
+	void ensureOffered(List<Offer> offers) {
 		yieldToTheGlobalRegistry();
-		if (wanted(contracts).isEmpty()) {
+		if (moved(offers).isEmpty() && wanted(offers).isEmpty()) {
 			return;
 		}
-		Map<String, Fetched> fresh;
-		Map<String, String> fingerprints = new LinkedHashMap<>();
+		Map<String, Fetched> old = new LinkedHashMap<>();
+		Map<String, Fetched> fresh = new LinkedHashMap<>();
 		FETCHING.lock();
 		try {
-			// Asked again: whoever held the lock may have brought it.
-			fresh = fetchAll(wanted(contracts), fingerprints);
+			// Asked again: whoever held the lock may have brought it. The
+			// exchange first, so that what is new refers to the new version.
+			exchange(moved(offers), old, fresh);
+			fresh.putAll(fetchAll(wanted(offers)));
+			// What was fetched for these registrations has followed them.
+			moved(offers);
 		} finally {
 			FETCHING.unlock();
 		}
-		fresh.forEach((nsURI, own) -> register(nsURI, own, fingerprints.get(nsURI)));
+		// The new one before the old one goes: a payload read meanwhile
+		// finds one of them.
+		fresh.forEach(this::register);
+		old.forEach(PayloadModelFetch::withdraw);
+	}
+
+	/** The fetched packages these offers pin in another version, by nsURI, and the references that say so. */
+	private Map<String, Moved> moved(List<Offer> offers) {
+		Map<String, Moved> moved = new LinkedHashMap<>();
+		synchronized (STATE) {
+			for (Offer offer : offers) {
+				if (offer.referenceId() == null) {
+					continue;
+				}
+				for (ServiceInterface contract : offer.contracts()) {
+					if (contract == null) {
+						continue;
+					}
+					for (ModelReference model : contract.getModels()) {
+						follow(offer.referenceId(), model.getNsURI(), model.getFingerprint(), moved);
+					}
+				}
+			}
+		}
+		return moved;
+	}
+
+	/** Under {@link #STATE}. */
+	private void follow(String referenceId, String nsURI, String pin, Map<String, Moved> moved) {
+		Fetched own = nsURI == null ? null : FETCHED.get(nsURI);
+		if (own == null || pin == null || pin.isBlank()) {
+			return;
+		}
+		boolean same = pin.equals(own.fingerprint);
+		if (own.followed.contains(referenceId)) {
+			if (!same && !moved.containsKey(nsURI) && passedOver.add(nsURI + " " + pin)) {
+				LOG.warning(() -> "[DDSR-Client] payload model " + nsURI + " is pinned at " + pin + " and at "
+						+ own.fingerprint + " by providers registered at the same time; only " + own.fingerprint
+						+ ", pinned by the one seen last, can be read here");
+			}
+			return;
+		}
+		if (same) {
+			own.followed.add(referenceId);
+			// A later registration than one that pins another version.
+			Moved overtaken = moved.remove(nsURI);
+			if (overtaken != null) {
+				own.followed.addAll(overtaken.followed());
+			}
+			return;
+		}
+		Set<String> followed = new LinkedHashSet<>();
+		Moved before = moved.get(nsURI);
+		if (before != null) {
+			followed.addAll(before.followed());
+		}
+		followed.add(referenceId);
+		moved.put(nsURI, new Moved(pin, followed));
+	}
+
+	/**
+	 * A fetched package that is pinned in another version now.
+	 *
+	 * @param followed the references whose turn this is
+	 */
+	private record Moved(String fingerprint, Set<String> followed) {
+	}
+
+	/**
+	 * Fetches the other version of these packages, and reads again every
+	 * fetched package that refers to one of them. All of it or nothing
+	 * changes: when one of them cannot be read, everything stays.
+	 *
+	 * @param old   gets what is to be withdrawn
+	 * @param fresh gets what is to be registered in its place
+	 */
+	private void exchange(Map<String, Moved> moved, Map<String, Fetched> old, Map<String, Fetched> fresh) {
+		if (moved.isEmpty()) {
+			return;
+		}
+		// Asked one by one first: a version the broker lacks does not hold
+		// up the others, and the same document needs no exchange at all.
+		Map<String, byte[]> documents = new HashMap<>();
+		Map<String, String> wanted = new LinkedHashMap<>();
+		moved.forEach((nsURI, to) -> ask(nsURI, to.fingerprint()).ifPresent(document -> {
+			if (isTheSameDocument(nsURI, document, to)) {
+				return;
+			}
+			documents.put(nsURI, document);
+			wanted.put(nsURI, to.fingerprint());
+		}));
+		if (wanted.isEmpty()) {
+			return;
+		}
+		Set<String> repinned = Set.copyOf(wanted.keySet());
+		Map<String, Fetched> replaced = withWhatRefersTo(repinned);
+		replaced.forEach((nsURI, own) -> {
+			if (!repinned.contains(nsURI)) {
+				documents.put(nsURI, own.document);
+				wanted.put(nsURI, own.fingerprint);
+			}
+		});
+		Map<String, Read> read = readAll(wanted, replaced.keySet(), documents);
+		if (!read.keySet().containsAll(replaced.keySet())) {
+			LOG.warning(() -> "[DDSR-Client] the payload models " + repinned + " stay in the version they have:"
+					+ " not all of " + replaced.keySet() + " can be read");
+			return;
+		}
+		synchronized (STATE) {
+			if (closed || replaced.entrySet().stream().anyMatch(was -> FETCHED.get(was.getKey()) != was.getValue())) {
+				// One of them gave way meanwhile; the next lookup looks again.
+				return;
+			}
+			read.forEach((nsURI, one) -> {
+				Fetched was = replaced.get(nsURI);
+				if (was == null && FETCHED.containsKey(nsURI)) {
+					return;
+				}
+				Fetched own = new Fetched(one, wanted.get(nsURI), was == null ? null : was.ePackage);
+				if (was != null) {
+					own.users.addAll(was.users);
+					own.followed.addAll(was.followed);
+					old.put(nsURI, was);
+				}
+				own.users.add(this);
+				FETCHED.put(nsURI, own);
+				fresh.put(nsURI, own);
+			});
+			repinned.forEach(nsURI -> fresh.get(nsURI).followed.addAll(moved.get(nsURI).followed()));
+			// What a replaced package refers to now is used by whoever used it.
+			fresh.values().forEach(own -> own.refersTo.forEach(referred -> {
+				Fetched target = FETCHED.get(referred);
+				if (target != null) {
+					target.users.addAll(own.users);
+				}
+			}));
+		}
+		old.keySet().forEach(nsURI -> LOG.info(() -> "[DDSR-Client] payload model " + nsURI + " is exchanged: "
+				+ (repinned.contains(nsURI) ? "a provider pins it at " + wanted.get(nsURI) + " now"
+						: "it refers to one that is")));
+	}
+
+	/** Whether that version is what is registered already; then only its fingerprint was not known. */
+	private static boolean isTheSameDocument(String nsURI, byte[] document, Moved to) {
+		synchronized (STATE) {
+			Fetched own = FETCHED.get(nsURI);
+			if (own == null || !Arrays.equals(own.document, document)) {
+				return false;
+			}
+			own.fingerprint = to.fingerprint();
+			own.followed.addAll(to.followed());
+			return true;
+		}
+	}
+
+	/** These packages and every fetched one that refers to them, directly or not. */
+	private static Map<String, Fetched> withWhatRefersTo(Set<String> nsURIs) {
+		Map<String, Fetched> all = new LinkedHashMap<>();
+		synchronized (STATE) {
+			nsURIs.forEach(nsURI -> {
+				if (FETCHED.containsKey(nsURI)) {
+					all.put(nsURI, FETCHED.get(nsURI));
+				}
+			});
+			boolean found = true;
+			while (found) {
+				found = false;
+				for (Map.Entry<String, Fetched> one : FETCHED.entrySet()) {
+					if (!all.containsKey(one.getKey())
+							&& one.getValue().refersTo.stream().anyMatch(all::containsKey)) {
+						all.put(one.getKey(), one.getValue());
+						found = true;
+					}
+				}
+			}
+		}
+		return all;
 	}
 
 	/** What these contracts pin and this framework lacks; of what is fetched already, this node becomes a user. */
-	private Map<String, String> wanted(Collection<ServiceInterface> contracts) {
+	private Map<String, String> wanted(List<Offer> offers) {
 		Map<String, String> wanted = new LinkedHashMap<>();
-		for (ServiceInterface contract : contracts) {
-			if (contract == null) {
-				continue;
-			}
-			for (ModelReference model : contract.getModels()) {
-				String nsURI = model.getNsURI();
-				if (nsURI != null && !nsURI.isBlank() && use(nsURI) == null && known.apply(nsURI) == null) {
-					wanted.putIfAbsent(nsURI, model.getFingerprint());
+		for (Offer offer : offers) {
+			for (ServiceInterface contract : offer.contracts()) {
+				if (contract == null) {
+					continue;
+				}
+				for (ModelReference model : contract.getModels()) {
+					String nsURI = model.getNsURI();
+					if (nsURI == null || nsURI.isBlank() || use(nsURI) != null || known.apply(nsURI) != null) {
+						continue;
+					}
+					String pin = model.getFingerprint() == null ? "" : model.getFingerprint();
+					if (offer.referenceId() != null && !pin.isBlank()) {
+						// The latest registration counts.
+						wanted.put(nsURI, pin);
+					} else {
+						wanted.putIfAbsent(nsURI, pin);
+					}
 				}
 			}
 		}
@@ -438,59 +689,18 @@ public final class PayloadModelFetch {
 		}
 	}
 
-	private Map<String, Fetched> fetchAll(Map<String, String> wanted, Map<String, String> fingerprints) {
+	private Map<String, Fetched> fetchAll(Map<String, String> wanted) {
 		if (wanted.isEmpty()) {
 			return Map.of();
 		}
-		// Opens nothing: what a package refers to comes from this framework
-		// or from the broker, or it stays a reference.
-		ConfinedResourceSet resources = new ConfinedResourceSet();
-		Map<String, EPackage> batch = new LinkedHashMap<>();
-		Map<String, Set<String>> references = new LinkedHashMap<>();
-		Deque<Map.Entry<String, String>> queue = new ArrayDeque<>(wanted.entrySet());
-		int asked = 0;
-		while (!queue.isEmpty()) {
-			Map.Entry<String, String> next = queue.poll();
-			String nsURI = next.getKey();
-			if (batch.containsKey(nsURI)) {
-				continue;
-			}
-			if (++asked > MAX_MODELS) {
-				LOG.warning(() -> "[DDSR-Client] more than " + MAX_MODELS + " payload models at once, for "
-						+ wanted.keySet() + "; the others are not fetched");
-				break;
-			}
-			Optional<EPackage> ePackage = fetch(resources, nsURI, next.getValue());
-			if (ePackage.isEmpty()) {
-				continue;
-			}
-			batch.put(nsURI, ePackage.get());
-			if (next.getValue() != null && !next.getValue().isBlank()) {
-				fingerprints.put(nsURI, next.getValue());
-			}
-			// What it refers to by nsURI: from this framework when it has
-			// it, otherwise from the broker in the version its source has.
-			references.put(nsURI, referredNsURIs(ePackage.get().eResource()));
-			for (String referred : references.get(nsURI)) {
-				if (batch.containsKey(referred)) {
-					continue;
-				}
-				EPackage local = localPackage(referred);
-				if (local != null) {
-					resources.getPackageRegistry().put(referred, local);
-				} else {
-					queue.add(Map.entry(referred, ""));
-				}
-			}
-		}
-		EcoreUtil.resolveAll(resources);
 		Map<String, Fetched> fresh = new LinkedHashMap<>();
-		batch.forEach((nsURI, ePackage) -> {
+		readAll(wanted, Set.of(), Map.of()).forEach((nsURI, read) -> {
 			// Asked again: the framework may have got its own meanwhile.
 			if (known.apply(nsURI) != null) {
 				return;
 			}
-			Fetched own = new Fetched(ePackage, references.get(nsURI));
+			String pin = wanted.get(nsURI);
+			Fetched own = new Fetched(read, pin == null || pin.isBlank() ? null : pin, null);
 			synchronized (STATE) {
 				if (closed) {
 					return;
@@ -503,12 +713,68 @@ public final class PayloadModelFetch {
 		return fresh;
 	}
 
+	/**
+	 * Reads these packages and what they refer to, all in one place so that
+	 * they refer to each other. Registers nothing.
+	 *
+	 * @param replaced  fetched packages that are read anew although this
+	 *                  framework has them; all of them are wanted
+	 * @param documents what need not be asked of the broker
+	 */
+	private Map<String, Read> readAll(Map<String, String> wanted, Set<String> replaced, Map<String, byte[]> documents) {
+		// Opens nothing: what a package refers to comes from this framework
+		// or from the broker, or it stays a reference.
+		ConfinedResourceSet resources = new ConfinedResourceSet();
+		Map<String, Read> batch = new LinkedHashMap<>();
+		Deque<Map.Entry<String, String>> queue = new ArrayDeque<>();
+		wanted.forEach((nsURI, pin) -> queue.add(Map.entry(nsURI, pin == null ? "" : pin)));
+		int asked = 0;
+		while (!queue.isEmpty()) {
+			Map.Entry<String, String> next = queue.poll();
+			String nsURI = next.getKey();
+			if (batch.containsKey(nsURI)) {
+				continue;
+			}
+			if (++asked > MAX_MODELS) {
+				LOG.warning(() -> "[DDSR-Client] more than " + MAX_MODELS + " payload models at once, for "
+						+ wanted.keySet() + "; the others are not fetched");
+				break;
+			}
+			byte[] document = documents.get(nsURI);
+			if (document == null) {
+				document = ask(nsURI, next.getValue()).orElse(null);
+			}
+			EPackage ePackage = document == null ? null : read(resources, nsURI, document);
+			if (ePackage == null) {
+				continue;
+			}
+			// What it refers to by nsURI: from this framework when it has
+			// it, otherwise from the broker in the version its source has.
+			Set<String> refersTo = referredNsURIs(ePackage.eResource());
+			batch.put(nsURI, new Read(ePackage, refersTo, document));
+			for (String referred : refersTo) {
+				if (batch.containsKey(referred) || replaced.contains(referred)) {
+					continue;
+				}
+				EPackage local = localPackage(referred);
+				if (local != null) {
+					resources.getPackageRegistry().put(referred, local);
+				} else {
+					queue.add(Map.entry(referred, ""));
+				}
+			}
+		}
+		EcoreUtil.resolveAll(resources);
+		return batch;
+	}
+
 	private EPackage localPackage(String nsURI) {
 		EPackage own = use(nsURI);
 		return own != null ? own : known.apply(nsURI);
 	}
 
-	private Optional<EPackage> fetch(ConfinedResourceSet resources, String nsURI, String fingerprint) {
+	/** The document the broker has for this version, or nothing, which is logged. */
+	private Optional<byte[]> ask(String nsURI, String fingerprint) {
 		String pin = fingerprint == null || fingerprint.isBlank() ? null : fingerprint;
 		Optional<byte[]> ecore;
 		try {
@@ -518,37 +784,42 @@ public final class PayloadModelFetch {
 					+ unreachable.getMessage(), unreachable);
 			return Optional.empty();
 		}
-		if (ecore.isEmpty()) {
-			if (missing.add(nsURI + " " + pin)) {
-				LOG.warning(() -> "[DDSR-Client] the broker has no payload model " + nsURI
-						+ (pin == null ? "" : " at " + pin) + "; payloads of it cannot be read here");
-			}
-			return Optional.empty();
+		if (ecore.isEmpty() && missing.add(nsURI + " " + pin)) {
+			LOG.warning(() -> "[DDSR-Client] the broker has no payload model " + nsURI
+					+ (pin == null ? "" : " at " + pin) + "; payloads of it cannot be read here");
 		}
+		return ecore;
+	}
+
+	/** The package in this document, or {@code null}, which is logged. */
+	private static EPackage read(ConfinedResourceSet resources, String nsURI, byte[] document) {
 		EPackage ePackage;
 		try {
-			ePackage = EcoreDocuments.read(ecore.get(), URI.createURI(nsURI), resources);
+			ePackage = EcoreDocuments.read(document, URI.createURI(nsURI), resources);
 		} catch (IllegalArgumentException unreadable) {
 			LOG.log(Level.WARNING, "[DDSR-Client] the payload model " + nsURI + " from the broker is not readable",
 					unreadable);
-			return Optional.empty();
+			return null;
 		}
 		if (!nsURI.equals(ePackage.getNsURI())) {
 			LOG.warning(() -> "[DDSR-Client] the broker's answer for " + nsURI + " is not that package");
 			resources.getResources().remove(ePackage.eResource());
-			return Optional.empty();
+			return null;
 		}
-		return Optional.of(ePackage);
+		return ePackage;
 	}
 
 	/**
-	 * @param fingerprint the {@code fp1} it was fetched at, or {@code null}
-	 *                    for a package fetched without a pin; carried as
-	 *                    {@code emf.fingerprint} like every other EPackage
-	 *                    service (#359)
+	 * Registers a fetched package. The {@code fp1} it was fetched at is
+	 * carried as {@code emf.fingerprint} like on every other EPackage service
+	 * (#359); one fetched without a pin has none.
 	 */
-	private void register(String nsURI, Fetched own, String fingerprint) {
+	private void register(String nsURI, Fetched own) {
 		EPackage ePackage = own.ePackage;
+		String fingerprint;
+		synchronized (STATE) {
+			fingerprint = own.fingerprint;
+		}
 		Map<String, Object> properties = new LinkedHashMap<>();
 		if (ePackage.getName() != null) {
 			properties.put(EMFNamespaces.EMF_NAME, ePackage.getName());
@@ -558,9 +829,9 @@ public final class PayloadModelFetch {
 		if (fingerprint != null) {
 			properties.put(EMFNamespaces.EMF_MODEL_FINGERPRINT, fingerprint);
 		}
-		EPackage.Registry.INSTANCE.putIfAbsent(nsURI, ePackage);
+		put(EPackage.Registry.INSTANCE, ePackage, own.predecessor);
 		List<ServiceRegistration<?>> services = context == null ? List.of()
-				: List.of(context.registerService(EPackageConfigurator.class, new Configurator(ePackage),
+				: List.of(context.registerService(EPackageConfigurator.class, new Configurator(ePackage, own.predecessor),
 						FrameworkUtil.asDictionary(properties)),
 						context.registerService(EPackage.class, ePackage, FrameworkUtil.asDictionary(properties)));
 		boolean tooLate;
@@ -600,14 +871,21 @@ public final class PayloadModelFetch {
 		return null;
 	}
 
+	/** In place of the fetched package it is exchanged for, or where nothing is. */
+	private static void put(EPackage.Registry registry, EPackage ePackage, EPackage predecessor) {
+		if (predecessor == null || !registry.replace(ePackage.getNsURI(), predecessor, ePackage)) {
+			registry.putIfAbsent(ePackage.getNsURI(), ePackage);
+		}
+	}
+
 	/** Puts the fetched package into every registry emf.osgi configures, and takes it out again. */
-	private record Configurator(EPackage ePackage) implements EPackageConfigurator {
+	private record Configurator(EPackage ePackage, EPackage predecessor) implements EPackageConfigurator {
 
 		@Override
 		public void configureEPackage(EPackage.Registry registry) {
 			// Never over an entry that is there: a registry that already
 			// knows the nsURI knows it from the model itself.
-			registry.putIfAbsent(ePackage.getNsURI(), ePackage);
+			put(registry, ePackage, predecessor);
 		}
 
 		@Override

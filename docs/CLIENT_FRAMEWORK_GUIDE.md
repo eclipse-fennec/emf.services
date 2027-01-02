@@ -259,7 +259,9 @@ What each failure means, and which may be repeated, is a table in
 
 A failure reaches the caller as `DdsrException`: `isTransportFailure()`
 tells a missing answer from one that is an error, `isRepeatable()` says
-whether the call can be made again without that risk. When the bound
+whether the call can be made again without that risk, and
+`isUnreadableAnswer()` that the provider answered but this node cannot
+read it, because it has no or another version of the model. When the bound
 implementation went away and the lookup finds no other, the call fails
 with `DdsrServiceUnavailableException` (`interfaceName()`, `parked()`):
 the contract may well still be there, and the same proxy binds to the
@@ -416,6 +418,23 @@ side would mean two `EClass`es of one name: an application that creates
 instances of its generated model could not save them through a resource
 set that reads the fetched one. Otherwise a fetched package stays until
 `client.rest` stops.
+
+**A fetched package follows its provider (#468).** A provider that is
+updated registers again, and its contract may pin another version of the
+same nsURI. The lookup that finds the new registration then exchanges the
+package: the new version comes from the broker, fetched packages that
+refer to it are read again, and the old ones are withdrawn once the new
+ones are registered. If the broker does not have the version, the old one
+stays, and the next lookup asks again. Objects the application still holds
+are instances of the old classes, and so is a cached `EClass` or feature:
+look them up again after a change instead of keeping them.
+
+One framework reads one version per nsURI. When two providers pin different
+versions at the same time, the registration seen last counts, and the log
+says so once. Each registration causes at most one exchange, so the two are
+not exchanged for each other on every lookup. Payloads of the other provider
+may then not be readable here: give a model that changes incompatibly a new
+nsURI. The TypeScript client does the same.
 
 ## TypeScript
 

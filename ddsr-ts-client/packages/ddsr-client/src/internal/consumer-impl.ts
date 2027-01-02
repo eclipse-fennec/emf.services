@@ -175,10 +175,12 @@ export class DdsrConsumerImpl implements DdsrConsumer {
    * cannot be had is said once, and does not stand in the way of the
    * operations that do not need it - as in Java.
    */
-  private async fetchModels(found: { serviceInterface: ServiceInterface }[]): Promise<void> {
-    for (const contract of new Set(found.map(one => one.serviceInterface))) {
+  private async fetchModels(
+    found: { serviceInterface: ServiceInterface; reference: ServiceReference }[]
+  ): Promise<void> {
+    for (const { serviceInterface: contract, reference } of found) {
       try {
-        await ensureModels(contract, this.broker);
+        await ensureModels(contract, this.broker, reference.id ?? undefined);
       } catch (error) {
         const said = `${contract.name}: ${String((error as Error)?.message ?? error)}`;
         if (this.saidOfModels.has(said)) continue;

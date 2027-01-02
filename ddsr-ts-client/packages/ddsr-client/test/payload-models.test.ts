@@ -112,6 +112,101 @@ describe('payload models', () => {
     expect(await ensureModels(si, broker)).toEqual([]);
   });
 
+  const pinning = (nsURI: string, fingerprint: string) => {
+    const si = contract();
+    const pinned = DDSRFactory.eINSTANCE.createModelReference();
+    pinned.nsURI = nsURI;
+    pinned.fingerprint = fingerprint;
+    si.models.push(pinned);
+    return si;
+  };
+
+  const withName = (document: string) => document.replace('  </eClassifiers>',
+    `    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>`);
+
+  const features = (nsURI: string): string[] =>
+    [...(EPackageRegistry.INSTANCE.get(nsURI) as any).getEClassifier('Reading').getEAllStructuralFeatures()]
+      .map((feature: any) => feature.getName());
+
+  /** A broker with versions, which counts what it is asked. */
+  const versions = (kept: Record<string, string>) => {
+    const asked: string[] = [];
+    const broker: ModelBroker = {
+      handInModel: async () => undefined,
+      fetchModel: async (nsURI, fingerprint) => {
+        asked.push(`${nsURI} ${fingerprint}`);
+        return kept[`${nsURI} ${fingerprint}`];
+      },
+    };
+    return { broker, asked };
+  };
+
+  it('a provider that registers with another version is followed (#468)', async () => {
+    const nsURI = 'http://example.org/readings/followed/1.0';
+    const { broker } = versions({ [`${nsURI} fp1:a`]: ecore(nsURI), [`${nsURI} fp1:b`]: withName(ecore(nsURI)) });
+    await ensureModels(pinning(nsURI, 'fp1:a'), broker, 'first');
+    expect(features(nsURI)).toEqual(['value']);
+
+    expect(await ensureModels(pinning(nsURI, 'fp1:b'), broker, 'second')).toEqual([nsURI]);
+
+    expect(features(nsURI)).toEqual(['value', 'name']);
+    const reading = deserializeFromXmi(`<?xml version="1.0" encoding="UTF-8"?>
+<readings:Reading xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:readings="${nsURI}" value="4.5" name="hall"/>`) as any;
+    expect(reading.eGet(reading.eClass().getEStructuralFeature('name'))).toBe('hall');
+    await ensureModels(pinning(nsURI, 'fp1:a'), broker, 'third');
+    expect(features(nsURI)).toEqual(['value']);
+  });
+
+  it('two providers with different versions are not exchanged for each other again and again', async () => {
+    const nsURI = 'http://example.org/readings/two/1.0';
+    const { broker, asked } = versions({ [`${nsURI} fp1:a`]: ecore(nsURI), [`${nsURI} fp1:b`]: withName(ecore(nsURI)) });
+    for (let i = 0; i < 3; i++) {
+      await ensureModels(pinning(nsURI, 'fp1:a'), broker, 'old');
+      await ensureModels(pinning(nsURI, 'fp1:b'), broker, 'new');
+    }
+    expect(asked).toEqual([`${nsURI} fp1:a`, `${nsURI} fp1:b`]);
+    expect(features(nsURI)).toEqual(['value', 'name']);
+  });
+
+  it('a version the broker lacks leaves the one there is, and is looked for again', async () => {
+    const nsURI = 'http://example.org/readings/lacking/1.0';
+    const kept: Record<string, string> = { [`${nsURI} fp1:a`]: ecore(nsURI) };
+    const { broker } = versions(kept);
+    await ensureModels(pinning(nsURI, 'fp1:a'), broker, 'first');
+    await expect(ensureModels(pinning(nsURI, 'fp1:b'), broker, 'second')).rejects.toThrow(/at fp1:b/);
+    expect(features(nsURI)).toEqual(['value']);
+    kept[`${nsURI} fp1:b`] = withName(ecore(nsURI));
+    await ensureModels(pinning(nsURI, 'fp1:b'), broker, 'second');
+    expect(features(nsURI)).toEqual(['value', 'name']);
+  });
+
+  it('what refers to an exchanged package refers to the new one', async () => {
+    const units = 'http://example.org/readings/base/1.0';
+    const readings = 'http://example.org/readings/derived/1.0';
+    const derived = ecore(readings).replace('name="Reading"', `name="Reading" eSuperTypes="${units}#//Reading"`)
+      .replace('name="value"', 'name="own"');
+    const { broker, asked } = versions({
+      [`${units} fp1:a`]: ecore(units), [`${units} fp1:b`]: withName(ecore(units)), [`${readings} fp1:r`]: derived,
+    });
+    await ensureModels(pinning(units, 'fp1:a'), broker, 'first');
+    await ensureModels(pinning(readings, 'fp1:r'), broker, 'first');
+    expect(features(readings).sort()).toEqual(['own', 'value']);
+
+    await ensureModels(pinning(units, 'fp1:b'), broker, 'second');
+
+    expect(features(readings).sort()).toEqual(['name', 'own', 'value']);
+    expect(asked).toHaveLength(3);
+  });
+
+  it('a package of this node is never exchanged', async () => {
+    const nsURI = 'http://example.org/readings/mine/1.0';
+    registerModel(ecore(nsURI));
+    const { broker, asked } = versions({ [`${nsURI} fp1:b`]: withName(ecore(nsURI)) });
+    await ensureModels(pinning(nsURI, 'fp1:b'), broker, 'first');
+    expect(asked).toEqual([]);
+  });
+
   it('a package this node has already is not replaced', () => {
     const nsURI = 'http://example.org/readings/own/1.0';
     const own = registerModel(ecore(nsURI));

@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -27,6 +28,7 @@ import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Dictionary;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,9 +38,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
@@ -65,11 +70,12 @@ class PayloadModelFetchTest {
 	/** What the broker holds, by nsURI. */
 	private final Map<String, byte[]> broker = new HashMap<>();
 	private final List<String> asked = new ArrayList<>();
-	private final Map<String, EPackage> local = new HashMap<>();
+	private final Map<String, EPackage> local = new HashMap<>(Map.of(EcorePackage.eNS_URI, EcorePackage.eINSTANCE));
 
 	private PayloadModelFetch fetch = new PayloadModelFetch((nsURI, fingerprint) -> {
 		asked.add(nsURI + (fingerprint == null ? "" : " " + fingerprint));
-		return Optional.ofNullable(broker.get(nsURI));
+		byte[] version = broker.get(nsURI + " " + fingerprint);
+		return Optional.ofNullable(version != null ? version : broker.get(nsURI));
 	}, local::get, null);
 
 	@AfterEach
@@ -274,6 +280,197 @@ class PayloadModelFetchTest {
 
 		answer.countDown();
 		lookup.get(5, TimeUnit.SECONDS);
+	}
+
+	@Test
+	void aProviderThatRegistersWithAnotherVersionIsFollowed() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		EPackage before = EPackage.Registry.INSTANCE.getEPackage(READINGS);
+		EPackage units = EPackage.Registry.INSTANCE.getEPackage(UNITS);
+
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		EPackage now = EPackage.Registry.INSTANCE.getEPackage(READINGS);
+		assertThat(now).isNotSameAs(before);
+		EClass reading = (EClass) now.getEClassifier("Reading");
+		assertThat(reading.getEStructuralFeature("name")).isNotNull();
+		assertThat(reading.getESuperTypes().get(0)).as("what it refers to stays").isSameAs(units.getEClassifier("Quantity"));
+		assertThat(fetch.fetched()).containsExactlyInAnyOrder(READINGS, UNITS);
+	}
+
+	@Test
+	void whatRefersToAnExchangedPackageRefersToTheNewOne() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(UNITS + " fp1:units-later", withAttribute(UNITS, "symbol"));
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		asked.clear();
+
+		fetch.ensureOffered(List.of(offer("second", UNITS, "fp1:units-later")));
+
+		assertThat(asked).as("what stays in its version is not asked for again").containsExactly(UNITS + " fp1:units-later");
+		EClass reading = (EClass) EPackage.Registry.INSTANCE.getEPackage(READINGS).getEClassifier("Reading");
+		EClass quantity = (EClass) EPackage.Registry.INSTANCE.getEPackage(UNITS).getEClassifier("Quantity");
+		assertThat(quantity.getEStructuralFeature("symbol")).isNotNull();
+		assertThat(reading.getESuperTypes().get(0)).isSameAs(quantity);
+	}
+
+	@Test
+	void twoProvidersWithDifferentVersionsAreNotExchangedForEachOtherAgainAndAgain() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		fetch.ensureOffered(List.of(offer("old", READINGS, "fp1:readings")));
+		fetch.ensureOffered(List.of(offer("new", READINGS, "fp1:later")));
+		EPackage now = EPackage.Registry.INSTANCE.getEPackage(READINGS);
+		asked.clear();
+
+		for (int i = 0; i < 3; i++) {
+			fetch.ensureOffered(List.of(offer("old", READINGS, "fp1:readings")));
+			fetch.ensureOffered(List.of(offer("new", READINGS, "fp1:later")));
+			fetch.ensureOffered(List.of(offer("old", READINGS, "fp1:readings"), offer("new", READINGS, "fp1:later")));
+			fetch.ensureOffered(List.of(offer("new", READINGS, "fp1:later"), offer("old", READINGS, "fp1:readings")));
+		}
+
+		assertThat(asked).isEmpty();
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).isSameAs(now);
+	}
+
+	@Test
+	void oneLookupWithTwoVersionsTakesTheOneRegisteredLast() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+
+		fetch.ensureOffered(List.of(offer("old", READINGS, "fp1:readings"), offer("new", READINGS, "fp1:later")));
+		fetch.ensureOffered(List.of(offer("old", READINGS, "fp1:readings")));
+
+		assertThat(asked).containsExactly(READINGS + " fp1:later", UNITS);
+	}
+
+	@Test
+	void aProviderSetBackToItsOldVersionIsFollowedToo() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		fetch.ensureOffered(List.of(offer("third", READINGS, "fp1:readings")));
+
+		EClass reading = (EClass) EPackage.Registry.INSTANCE.getEPackage(READINGS).getEClassifier("Reading");
+		assertThat(reading.getEStructuralFeature("name")).isNull();
+	}
+
+	@Test
+	void aVersionTheBrokerLacksLeavesTheOneThereIs() throws IOException {
+		holdReadingsAndUnits();
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		EPackage before = EPackage.Registry.INSTANCE.getEPackage(READINGS);
+		broker.clear();
+
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).isSameAs(before);
+
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).as("looked for again").isNotSameAs(before);
+	}
+
+	@Test
+	void aPackageFetchedWithoutAPinIsKeptWhenThePinIsThatVersion() throws IOException {
+		holdReadingsAndUnits();
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		EPackage units = EPackage.Registry.INSTANCE.getEPackage(UNITS);
+
+		fetch.ensureOffered(List.of(offer("second", UNITS, "fp1:units")));
+
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(UNITS)).isSameAs(units);
+	}
+
+	@Test
+	void aPackageOfThisFrameworkIsNeverExchanged() throws IOException {
+		holdReadingsAndUnits();
+		local.put(READINGS, EcoreFactory.eINSTANCE.createEPackage());
+
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		assertThat(asked).isEmpty();
+	}
+
+	@Test
+	void anExchangedPackageStaysForEveryNodeThatUsesIt() throws IOException {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		PayloadModelFetch other = new PayloadModelFetch((nsURI, fingerprint) -> Optional.empty(),
+				EPackage.Registry.INSTANCE::getEPackage, null);
+		try {
+			fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+			other.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+			fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+			fetch.deactivate();
+
+			assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).isNotNull();
+			assertThat(EPackage.Registry.INSTANCE.getEPackage(UNITS)).isNotNull();
+		} finally {
+			other.deactivate();
+		}
+		assertThat(EPackage.Registry.INSTANCE.getEPackage(READINGS)).isNull();
+	}
+
+	@Test
+	void theServicesOfTheNewVersionAreThereBeforeThoseOfTheOldOneGo() throws Exception {
+		holdReadingsAndUnits();
+		broker.put(READINGS + " fp1:later", withAttribute(READINGS, "name"));
+		EPackage.Registry configured = new EPackageRegistryImpl();
+		List<String> happened = new ArrayList<>();
+		BundleContext context = mock(BundleContext.class);
+		when(context.getBundle()).thenReturn(mock(Bundle.class));
+		when(context.getServiceReferences(eq(EPackage.class), any())).thenReturn(List.of());
+		when(context.registerService(eq(EPackage.class), any(EPackage.class), any())).thenAnswer(call -> {
+			happened.add("+" + ((Dictionary<?, ?>) call.getArgument(2)).get("emf.fingerprint"));
+			ServiceRegistration<?> registration = mock(ServiceRegistration.class);
+			doAnswer(gone -> happened.add("-" + ((Dictionary<?, ?>) call.getArgument(2)).get("emf.fingerprint")))
+				.when(registration).unregister();
+			return registration;
+		});
+		when(context.registerService(eq(EPackageConfigurator.class), any(EPackageConfigurator.class), any()))
+			.thenAnswer(call -> {
+				EPackageConfigurator configurator = call.getArgument(1);
+				configurator.configureEPackage(configured);
+				ServiceRegistration<?> registration = mock(ServiceRegistration.class);
+				doAnswer(gone -> {
+					configurator.unconfigureEPackage(configured);
+					return null;
+				}).when(registration).unregister();
+				return registration;
+			});
+		fetch = new PayloadModelFetch((nsURI, fingerprint) -> Optional.ofNullable(broker.getOrDefault(
+				nsURI + " " + fingerprint, broker.get(nsURI))), local::get, context);
+		fetch.ensureOffered(List.of(offer("first", READINGS, "fp1:readings")));
+		happened.clear();
+
+		fetch.ensureOffered(List.of(offer("second", READINGS, "fp1:later")));
+
+		assertThat(happened).containsExactly("+fp1:later", "-fp1:readings");
+		assertThat(configured.get(READINGS)).as("in the registries emf.osgi configures")
+			.isSameAs(EPackage.Registry.INSTANCE.getEPackage(READINGS));
+	}
+
+	private static PayloadModelFetch.Offer offer(String reference, String nsURI, String fingerprint) {
+		return new PayloadModelFetch.Offer(reference, List.of(contractPinning(nsURI, fingerprint)));
+	}
+
+	/** A later version of one of the two: its class has one more attribute. */
+	private static byte[] withAttribute(String nsURI, String name) throws IOException {
+		EPackage later = readingsAndUnits().get(nsURI);
+		EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
+		attribute.setName(name);
+		attribute.setEType(EcorePackage.Literals.ESTRING);
+		((EClass) later.getEClassifiers().get(0)).getEStructuralFeatures().add(attribute);
+		return ecoreOf(later);
 	}
 
 	private void holdReadingsAndUnits() throws IOException {

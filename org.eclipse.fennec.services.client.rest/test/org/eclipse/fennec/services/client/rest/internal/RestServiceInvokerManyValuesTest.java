@@ -14,6 +14,7 @@
 package org.eclipse.fennec.services.client.rest.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -27,10 +28,14 @@ import org.eclipse.fennec.services.ServiceProvider;
 import org.eclipse.fennec.services.ServicesFactory;
 import org.eclipse.fennec.services.ServicesPackage;
 import org.eclipse.fennec.services.invocation.Invocations;
+import org.eclipse.fennec.services.client.DdsrException;
 import org.eclipse.fennec.services.xmi.codec.XmiBundle;
+import org.eclipse.fennec.services.xmi.codec.XmiCodecException;
+import org.eclipse.fennec.services.xmi.codec.jakartars.XmiHttpErrors;
 import org.eclipse.fennec.services.invocation.Invocations;
 import org.junit.jupiter.api.Test;
 
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -103,6 +108,21 @@ class RestServiceInvokerManyValuesTest {
 
 		assertThat(RestServiceInvoker.readResponse(answered(new XmiBundle(Invocations.result(List.of(1L, 2L, 1L)))),
 				flavor)).isEqualTo(List.of(1L, 2L, 1L));
+	}
+
+	@Test
+	void anAnswerThatCannotBeReadIsNoTransportFailure() {
+		Response response = answered(null);
+		when(response.readEntity(XmiBundle.class)).thenThrow(new ProcessingException(
+				XmiHttpErrors.toHttp(new XmiCodecException(XmiCodecException.Reason.MALFORMED, "malformed"))));
+
+		// #468: the provider did answer, so nobody is bound away from it.
+		assertThatThrownBy(() -> RestServiceInvoker.readResponse(response, returning(1)))
+				.isInstanceOfSatisfying(DdsrException.class, failure -> {
+					assertThat(failure.isUnreadableAnswer()).isTrue();
+					assertThat(failure.isTransportFailure()).isFalse();
+					assertThat(failure.isRepeatable()).isFalse();
+				}).hasMessageContaining("the answer to providers arrived and cannot be read here");
 	}
 
 	private static Response noContent() {

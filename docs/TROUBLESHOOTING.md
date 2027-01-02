@@ -130,11 +130,17 @@ to it.
 | `DdsrServiceUnavailableException` | `DdsrServiceUnavailableError` | no, there is no implementation | – | 503 |
 | `DdsrException`, `isTransportFailure()`, no connection | `DdsrTransportError` | no | true | 503 |
 | `DdsrException`, `isTransportFailure()`, no answer in time | `DdsrTransportError` | **maybe** | only for `GET`, `HEAD`, `PUT`, `DELETE` over REST | 504 |
+| `DdsrException`, `isUnreadableAnswer()` | an `Error` naming what is unknown | yes, and the call was carried out | false | 502 |
 | `DdsrException` otherwise | `DdsrClientError` | yes | false | 502 |
 
 - **The third and fourth are a matter of the way, not of the service.** Do not report
   them as if the service had refused.
 - **A repeatable call was repeated already**, once, if another implementation was there.
+- **An answer that cannot be read** carries a model this node does not have, or has in
+  another version. The log of the caller says `rejected wire body` and what was
+  unknown. A consumer that fetched the model follows a provider that registers with
+  another version ([Payload models](CLIENT_FRAMEWORK_GUIDE.md#payload-models-in-java));
+  one with a generated model needs the new version of it installed.
 - **"Maybe" is meant.** A call that moves money must be safe to receive twice, or the
   caller has to look before it asks again. Calls of a contract derived from a Java
   interface are `POST` and over a messaging broker none is known to be repeatable.
